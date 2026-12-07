@@ -127,7 +127,11 @@ describe('credential-store tooling eval', () => {
     const result = await nex(['health', 'check', '--auth', 'eval-alias', '--cred-store'], env)
 
     expect(result.exitCode).not.toBe(0)
-    expect(result.stderr).toContain('Credential lookup or renewal failed')
+    // Core forwards sn-credstore's own remediation for a store failure
+    // (NEX_AUTH_STORE_UNAVAILABLE) instead of a generic "retry".
+    expect(result.stderr).toContain('Preserve the store')
+    expect(result.stderr).toContain('sn-credstore doctor')
+    expect(result.stderr).not.toContain('Credential lookup or renewal failed')
     expect(result.stderr).toContain('nex auth doctor')
     expect(result.stderr).not.toContain('Reauthenticate')
     expect(fs.readFileSync(storePath, 'utf8')).toBe('{not valid json')
