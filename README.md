@@ -229,7 +229,8 @@ the credentials live in `~/.now-sdk/credentials.enc`, encrypted with a key kept
 in the keyring, and `nex` reports `NEX_AUTH_STORE_UNAVAILABLE` when the file
 cannot be read (with `--json`, as `error.code`). The lookup leaves the stored
 credentials unchanged — do not run `now-sdk auth --delete all`, which the SDK
-suggests and which deletes them.
+suggests and which deletes them. In an interactive terminal (an SSH session with
+a TTY, say) the SDK may instead offer to reset them: decline, for the same reason.
 
 If you run `nex` over SSH, from a systemd service, from CI, or from an AI agent,
 install [`@sonisoft/sn-credstore`](https://github.com/sonisoft-cnanda/sn-credstore)

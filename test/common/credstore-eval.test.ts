@@ -9,6 +9,7 @@
 
 import {afterEach, beforeAll, describe, expect, it} from '@jest/globals'
 import {execFile} from 'node:child_process'
+import {randomBytes} from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -28,6 +29,10 @@ interface NexResult {
 function cleanChildEnv(overrides: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env = {...process.env, ...overrides}
   delete env.NODE_ENV
+  // An inherited off switch would skip the shim despite --cred-store, and a
+  // session bus would let the SDK reach the developer's OS keyring.
+  delete env.SN_CRED_STORE_DISABLE
+  delete env.DBUS_SESSION_BUS_ADDRESS
   for (const key of Object.keys(env)) {
     if (key.startsWith('JEST_')) delete env[key]
   }
@@ -88,6 +93,11 @@ describe('credential-store tooling eval', () => {
       SN_CRED_STORE_ALLOW_PLAINTEXT: '1',
       SN_CRED_STORE_ENABLE: '1',
       SN_CRED_STORE_PATH: storePath,
+      // If the shim were ever bypassed, the SDK's own 4.14+ store is run-owned and
+      // keyed from the environment, so it still never touches the OS keyring.
+      SN_SDK_CREDENTIALS_DIR: path.join(runDir, 'now-sdk'),
+      SN_SDK_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      SN_SDK_KEY_SOURCE: 'env',
       XDG_CONFIG_HOME: path.join(runDir, 'config'),
       XDG_STATE_HOME: path.join(runDir, 'state'),
     }
@@ -141,13 +151,19 @@ describe('credential-store tooling eval', () => {
 
   it('gives a --json caller the store failure code, not only its message', async () => {
     const env = isolatedEnv()
-    fs.writeFileSync(storePath, '{not valid json', {mode: 0o600})
+    // Malformed, and holding the fabricated secret, so a failure that echoed the
+    // file would show up below.
+    const malformed = `{"eval-alias": {"creds": {"password": "${SECRET}"} not valid json`
+    fs.writeFileSync(storePath, malformed, {mode: 0o600})
 
     const result = await nex(['health', 'check', '--auth', 'eval-alias', '--cred-store', '--json'], env)
 
     expect(result.exitCode).not.toBe(0)
     const report = JSON.parse(result.stdout) as {error: {code?: string}}
     expect(report.error.code).toBe('NEX_AUTH_STORE_UNAVAILABLE')
+    // The code came from reading this fixture: the store quarantined a copy of it.
+    expect(fs.readdirSync(runDir).some((name) => name.startsWith('credentials.json.corrupt.'))).toBe(true)
+    expect(fs.readFileSync(storePath, 'utf8')).toBe(malformed)
     expect(result.stdout + result.stderr).not.toContain(SECRET)
   })
 
