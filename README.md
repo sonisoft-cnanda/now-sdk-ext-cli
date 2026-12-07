@@ -226,9 +226,10 @@ blob lives in the keyring and the failure is silent: the SDK's
 `KeyChain.getPassword()` swallows the error and returns `null`, so you get
 `Default Credential has not been set` rather than a keyring error. From SDK 4.14
 the credentials live in `~/.now-sdk/credentials.enc`, encrypted with a key kept
-in the keyring, and `nex` reports `NEX_AUTH_STORE_UNAVAILABLE` when that key
-cannot be read. The stored credentials are intact in that case — do not run
-`now-sdk auth --delete all`, which the SDK suggests and which deletes them.
+in the keyring, and `nex` reports `NEX_AUTH_STORE_UNAVAILABLE` when the file
+cannot be read (with `--json`, as `error.code`). The lookup leaves the stored
+credentials unchanged — do not run `now-sdk auth --delete all`, which the SDK
+suggests and which deletes them.
 
 If you run `nex` over SSH, from a systemd service, from CI, or from an AI agent,
 install [`@sonisoft/sn-credstore`](https://github.com/sonisoft-cnanda/sn-credstore)

@@ -308,17 +308,20 @@ protected instance!:ServiceNowInstance;
         'unlocked, so the SDK cannot read stored credentials: up to SDK 4.13 it reports none, and ' +
         'from 4.14 it cannot decrypt ~/.now-sdk/credentials.enc. Pass --cred-store to read from ' +
         '@sonisoft/sn-credstore instead, after importing once from a desktop session with ' +
-        '"sn-credstore import --from now-sdk".',
+        '"sn-credstore import --from now-sdk" (or "--from keyring" if only now-sdk 4.13 or older ' +
+        'has stored them).',
       );
     }
 
     // sn-credstore errors carry actionable remediation; a bare message loses it.
     // Core's SessionAuthError uses its remediation as its message: print it once.
     const detail = cause instanceof Error ? cause.message : `No credentials found for alias "${alias}".`;
-    const remediation = (cause as undefined | {remediation?: string})?.remediation;
+    const {code, remediation} = (cause ?? {}) as {code?: unknown; remediation?: string};
     if (remediation && remediation !== detail) suggestions.unshift(remediation);
 
-    this.error(detail, {suggestions});
+    // Keep core's code (NEX_AUTH_STORE_UNAVAILABLE, NEX_AUTH_ALIAS_NOT_FOUND, ...):
+    // it is what a --json caller branches on, and the message alone cannot carry it.
+    this.error(detail, {code: typeof code === 'string' ? code : undefined, suggestions});
   }
 }
 

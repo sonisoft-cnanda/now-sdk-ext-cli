@@ -139,6 +139,18 @@ describe('credential-store tooling eval', () => {
     expect(result.stdout + result.stderr).not.toContain(SECRET)
   })
 
+  it('gives a --json caller the store failure code, not only its message', async () => {
+    const env = isolatedEnv()
+    fs.writeFileSync(storePath, '{not valid json', {mode: 0o600})
+
+    const result = await nex(['health', 'check', '--auth', 'eval-alias', '--cred-store', '--json'], env)
+
+    expect(result.exitCode).not.toBe(0)
+    const report = JSON.parse(result.stdout) as {error: {code?: string}}
+    expect(report.error.code).toBe('NEX_AUTH_STORE_UNAVAILABLE')
+    expect(result.stdout + result.stderr).not.toContain(SECRET)
+  })
+
   it('honours the hard-disable switch ahead of the enable switch', async () => {
     const env = {...isolatedEnv(), SN_CRED_STORE_DISABLE: '1'}
     writeFixture(storePath)
