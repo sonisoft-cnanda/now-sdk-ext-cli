@@ -27,17 +27,18 @@ interface NexResult {
 }
 
 function cleanChildEnv(overrides: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const env = {...process.env, ...overrides}
+  const env = {...process.env}
   delete env.NODE_ENV
   // An inherited off switch would skip the shim despite --cred-store, and a
-  // session bus would let the SDK reach the developer's OS keyring.
+  // session bus would let the SDK reach the developer's OS keyring. Scrubbed
+  // before the overrides, so a test can still set the off switch itself.
   delete env.SN_CRED_STORE_DISABLE
   delete env.DBUS_SESSION_BUS_ADDRESS
   for (const key of Object.keys(env)) {
     if (key.startsWith('JEST_')) delete env[key]
   }
 
-  return env
+  return {...env, ...overrides}
 }
 
 async function nex(args: string[], env: NodeJS.ProcessEnv): Promise<NexResult> {
