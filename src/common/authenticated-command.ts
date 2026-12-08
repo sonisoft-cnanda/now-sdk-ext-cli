@@ -282,10 +282,14 @@ protected instance!:ServiceNowInstance;
   /**
    * Fail with remediation the user can act on.
    *
-   * The keyring failure mode this guards against is silent: in a non-interactive
-   * session the keyring cannot be unlocked, `KeyChain.getPassword()` swallows the
-   * error and returns null, and the SDK reports it as "no credentials" — which is
-   * indistinguishable from genuinely having none. So say which of the two it is.
+   * The keyring failure mode this guards against is easy to misread: in a
+   * non-interactive session the keyring cannot be unlocked. Up to SDK 4.13,
+   * `KeyChain.getPassword()` swallows that and the SDK reports "no credentials",
+   * indistinguishable from genuinely having none; from 4.14 the keyring holds the
+   * key to ~/.now-sdk/credentials.enc, and the file cannot be decrypted. Core
+   * classifies the 4.14 failures (NEX_AUTH_ALIAS_NOT_FOUND,
+   * NEX_AUTH_STORE_UNAVAILABLE) and its remediation leads; this adds what only the
+   * CLI knows, the --cred-store flag.
    */
   private failAuth(alias: string, cause?: unknown): never {
     const shimActive = process.env.NOW_SDK_KEYCHAIN_PATCHED === '1';
@@ -301,17 +305,23 @@ protected instance!:ServiceNowInstance;
       // when nobody is around to reason it out.
       suggestions.unshift(
         'If this is a headless session (SSH, systemd, CI, an agent), the OS keyring cannot be ' +
-        'unlocked and will report no credentials regardless of what is stored. Pass --cred-store ' +
-        'to read from @sonisoft/sn-credstore instead.',
+        'unlocked, so the SDK cannot read stored credentials: up to SDK 4.13 it reports none, and ' +
+        'from 4.14 it cannot decrypt ~/.now-sdk/credentials.enc. Pass --cred-store to read from ' +
+        '@sonisoft/sn-credstore instead, after importing once from a desktop session with ' +
+        '"sn-credstore import --from now-sdk" (or "--from keyring" if only now-sdk 4.13 or older ' +
+        'has stored them).',
       );
     }
 
     // sn-credstore errors carry actionable remediation; a bare message loses it.
-    const remediation = (cause as undefined | {remediation?: string})?.remediation;
-    if (remediation) suggestions.unshift(remediation);
-
+    // Core's SessionAuthError uses its remediation as its message: print it once.
     const detail = cause instanceof Error ? cause.message : `No credentials found for alias "${alias}".`;
-    this.error(detail, {suggestions});
+    const {code, remediation} = (cause ?? {}) as {code?: unknown; remediation?: string};
+    if (remediation && remediation !== detail) suggestions.unshift(remediation);
+
+    // Keep core's code (NEX_AUTH_STORE_UNAVAILABLE, NEX_AUTH_ALIAS_NOT_FOUND, ...):
+    // it is what a --json caller branches on, and the message alone cannot carry it.
+    this.error(detail, {code: typeof code === 'string' ? code : undefined, suggestions});
   }
 }
 

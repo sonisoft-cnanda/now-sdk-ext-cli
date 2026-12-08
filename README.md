@@ -220,10 +220,17 @@ now-sdk auth --list
 
 #### Headless and non-interactive use
 
-`now-sdk` stores credentials in the OS keyring, which a non-interactive session
-cannot unlock — even running as the same user. Worse, the failure is silent: the
-SDK's `KeyChain.getPassword()` swallows the error and returns `null`, so you get
-`Default Credential has not been set` rather than a keyring error.
+`now-sdk` keeps credentials behind the OS keyring, which a non-interactive session
+cannot unlock — even running as the same user. Up to SDK 4.13 the whole credential
+blob lives in the keyring and the failure is silent: the SDK's
+`KeyChain.getPassword()` swallows the error and returns `null`, so you get
+`Default Credential has not been set` rather than a keyring error. From SDK 4.14
+the credentials live in `~/.now-sdk/credentials.enc`, encrypted with a key kept
+in the keyring, and `nex` reports `NEX_AUTH_STORE_UNAVAILABLE` when the file
+cannot be read (with `--json`, as `error.code`). The lookup leaves the stored
+credentials unchanged — do not run `now-sdk auth --delete all`, which the SDK
+suggests and which deletes them. In an interactive terminal (an SSH session with
+a TTY, say) the SDK may instead offer to reset them: decline, for the same reason.
 
 If you run `nex` over SSH, from a systemd service, from CI, or from an AI agent,
 install [`@sonisoft/sn-credstore`](https://github.com/sonisoft-cnanda/sn-credstore)
@@ -233,16 +240,17 @@ concurrent processes can share:
 ```bash
 npm install -g @sonisoft/sn-credstore
 
-# One-time migration of existing keyring credentials.
+# One-time migration of existing credentials.
 # Run this from a desktop session — the keyring will prompt to unlock.
-sn-credstore import --from keyring
+sn-credstore import --from now-sdk   # now-sdk 4.14+ (~/.now-sdk/credentials.enc exists)
+sn-credstore import --from keyring   # now-sdk 4.13 and older
 
 nex auth doctor                                    # confirm what is where
 nex aggregate count --table incident --auth my-dev-instance --cred-store
 ```
 
-**This is opt-in.** Without `--cred-store`, `nex` uses the ServiceNow SDK's OS
-keyring exactly as it always has, whether or not sn-credstore is installed. To
+**This is opt-in.** Without `--cred-store`, `nex` uses the ServiceNow SDK's own
+credential storage exactly as it always has, whether or not sn-credstore is installed. To
 opt in for a whole session instead of per command, export
 `SN_CRED_STORE_ENABLE=1`.
 
