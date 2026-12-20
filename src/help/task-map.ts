@@ -40,6 +40,7 @@ export const NOTES = [
   'Every command takes --auth <alias>; the default alias is used when it is left out.',
   'Add --read-only to any command to guarantee that it cannot change the instance.',
   '--json prints one JSON document on stdout.',
+  'Exit codes: 0 done, 1 failed, 2 fix the command line, 3 no usable credential, 4 refused by policy.',
 ]
 
 export const TASK_MAP: MapSection[] = [

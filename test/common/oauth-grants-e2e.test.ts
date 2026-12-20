@@ -364,7 +364,8 @@ describe('nex OAuth grants in a headless process', () => {
     await writeFile(store, original, {mode: 0o600})
     instance!.rejectRefresh()
     const result = await nex([...query, '--auth', alias], sdk)
-    expect(result.exitCode).toBe(1)
+    // 3: no usable credential, the same in text and --json mode (src/common/exit-codes.ts).
+    expect(result.exitCode).toBe(3)
     expect(instance!.requests).toEqual([...userExchange, 'POST /oauth_token.do'])
     expect(JSON.parse(result.stdout)).toMatchObject({error: {
       code: 'NEX_AUTH_REAUTH_REQUIRED', message: expect.stringContaining('nex auth add'),
@@ -386,7 +387,7 @@ describe('nex OAuth grants in a headless process', () => {
       SN_CRED_STORE_INSTANCE_URL: origin,
     }
     const noAlias = await nex(query, env)
-    expect(noAlias.exitCode).toBe(1)
+    expect(noAlias.exitCode).toBe(3)
     expect(instance!.requests).toEqual([])
 
     expectQuery(await nex([...query, '--auth', machineAlias], env))

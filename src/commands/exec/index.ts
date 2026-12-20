@@ -10,6 +10,7 @@ import * as readline from 'node:readline';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { usageError } from '../../common/exit-codes.js'
 import { getCachedScopes } from '../../common/scope-autocomplete.js'
 import { cancelOnInterrupt, finishedAnyway, isScriptStopped, stoppedError, timeoutFlag } from '../../common/script-run.js'
 import { isScriptScopeError, scriptScopeSuggestions } from '../../common/script-scope-error.js'
@@ -164,13 +165,10 @@ static summary = 'Run a JavaScript file on the instance in Scripts - Background.
       // Deliberately no inline or stdin form for the script. Writing it to a file is the step where it can be
       // read and checked before it runs with the caller's rights.
       if (!process.stdin.isTTY || !process.stdout.isTTY) {
-        this.error('nex exec needs a script file when it is not run in a terminal.', {
-          exit: 2,
-          suggestions: [
-            'Write the script to a file, review it, then run: nex exec <scope> <file>',
-            'With no file, nex exec starts an interactive REPL, which only works in a terminal.',
-          ],
-        });
+        throw usageError('nex exec needs a script file when it is not run in a terminal.', [
+          'Write the script to a file, review it, then run: nex exec <scope> <file>',
+          'With no file, nex exec starts an interactive REPL, which only works in a terminal.',
+        ]);
       }
 
       await this.startREPL(args.scope);
@@ -219,7 +217,7 @@ static summary = 'Run a JavaScript file on the instance in Scripts - Background.
       // The message already says what is wrong and what to do; the suggestions turn
       // that into commands. The script was never sent to the instance.
       if (isScriptScopeError(error)) {
-        this.error(error.message, {exit: 2, suggestions: scriptScopeSuggestions(error, this.connectionArgs())});
+        throw usageError(error.message, scriptScopeSuggestions(error, this.connectionArgs()));
       }
 
       // Keeps its own exit code and suggestions.

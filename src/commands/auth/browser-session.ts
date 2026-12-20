@@ -1,12 +1,13 @@
-import {Command, Flags} from '@oclif/core'
+import {Flags} from '@oclif/core'
 import {createBrowserSession} from '@sonisoft/now-sdk-ext-core'
 
 import {credStoreFlag} from '../../common/cred-store-flag.js'
 import {activateCredentialMode, credentialMigration} from '../../common/credential-mode.js'
+import {NexCommand} from '../../common/nex-command.js'
 import {silenceSdkLoggers} from '../../common/sdk-logger.js'
 import {writeBrowserSession} from '../../services/browser-session-writer.js'
 
-export default class BrowserSessionCommand extends Command {
+export default class BrowserSessionCommand extends NexCommand {
   static description = 'Create a verified Playwright cookie session using a stored credential alias.'
   static enableJsonFlag = true
   static flags = {

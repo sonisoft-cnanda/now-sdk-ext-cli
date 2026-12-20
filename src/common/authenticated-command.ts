@@ -7,15 +7,16 @@ import { configureLogging, flushLogs, isPolicyRefusal, Logger, redactValue, reso
 import { LogFactory } from '../util/log-factory.js';
 import {credStoreFlag} from './cred-store-flag.js';
 import {credentialAlias, credentialMigration, usesNativeCredentials} from './credential-mode.js';
+import { EXIT } from './exit-codes.js';
+import { NexCommand } from './nex-command.js';
 import { installCliPolicy, type PolicyFlags } from './policy.js';
-import { explainUsageError, type UsageSource } from './usage-errors.js';
 
 
 
 export type Flags<T extends typeof Command> = Interfaces.InferredFlags<T['flags'] & typeof AuthenticatedCommand['baseFlags']>
 export type Args<T extends typeof Command> = Interfaces.InferredArgs<T['args']>
 
-export abstract class AuthenticatedCommand<T extends typeof Command> extends Command {
+export abstract class AuthenticatedCommand<T extends typeof Command> extends NexCommand {
 //   // define flags that can be inherited by any command that extends BaseCommand
   static baseFlags = {
     'auth': Flags.string({char: 'a', description: 'Auth alias of the instance to use. Omit it to use the default alias; nex auth list shows the aliases.', required: false}),
@@ -118,17 +119,18 @@ protected instance!:ServiceNowInstance;
     if (isPolicyRefusal(err)) {
       this.authLogger?.warn("Refused by policy.", {message: err.message});
       await flushLogs();
-      this.error(err.message, {
+      // As a CLIError through the shared catch, like the elevation failure above: that is what writes the --json
+      // error document. It used to be re-thrown from here, which printed text on stderr even with --json.
+      const refusal = new Errors.CLIError(err.message, {
+        code: 'policy_refused',
+        exit: EXIT.REFUSED,
         suggestions: [
           'Reads are unaffected — only changes to the instance were refused.',
           'Run `nex policy status` to see what is permitted and which layer decided.',
         ],
       });
+      return super.catch(refusal);
     }
-
-    // A usage error gets the nearest flag, a usage line and an example: an agent acts on the error text, and
-    // "See more help with --help" costs it another call.
-    explainUsageError(err, this.config.bin, this.ctor as unknown as UsageSource);
 
     // authLogger is assigned partway through init(), so anything that throws
     // before that point — a missing required flag, for instance — arrived here
@@ -254,25 +256,6 @@ protected instance!:ServiceNowInstance;
       credentialProvider: () => resolveSessionCredentials(alias),
       ...(elevatedRoles.length > 0 ? {elevatedRoles} : {}),
     }
-  }
-
-  /**
-   * Whether this run prints JSON. oclif looks only for the literal `--json`, but thirty commands declare the short
-   * form `-j`, and with it the progress lines printed through this.log() stayed on stdout ahead of the JSON
-   * document, so the output did not parse. `-j` now counts, alone or inside a group of boolean short flags.
-   */
-  public jsonEnabled(): boolean {
-    if (super.jsonEnabled()) return true
-    const ctor = this.ctor as undefined | {enableJsonFlag?: boolean; flags?: Record<string, {char?: string; type?: string}>}
-    if (!ctor?.enableJsonFlag || ctor.flags?.json?.char !== 'j') return false
-    const booleans = new Set(Object.values(ctor.flags).filter(flag => flag.type === 'boolean' && flag.char).map(flag => flag.char))
-    for (const arg of this.argv) {
-      if (arg === '--') break
-      if (arg === '-j') return true
-      if (/^-[A-Za-z]{2,}$/.test(arg) && arg.includes('j') && [...arg].slice(1).every(char => booleans.has(char))) return true
-    }
-
-    return false
   }
 
   /**

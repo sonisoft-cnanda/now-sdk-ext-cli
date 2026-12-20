@@ -135,7 +135,11 @@ describe('transaction commands', () => {
     ]))
 
     expect(result).toBeUndefined()
-    expect(error).toBeDefined()
+    // With --json a refusal is the error document on stdout and exit code 4 (refused by policy), like every
+    // other failure under --json. It used to be thrown as text, which left stdout empty.
+    expect(error).toBeUndefined()
+    expect(process.exitCode).toBe(4)
+    process.exitCode = undefined
     expect(policyRefusalCheck).toHaveBeenCalledWith(refusal)
     expect(isPolicyRefusal(refusal)).toBe(true)
     expect(killTransaction).toHaveBeenCalledTimes(1)

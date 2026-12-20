@@ -1,11 +1,11 @@
-import {Command} from '@oclif/core'
 import {listAliases, loadConfig, probeAll} from '@sonisoft/sn-credstore'
 
 import {credStoreFlag} from '../../common/cred-store-flag.js'
 import {clientCredentialStatus, supportsNativeCredentials, usesNativeCredentials} from '../../common/credential-mode.js'
+import {NexCommand} from '../../common/nex-command.js'
 import {formatClientCredential, sdkCredentialSource} from '../../services/credential-display.service.js'
 
-export class AuthDoctor extends Command {
+export class AuthDoctor extends NexCommand {
   static description = 'Report the credential source for this process and diagnose the bundled store.'
   static enableJsonFlag = true
   static examples = [

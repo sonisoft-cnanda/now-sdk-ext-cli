@@ -1,9 +1,10 @@
-import {Command, Flags} from '@oclif/core'
+import {Flags} from '@oclif/core'
 import {createBrowserSession, injectBrowserSessionCdp} from '@sonisoft/now-sdk-ext-core'
 import {mkdir} from 'node:fs/promises'
 
 import {credStoreFlag} from '../../common/cred-store-flag.js'
 import {activateCredentialMode, credentialMigration} from '../../common/credential-mode.js'
+import {NexCommand} from '../../common/nex-command.js'
 import {silenceSdkLoggers} from '../../common/sdk-logger.js'
 import {writeBrowserSession} from '../../services/browser-session-writer.js'
 import {
@@ -24,7 +25,7 @@ function remediationOf(error: unknown): string | undefined {
   return typeof value.remediation === 'string' ? value.remediation : undefined
 }
 
-export default class AuthOpen extends Command {
+export default class AuthOpen extends NexCommand {
   static description = 'Open a verified UI session in a dedicated desktop browser using a stored credential alias.'
   static enableJsonFlag = true
   static examples = [

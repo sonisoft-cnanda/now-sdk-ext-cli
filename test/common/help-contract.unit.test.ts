@@ -312,7 +312,8 @@ maybe('help contract', () => {
 
     it('a failure is printed once, and --json and -j both put one JSON document on stdout', async () => {
       const [text, long, short] = await Promise.all([nex(['query', '--table', 'incident']), nex(['query', '--table', 'incident', '--json']), nex(['query', '--table', 'incident', '-j'])])
-      expect(text.code).toBe(2)
+      // No credential in this sandbox: exit 3.
+      expect(text.code).toBe(3)
       expect(text.stdout).toBe('')
       expect(text.stderr.match(/NEX_AUTH_ALIAS_NOT_FOUND/g)).toHaveLength(1)
       for (const run of [long, short]) {
@@ -320,12 +321,45 @@ maybe('help contract', () => {
         const document = JSON.parse(run.stdout)
         expect(document.error.code).toBe('NEX_AUTH_ALIAS_NOT_FOUND')
         expect(run.stderr).toBe('')
-        expect(run.code).not.toBe(0)
+        // The document says what the process exit code is.
+        expect(run.code).toBe(document.error.oclif.exit)
+        expect(run.code).toBe(text.code)
       }
 
       // -j is --json: same document, same exit code.
       expect(short.stdout).toBe(long.stdout)
-      expect(short.code).toBe(long.code)
+    })
+
+    it('exit codes mean the same in text and --json mode', async () => {
+      const cases: Array<[string[], number]> = [
+        [['query', '--table', 'incident'], 3], // no usable credential
+        [['query'], 2], // missing required flag
+        [['query', '--nope'], 2], // unknown flag
+        [['exec', 'global'], 2], // a command line that cannot work without a terminal
+        [['policy', 'status'], 0],
+      ]
+      const runs = await Promise.all(cases.flatMap(([args]) => [nex(args), nex([...args, '--json'])]))
+      for (const [index, [args, expected]] of cases.entries()) {
+        const [text, json] = [runs[index * 2], runs[index * 2 + 1]]
+        expect({args, exit: text.code}).toEqual({args, exit: expected})
+        expect({args, exit: json.code, json: true}).toEqual({args, exit: expected, json: true})
+        if (expected !== 0) expect(JSON.parse(json.stdout).error.oclif.exit).toBe(expected)
+      }
+    })
+
+    it('a usage error under --json is a small document, without the parser\'s internals', async () => {
+      // oclif serialises the parse error's input, which holds its whole config: this was 2 MB.
+      const {stdout} = await nex(['query', '--json'])
+      expect(Buffer.byteLength(stdout)).toBeLessThan(2048)
+      const {error} = JSON.parse(stdout)
+      expect(error.parse).toBeUndefined()
+      expect(error.suggestions).toEqual(expect.arrayContaining(['Usage: nex query --table <value> [flags]']))
+    })
+
+    it('help flags documents the exit codes', async () => {
+      const {stdout} = await nex(['help', 'flags'])
+      expect(stdout).toContain('EXIT CODES')
+      for (const code of ['0', '1', '2', '3', '4']) expect(stdout).toMatch(new RegExp(`^ {2}${code} {2}\\S`, 'm'))
     })
 
     it('exec with no file and no terminal fails fast, before any credential is read', async () => {

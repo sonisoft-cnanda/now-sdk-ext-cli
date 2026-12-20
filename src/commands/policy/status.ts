@@ -1,6 +1,7 @@
-import {Command, Flags} from '@oclif/core'
+import {Flags} from '@oclif/core'
 import {checkRequirement, currentLayers, DENY_ENV, type Verb} from '@sonisoft/now-sdk-ext-core'
 
+import {NexCommand} from '../../common/nex-command.js'
 import {installCliPolicy, type PolicyFlags} from '../../common/policy.js'
 
 /**
@@ -14,7 +15,7 @@ import {installCliPolicy, type PolicyFlags} from '../../common/policy.js'
  * not require working credentials. Someone diagnosing a refusal should not have to get
  * past auth first.
  */
-export default class PolicyStatus extends Command {
+export default class PolicyStatus extends NexCommand {
   static description =
     'Show what this invocation is permitted to change on the instance, and why.\n\n' +
     'Changes are permitted by default. NEX_POLICY_DENY, set in the environment, ' +

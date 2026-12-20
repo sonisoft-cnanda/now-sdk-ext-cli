@@ -64,6 +64,14 @@ export default class NexHelp extends Help {
       if (body) this.log(`${this.section(title, body)}\n`)
     }
 
+    this.log(`${this.section('EXIT CODES', [
+      ['0', 'The command did what was asked.'],
+      ['1', 'It ran and failed: the instance refused or errored, a record was not found, an operation failed.'],
+      ['2', 'The command line was wrong: fix it and run again.'],
+      ['3', `No usable credential. Nothing about the command line will help: see ${bin} auth list.`],
+      ['4', 'Refused by policy (--read-only, --deny-write, --deny-execute, NEX_POLICY_DENY). Do not retry as is.'],
+    ])}\nThe same in text and --json mode. With --json, a failure prints {"error": {code, message, suggestions, oclif: {exit}}} on stdout.\n`)
+
     this.log(this.section('SEE ALSO', `${bin} policy status   what this invocation may change, and which setting decided\n${bin} auth list       the aliases --auth accepts, and the default`))
   }
 }

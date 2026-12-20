@@ -171,8 +171,12 @@ export abstract class MetadataBaseCommand<T extends typeof Command> extends Auth
     const message = this.jsonEnabled() ? failure.message : new MetadataDisplayService().failure(failure).join('\n')
     const safe = new Errors.CLIError(message, {code: failure.code, exit: 1, suggestions: failure.remediation})
     Object.assign(safe, {metadata: failure})
-    // Past AuthenticatedCommand's error-level log for a refusal; its --json shape (error.metadata) stays the same.
-    if (refused) return (Command.prototype as unknown as {catch(error: Error): Promise<void>}).catch.call(this, safe)
+    // Past AuthenticatedCommand's handling for a refusal; its --json shape (error.metadata) stays the same.
+    if (refused) {
+      this.prepareError(safe)
+      return (Command.prototype as unknown as {catch(error: Error): Promise<void>}).catch.call(this, safe)
+    }
+
     return super.catch(safe)
   }
 

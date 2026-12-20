@@ -1,8 +1,8 @@
-import {Command} from '@oclif/core'
+import {Errors} from '@oclif/core'
 import * as credstore from '@sonisoft/sn-credstore'
 import {realpathSync} from 'node:fs'
 
-import {explainUsageError, type UsageSource} from './usage-errors.js'
+import {NexCommand} from './nex-command.js'
 
 type CredentialRunner = (args: string[]) => Promise<number>
 type RunnerName = 'runAuthCli' | 'runCredstoreCli'
@@ -15,15 +15,12 @@ export const chooseBackend =
 const backendErrors = new Set(['PLAINTEXT_NOT_PERMITTED', 'STORE_DECRYPT_FAILED', 'STORE_UNAVAILABLE'])
 
 /** A command on the bundled store: a store it cannot read is reported with what to do about it. */
-export abstract class CredentialStoreCommand extends Command {
+export abstract class CredentialStoreCommand extends NexCommand {
   protected async catch(error: Error & {exitCode?: number}): Promise<unknown> {
     // The JSON error already carries the store's remediation as a field.
-    if (!this.jsonEnabled() && credstore.isCredentialStoreError(error)) {
-      this.error(error.message, {code: error.code, suggestions: [error.remediation, ...(backendErrors.has(error.code) ? [chooseBackend] : [])]})
-    }
-
-    explainUsageError(error, this.config.bin, this.ctor as unknown as UsageSource)
-    return super.catch(error)
+    if (this.jsonEnabled() || !credstore.isCredentialStoreError(error)) return super.catch(error)
+    const suggestions = [error.remediation, ...(backendErrors.has(error.code) ? [chooseBackend] : [])]
+    return super.catch(new Errors.CLIError(error.message, {code: error.code, suggestions}))
   }
 
   protected async runCredentialCommand(name: RunnerName, args: string[]): Promise<void> {

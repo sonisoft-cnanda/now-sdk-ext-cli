@@ -65,7 +65,11 @@ export abstract class AclBaseCommand<T extends typeof Command> extends Authentic
     const message = this.jsonEnabled() ? failure.message : new AclDisplayService().failure(failure).join('\n')
     const safe = new Errors.CLIError(message, {code: failure.code, exit: 1, suggestions: failure.remediation})
     Object.assign(safe, {acl: failure})
-    if (refused) return (Command.prototype as unknown as {catch(error: Error): Promise<void>}).catch.call(this, safe)
+    if (refused) {
+      this.prepareError(safe)
+      return (Command.prototype as unknown as {catch(error: Error): Promise<void>}).catch.call(this, safe)
+    }
+
     return super.catch(safe)
   }
 
