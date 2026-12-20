@@ -239,7 +239,8 @@
     ],
     "hooks": {
       "command_not_found": "./dist/hooks/not-found"
-    }
+    },
+    "helpClass": "./dist/help/index.js"
   },
   "repository": {
     "type": "git",

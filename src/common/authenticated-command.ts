@@ -18,7 +18,7 @@ export type Args<T extends typeof Command> = Interfaces.InferredArgs<T['args']>
 export abstract class AuthenticatedCommand<T extends typeof Command> extends Command {
 //   // define flags that can be inherited by any command that extends BaseCommand
   static baseFlags = {
-    'auth': Flags.string({char: 'a', description: 'Auth alias to use.', required: false}),
+    'auth': Flags.string({char: 'a', description: 'Auth alias of the instance to use. Omit it to use the default alias; nex auth list shows the aliases.', required: false}),
     ...credStoreFlag,
     // Changes are PERMITTED by default; these take permission away.
     //

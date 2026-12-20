@@ -22,6 +22,8 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import {promisify} from 'node:util'
 
+import {stale, unmapped} from '../../src/help/task-map.js'
+
 const execFileAsync = promisify(execFile)
 
 const REPO = process.cwd()
@@ -31,10 +33,10 @@ const BUILT = fs.existsSync(path.join(REPO, 'dist', 'commands'))
 /** Violations allowed today. These may only go down. */
 const RATCHET = {
   camelCaseFlags: 3,
-  commandsWithFeatureLists: 39,
+  commandsWithFeatureLists: 4,
   commandsWithoutExamples: 2,
-  commandsWithoutSummary: 136,
-  firstLinesOver120: 10,
+  commandsWithoutSummary: 59,
+  firstLinesOver120: 6,
 }
 
 interface Flag {char: null | string; description: null | string; group: null | string; hidden: boolean; name: string; required: boolean; type: string}
@@ -178,6 +180,51 @@ maybe('help contract', () => {
       expect(borrowed).toEqual([])
     })
 
+    it('a command with a guide meets the help standard', () => {
+      const effects = new Set(['execute', 'local', 'mixed', 'read', 'write'])
+      const filler = /\b(comprehensive|powerful|beautiful|seamless(ly)?|easily|robust)\b/i
+      const exists = (name: string): boolean => ids.has(name.replaceAll(' ', ':'))
+      const problems: string[] = []
+      for (const command of commands.filter(candidate => candidate.guide)) {
+        const guide = command.guide as {effect?: string; seeAlso?: string[]; useFor?: string[]; useInstead?: Array<{command: string; for: string}>}
+        const name = spaced(command.id)
+        const summary = command.summary ?? ''
+        if (!summary) problems.push(`${name}: has a guide but no summary`)
+        if (summary.length > 90) problems.push(`${name}: summary is ${summary.length} characters (90 at most)`)
+        if (summary.includes('\n')) problems.push(`${name}: summary is more than one line`)
+        if (summary && !/^[A-Z]/.test(summary)) problems.push(`${name}: summary does not start with a capital`)
+        if (filler.test(`${summary} ${command.description ?? ''}`)) problems.push(`${name}: quality adjective in the summary or description`)
+        if (/^\s*(Key )?Features:/m.test(command.description ?? '')) problems.push(`${name}: description still has a Features list`)
+        if (command.description && summary && command.description.trim().startsWith(summary)) problems.push(`${name}: description repeats the summary`)
+        if (!effects.has(guide.effect ?? '')) problems.push(`${name}: effect is ${guide.effect}`)
+        if (!guide.useFor || guide.useFor.length === 0 || guide.useFor.length > 5) problems.push(`${name}: useFor needs one to five entries`)
+        for (const other of [...(guide.useInstead ?? []).map(entry => entry.command), ...(guide.seeAlso ?? [])]) {
+          if (!exists(other)) problems.push(`${name}: points to "nex ${other}", which does not exist`)
+          if (other.replaceAll(' ', ':') === command.id) problems.push(`${name}: points to itself`)
+        }
+      }
+
+      expect(problems).toEqual([])
+    })
+
+    it('the commands agents confuse have a guide that names the alternative', () => {
+      // The general commands, and the pairs where an agent has to choose.
+      const routed = ['query', 'exec', 'schema', 'schema:field', 'query:columns', 'behavior', 'log', 'query:syslog',
+        'aggregate:count', 'search', 'task:find', 'update-set:use', 'update-set:current', 'bulk:update', 'batch:create']
+      const unrouted = routed.filter(id => {
+        const guide = commands.find(command => command.id === id)?.guide as undefined | {seeAlso?: unknown[]; useInstead?: unknown[]}
+        return !guide || ((guide.useInstead ?? []).length === 0 && (guide.seeAlso ?? []).length === 0)
+      })
+      expect(unrouted).toEqual([])
+    })
+
+    it('every command has a place in the root task map', () => {
+      // A command no row covers is still printed under MORE COMMANDS; this keeps that section empty.
+      const own = commands.map(command => command.id)
+      expect(unmapped(own)).toEqual([])
+      expect(stale(own)).toEqual([])
+    })
+
     it('ratchet: summaries, first lines, feature lists, examples, flag names', () => {
       const counts = {
         camelCaseFlags: commands.flatMap(command => command.flags.filter(flag => /[A-Z]/.test(flag.name))).length,
@@ -204,13 +251,35 @@ maybe('help contract', () => {
       expect(nested.stdout).toContain('--field')
     })
 
-    it('root help fits a harness budget and lists each name once', async () => {
+    it('root help is the task map, and fits what an agent harness keeps of a command\'s output', async () => {
+      // Codex has kept 256 lines or 10 KiB of a tool's output, head and tail; this stays well inside both.
       const {stdout} = await nex(['--help'])
       const lines = stdout.trimEnd().split('\n')
-      expect(lines.length).toBeLessThanOrEqual(100)
-      expect(Buffer.byteLength(stdout)).toBeLessThanOrEqual(6 * 1024)
-      const names = lines.filter(line => /^ {2}\S/.test(line)).map(line => line.trim().split(/\s{2,}/)[0])
-      expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([])
+      expect(lines.length).toBeLessThanOrEqual(105)
+      expect(Buffer.byteLength(stdout)).toBeLessThanOrEqual(8 * 1024)
+      expect(lines.filter(line => line.length > 120)).toEqual([])
+      expect(stdout).toContain('START HERE')
+      expect(stdout).toContain('UNDERSTAND A TABLE (read-only)')
+      expect(stdout).not.toContain('MORE COMMANDS')
+      // The word an agent looks for is on the command that answers it.
+      expect(lines.find(line => /^ {2}schema /.test(line))).toMatch(/columns/)
+      expect(lines.find(line => /^ {2}query {2,}/.test(line))).not.toMatch(/columns/)
+    })
+
+    it('command help routes first and does not repeat the shared flags', async () => {
+      const [query, viaHelp, flags] = await Promise.all([nex(['query', '--help']), nex(['help', 'query']), nex(['help', 'flags'])])
+      expect(query.stdout).toContain('Read-only: does not change the instance.')
+      expect(query.stdout).toMatch(/USE INSTEAD\n(.*\n)*? {2}nex schema /)
+      expect(query.stdout.indexOf('USE INSTEAD')).toBeLessThan(query.stdout.indexOf('\nFLAGS'))
+      expect(query.stdout).toContain('nex help flags describes them.')
+      expect(query.stdout).not.toContain('Refuse background scripts')
+      expect(query.stdout).toContain('OUTPUT (--json)')
+      // The shared flags are described once, here.
+      expect(flags.code).toBe(0)
+      expect(flags.stdout).toContain('Refuse background scripts')
+      expect(flags.stdout).toContain('--auth')
+      // `nex help <command>` is the same page as `nex <command> --help`.
+      expect(viaHelp.stdout).toBe(query.stdout)
     })
 
     it('an unknown command names the nearest one and exits 2', async () => {
