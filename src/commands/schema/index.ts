@@ -24,11 +24,11 @@ static description = 'Lists the columns defined on the table itself. Columns inh
 static examples = [
     {
       description: 'Discover incident table schema',
-      command: '<%= config.bin %> <%= command.id %> --table incident --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident',
     },
     {
       description: 'Include choices and relationships',
-      command: '<%= config.bin %> <%= command.id %> --table incident --include-choices --include-relationships --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --include-choices --include-relationships',
     },
   ]
 static flags = {
@@ -92,9 +92,11 @@ static summary = 'Show the columns (fields) defined on a table: name, type, leng
       this.log(`Discovering schema for table: ${flags.table}`);
 
       const options = {
-        includeChoices: flags['include-choices'],
+        // Core's option names. These two were passed as includeChoices and includeUiPolicies, which core does not
+        // read, so --include-choices and --include-ui-policies did nothing.
+        includeChoiceTables: flags['include-choices'],
         includeRelationships: flags['include-relationships'],
-        includeUiPolicies: flags['include-ui-policies'],
+        includeUIPolicies: flags['include-ui-policies'],
         includeBusinessRules: flags['include-business-rules'],
       };
 
