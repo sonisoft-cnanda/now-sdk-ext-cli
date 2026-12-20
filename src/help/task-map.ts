@@ -46,6 +46,7 @@ export const NOTES = [
 export const TASK_MAP: MapSection[] = [
   {
     rows: [
+      {ids: ['instance'], label: 'instance', text: 'Where am I? User and roles, current application and update set, what I may change.'},
       {ids: ['auth:list'], label: 'auth list', text: 'Which instances can I reach, and which alias is the default?'},
       {ids: ['health:check'], label: 'health check', text: 'Is the instance up? Version, cluster nodes, stuck jobs.'},
       {ids: ['policy:status'], label: 'policy status', text: 'What may this invocation change on the instance, and why?'},
