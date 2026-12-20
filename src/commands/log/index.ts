@@ -7,49 +7,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { FilterRule, LogFilterService } from '../../services/log-filter.service.js'
 import { LogFormatterService } from '../../services/log-formatter.service.js'
 
 export class Log extends AuthenticatedCommand<typeof Log> {
 
   static args = {}
-static description = 'Tail and monitor ServiceNow system logs in real-time with beautiful formatting.\n\n' +
-    'This command provides real-time log monitoring with enhanced visual formatting using color-coded ' +
-    'output that makes logs easy to scan and understand at a glance. Automatically highlights errors, ' +
-    'warnings, success messages, and important keywords.\n\n' +
-    'Key Features:\n' +
-    '  • Real-time log tailing (like Unix tail -f)\n' +
-    '  • Powerful filtering with multiple operators (CONTAINS, REGEX, EQUALS, etc.)\n' +
-    '  • Smart keyword highlighting (errors in red, warnings in yellow, etc.)\n' +
-    '  • Beautiful color-coded console output with chalk\n' +
-    '  • Export logs to file with automatic appending\n' +
-    '  • Fast 1-second default polling interval\n' +
-    '  • Timestamps and sequence numbers for each log\n' +
-    '  • Graceful shutdown with Ctrl+C\n' +
-    '  • Clean output without colors (--no-color flag)\n\n' +
-    'Smart Highlighting:\n' +
-    '  • Error terms (error, exception, failed) - highlighted in RED\n' +
-    '  • Warning terms (warn, warning, deprecated) - highlighted in YELLOW\n' +
-    '  • Success terms (success, completed, done) - highlighted in GREEN\n' +
-    '  • System terms (system, user, transaction) - highlighted in BLUE\n\n' +
-    'Filtering:\n' +
-    '  • Apply filters using --filter flag with syntax: "field OPERATOR value"\n' +
-    '  • Supports case-sensitive and case-insensitive operations\n' +
-    '  • Multiple filters are combined with AND logic\n' +
-    '  • Operators: CONTAINS, CONTAINS_CI, EQUALS, EQUALS_CI, STARTS_WITH, STARTS_WITH_CI,\n' +
-    '    ENDS_WITH, ENDS_WITH_CI, REGEX, NOT_CONTAINS, NOT_CONTAINS_CI, NOT_EQUALS, NOT_EQUALS_CI\n\n' +
-    'Use Cases:\n' +
-    '  • Monitor logs during application development\n' +
-    '  • Debug issues in real-time\n' +
-    '  • Track system events during deployments\n' +
-    '  • Filter logs for specific application or component\n' +
-    '  • Quickly spot errors and warnings\n' +
-    '  • Collect logs for analysis or audit trails\n\n' +
-    '⚠️  IMPORTANT NOTES:\n' +
-    '  • Press Ctrl+C to stop tailing and exit gracefully\n' +
-    '  • Log files are created/appended automatically\n' +
-    '  • Uses ChannelAjax when available for better performance\n' +
-    '  • Default poll interval is 1 second for real-time monitoring';
+static description = 'Polls the system log (every second by default, --interval) and prints each new entry with a timestamp and a ' +
+    'sequence number, until Ctrl+C. It does not return on its own.\n\n' +
+    'Filter with --filter "field OPERATOR value"; several filters are combined with AND. Operators: CONTAINS, ' +
+    'EQUALS, STARTS_WITH, ENDS_WITH, NOT_CONTAINS and NOT_EQUALS, each with a case-insensitive _CI form, and REGEX.\n\n' +
+    'Errors, warnings and success words are colour-coded; --no-color turns that off. --output appends the stream ' +
+    'to a file as well.';
 static examples = [
     {
       description: 'Tail all logs in real-time',
@@ -111,6 +81,19 @@ static flags = {
       multiple: true
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['tail', 'follow', 'watch', 'live logs', 'monitor'],
+    seeAlso: ['query syslog', 'flow logs'],
+    useFor: [
+      'watching the system log live while something runs',
+      'saving a live log stream to a file',
+    ],
+    useInstead: [
+      {command: 'query syslog', for: 'log entries that already exist (errors in the last hour); it returns'},
+    ],
+  }
+static summary = 'Tail the system log live until interrupted. For a one-shot read use nex query syslog.'
 private filterRules: FilterRule[] = [];
   private filterService!: LogFilterService;
   private formatter!: LogFormatterService;

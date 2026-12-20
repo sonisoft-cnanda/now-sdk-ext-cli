@@ -4,20 +4,19 @@ import { Flags } from '@oclif/core'
 import { TableAPIRequest } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
 
 export class Query extends AuthenticatedCommand<typeof Query> {
 
   static args = {}
-static description = 'Query any ServiceNow table using the Table API.\n\n' +
-    'Retrieve records from any table with support for encoded queries, field selection, ' +
-    'display values, and configurable limits.\n\n' +
-    'Features:\n' +
-    '  \u2022 Query any table with encoded query strings\n' +
-    '  \u2022 Select specific fields to return\n' +
-    '  \u2022 Toggle display values vs. internal values\n' +
-    '  \u2022 Configurable record limit\n' +
-    '  \u2022 JSON output for scripting and CI/CD';
+static description = 'Returns up to --limit records (20 by default) from one table. Without --fields every column is returned. ' +
+    'Nothing in the output says whether more records matched: raise --limit, or count with nex aggregate count.\n\n' +
+    'Text output is a table of at most six columns, with long values cut and sys_id left out. Use --json, or ' +
+    'name the columns with --fields, when you need complete values.\n\n' +
+    'Encoded query: field=value, joined with ^ (AND) or ^OR. Operators include !=, >, <, LIKE, STARTSWITH, IN and ' +
+    'ISEMPTY. Sort with ^ORDERBYfield or ^ORDERBYDESCfield. --fields accepts dot-walked references such as ' +
+    'caller_id.email. --display-value returns labels ("New") in place of stored values ("1").';
 static examples = [
     {
       description: 'Query active incidents',
@@ -68,6 +67,26 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['records', 'rows', 'table api', 'select', 'list', 'get', 'find'],
+    output: '{table, count, records[]}',
+    seeAlso: ['aggregate count', 'task find', 'query syslog'],
+    useFor: [
+      'reading data records from any table by name: incidents, users, CIs',
+      'finding records by field values with an encoded query',
+    ],
+    useInstead: [
+      {command: 'schema', for: 'the columns of a table (rather than sys_dictionary)'},
+      {command: 'schema field', for: 'the choice values of a column (rather than sys_choice)'},
+      {command: 'behavior', for: 'business rules, client scripts and policies on a table (rather than sys_script and its siblings)'},
+      {command: 'aggregate count', for: 'how many records match (a query returns 20 by default)'},
+      {command: 'task find', for: 'one task by its number, such as INC0010001'},
+      {command: 'search', for: 'text inside scripts'},
+      {command: 'query syslog', for: 'system log entries'},
+    ],
+  }
+static summary = 'Read records from any table, filtered by an encoded query. The general-purpose reader.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Query);

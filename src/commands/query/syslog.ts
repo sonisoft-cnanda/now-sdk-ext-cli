@@ -4,23 +4,23 @@ import { Flags } from '@oclif/core'
 import { SyslogReader } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
 
 export class QuerySyslog extends AuthenticatedCommand<typeof QuerySyslog> {
 
   static args = {}
-static description = 'Query ServiceNow system logs (one-shot, non-tailing).\n\n' +
-    'Retrieves syslog records with optional encoded query filtering and configurable limits. ' +
-    'To follow the log live, use "nex log"; it tails until interrupted.\n\n' +
-    'Features:\n' +
-    '  \u2022 Query syslog with encoded query strings\n' +
-    '  \u2022 Configurable record limit\n' +
-    '  \u2022 Formatted table output with timestamps, levels, and sources\n' +
-    '  \u2022 JSON output for scripting';
+static description = 'Returns up to --limit syslog records (100 by default) that match --query, an encoded query on the syslog ' +
+    'table. No ordering is applied: add ^ORDERBYDESCsys_created_on for newest first. Nothing in the output says ' +
+    'whether more records matched, so raise --limit if you receive exactly that many.\n\n' +
+    'Useful columns: level (2 error, 1 warning, 0 information, -1 debug), source, message, sys_created_on. ' +
+    'There is no time-window flag; filter on sys_created_on in the query.\n\n' +
+    'Text output is a table of time, level, source and the first 60 characters of the message. --json returns ' +
+    'the complete records.';
 static examples = [
     {
-      description: 'Query recent error logs',
-      command: '<%= config.bin %> <%= command.id %> --query "level=2" --limit 20 --auth dev',
+      description: 'Errors from the last 15 minutes, newest first',
+      command: '<%= config.bin %> <%= command.id %> --query "level=2^sys_created_onRELATIVEGT@minute@ago@15^ORDERBYDESCsys_created_on"',
     },
     {
       description: 'Query all recent syslog entries',
@@ -50,6 +50,21 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['logs', 'errors', 'warnings', 'system log', 'syslog'],
+    output: '{count, records[]}',
+    seeAlso: ['log', 'flow logs'],
+    useFor: [
+      'recent errors or warnings in the system log',
+      'log entries from one source or from a time window',
+    ],
+    useInstead: [
+      {command: 'log', for: 'watching the log live (it tails until interrupted)'},
+      {command: 'flow logs', for: 'the log of one flow run'},
+    ],
+  }
+static summary = 'Read system log entries once and return. To follow the log live, use nex log.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(QuerySyslog);

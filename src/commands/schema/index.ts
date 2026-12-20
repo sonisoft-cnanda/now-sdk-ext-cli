@@ -5,23 +5,22 @@ import {Args, Command, Flags} from '@oclif/core'
 import { Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { SchemaDisplayService } from '../../services/schema-display.service.js'
 
 export class Schema extends AuthenticatedCommand<typeof Schema> {
 
   static args = {
   }
-static description = 'Discover and inspect a ServiceNow table schema including fields, types, and relationships.\n\n' +
-    'Lists the fields defined on the table itself, with their types and constraints, and optionally choices, ' +
-    'relationships, UI policies, and business rules. Fields inherited from a parent table are not included: ' +
-    'the output names the parent ("Super Class"), and running the command on that table shows them.\n\n' +
-    'Features:\n' +
-    '  \u2022 List the fields defined on the table, with types, lengths, and constraints\n' +
-    '  \u2022 Optionally include field choices\n' +
-    '  \u2022 Optionally include table relationships\n' +
-    '  \u2022 Optionally include UI policies\n' +
-    '  \u2022 Optionally include business rules\n' +
-    '  \u2022 JSON output for CI/CD integration';
+static description = 'Lists the columns defined on the table itself. Columns inherited from a parent table are not included: ' +
+    'the output names the parent as Super Class, and running the command on that table lists them. An incident ' +
+    'inherits number, state, priority and short_description from task.\n\n' +
+    'The optional sections appear in --json output only; the text table shows the columns:\n' +
+    '  --include-choices         choice values of each choice column\n' +
+    '  --include-relationships   reference columns and the tables they point to\n' +
+    '  --include-ui-policies     UI policies on the table (name and active)\n' +
+    '  --include-business-rules  business rules on the table (name, when, active)\n\n' +
+    'For rules and policies with their conditions, scripts and inherited ones, use nex behavior.';
 static examples = [
     {
       description: 'Discover incident table schema',
@@ -65,6 +64,23 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['columns', 'fields', 'dictionary', 'describe', 'structure', 'data types'],
+    output: '{table, label, superClass, fields[{name, label, internalType, maxLength, mandatory, readOnly, referenceTable, defaultValue}]}',
+    seeAlso: ['schema field', 'query columns', 'metadata column add'],
+    useFor: [
+      'what columns (fields) a table has, and their data types',
+      'checking a column name or type before writing a query or a script',
+      'what table a reference column points to',
+    ],
+    useInstead: [
+      {command: 'schema field', for: 'one column in depth, with its choice values'},
+      {command: 'behavior', for: 'business rules, client scripts, policies and flows on the table'},
+      {command: 'query', for: 'the records in the table'},
+    ],
+  }
+static summary = 'Show the columns (fields) defined on a table: name, type, length, mandatory, read-only.'
 
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Schema);

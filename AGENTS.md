@@ -124,3 +124,44 @@ npm run test:unit
 
 Integration tests need a real instance and are not run in CI. Do not run them
 casually — see rule 1.
+
+---
+
+## Help text is the interface for agents
+
+An agent that has never seen `nex` learns it from `--help`, from error messages and
+from output, and nothing else: no skill or `AGENTS.md` is installed by default. Help
+text is therefore held to a standard, and `test/common/help-contract.unit.test.ts`
+enforces what it can.
+
+Every command declares `static summary` and `static guide` (see
+`src/common/command-guide.ts`):
+
+- **`summary`** — one line, at most 90 characters, starting with a verb. Say what it
+  returns or changes, in the words a user would use ("columns", not only "fields";
+  "business rules", not only "behavior"). No adjectives about quality.
+- **`guide.effect`** — `read`, `write`, `execute`, `mixed` or `local`. Documentation
+  only; enforcement stays in core's policy gate.
+- **`guide.useFor`** — two to four tasks this is the right command for, as short
+  phrases in the user's words.
+- **`guide.useInstead`** — the tasks people bring here by mistake, each with the
+  command to use. Required on the generic commands (`query`, `exec`) and wherever two
+  commands could be confused. Say what the other route misses, not only that it exists.
+- **`guide.seeAlso`**, **`guide.keywords`**, **`guide.output`** — related commands,
+  words not in the command's name, and the shape of the `--json` document.
+
+The **description** does not repeat the summary. It says what the command returns or
+changes, then anything surprising: defaults, limits, ordering, what the text output
+leaves out, what is not included. No "Features:" list.
+
+**Flags** state their default, maximum and valid values. A short letter means one
+thing; do not reuse a letter a base flag has (`-a` is `--auth`).
+
+**Examples** — two to four, copy-pasteable, long flags. No `--auth dev` unless the
+example is about choosing an instance. Every example must parse; the test checks.
+
+Never name a command, flag or behaviour in help that does not exist. Agents treat
+anything help mentions as callable.
+
+After editing a command's statics run `npx eslint <file> --fix`: the lint rules order
+class members.
