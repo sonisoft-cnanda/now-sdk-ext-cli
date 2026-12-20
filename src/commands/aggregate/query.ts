@@ -4,31 +4,29 @@ import { Flags } from '@oclif/core'
 import { AggregateQuery } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { AggregateDisplayService } from '../../services/aggregate-display.service.js'
 
 export class AggregateQueryCmd extends AuthenticatedCommand<typeof AggregateQueryCmd> {
 
   static args = {}
-static description = 'Run aggregate statistics on a ServiceNow table.\n\n' +
-    'Compute AVG, MIN, MAX, and SUM on specified fields using the Stats API. ' +
-    'Optionally include a record count.\n\n' +
-    'Features:\n' +
-    '  \u2022 Compute AVG, MIN, MAX, SUM on any numeric field\n' +
-    '  \u2022 Optional record count\n' +
-    '  \u2022 Filter with encoded queries\n' +
-    '  \u2022 JSON output for scripting';
+static description = 'Returns one set of statistics over the records matching --query (the whole table when omitted). Only what is ' +
+    'asked for is computed: name fields with --avg, --min, --max and --sum, and add --count for the number of ' +
+    'records. Each of those four flags takes several fields, repeated or separated by commas.\n\n' +
+    'Nothing is grouped here: nex aggregate group returns the same statistics per value of a field.\n\n' +
+    '--json returns {table, stats}, where stats is the object the instance returned (Stats API), unchanged.';
 static examples = [
     {
       description: 'Get average reassignment count for incidents',
-      command: '<%= config.bin %> <%= command.id %> --table incident --avg reassignment_count --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --avg reassignment_count',
     },
     {
       description: 'Get min, max, and average for active incidents',
-      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true" --avg reassignment_count --min reassignment_count --max reassignment_count --count --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true" --avg reassignment_count --min reassignment_count --max reassignment_count --count',
     },
     {
       description: 'Get sum as JSON',
-      command: '<%= config.bin %> <%= command.id %> --table incident --sum reassignment_count --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --sum reassignment_count --json',
     },
   ]
 static flags = {
@@ -39,7 +37,7 @@ static flags = {
     }),
     'query': Flags.string({
       char: 'q',
-      description: 'ServiceNow encoded query string to filter records',
+      description: 'ServiceNow encoded query string to filter records. Omitted: every record in the table',
       required: false,
     }),
     'count': Flags.boolean({
@@ -75,6 +73,22 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['average', 'sum', 'minimum', 'maximum', 'statistics', 'stats', 'total of a field'],
+    output: '{table, stats}',
+    seeAlso: ['aggregate count', 'aggregate group'],
+    useFor: [
+      'the average, minimum, maximum or sum of a field',
+      'one set of statistics over the records matching a query',
+    ],
+    useInstead: [
+      {command: 'aggregate count', for: 'only the number of matching records'},
+      {command: 'aggregate group', for: 'statistics per group (per priority, per assignment group)'},
+      {command: 'query', for: 'the records themselves'},
+    ],
+  }
+static summary = 'Compute the average, minimum, maximum or sum of fields over records matching a query.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(AggregateQueryCmd);

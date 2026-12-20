@@ -4,30 +4,31 @@ import { Flags } from '@oclif/core'
 import { SchemaDiscovery } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
 
 export class QueryColumns extends AuthenticatedCommand<typeof QueryColumns> {
 
   static args = {}
-static description = 'List and search columns (fields) on a ServiceNow table.\n\n' +
-    'Retrieves the fields defined on the table itself from sys_dictionary, with optional ' +
-    'name/label filtering. Fields inherited from a parent table are not included.\n\n' +
-    'Features:\n' +
-    '  \u2022 List the fields defined on the table, with types, lengths, and constraints\n' +
-    '  \u2022 Search/filter fields by name or label\n' +
-    '  \u2022 JSON output for scripting';
+static description = 'Makes the same request as nex schema and prints the same columns: name, label, type, maximum length, mandatory ' +
+    'and read-only. What it adds is --search, which keeps the columns whose name or label contains the text, ' +
+    'ignoring case. Without --search, prefer nex schema: it also names the parent table.\n\n' +
+    'Only the columns defined on the table itself are listed, up to 500. Columns inherited from a parent table are ' +
+    'not included: an incident inherits number, state, priority and short_description from task, so list task for ' +
+    'those. --search filters that same list, so it cannot find an inherited column either.\n\n' +
+    '--json adds the reference table and default value of each column.';
 static examples = [
     {
-      description: 'List all columns on the incident table',
-      command: '<%= config.bin %> <%= command.id %> --table incident --auth dev',
+      description: 'Search for date-related columns',
+      command: '<%= config.bin %> <%= command.id %> --table incident --search "date"',
     },
     {
-      description: 'Search for date-related columns',
-      command: '<%= config.bin %> <%= command.id %> --table incident --search "date" --auth dev',
+      description: 'List all columns on the incident table',
+      command: '<%= config.bin %> <%= command.id %> --table incident',
     },
     {
       description: 'List columns as JSON',
-      command: '<%= config.bin %> <%= command.id %> --table incident --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --json',
     },
   ]
 static flags = {
@@ -38,7 +39,7 @@ static flags = {
     }),
     'search': Flags.string({
       char: 's',
-      description: 'Filter columns by name or label (case-insensitive)',
+      description: 'Keep only columns whose name or label contains this text (case-insensitive)',
       required: false,
     }),
     'json': Flags.boolean({
@@ -48,6 +49,22 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['columns', 'fields', 'dictionary', 'find a column', 'search columns'],
+    output: '{table, count, search, fields[{name, label, internalType, maxLength, mandatory, readOnly, referenceTable, defaultValue}]}',
+    seeAlso: ['schema', 'schema field'],
+    useFor: [
+      'finding a column when you know part of its name or label',
+      'checking whether a table has a column for something (a date, an email, an owner)',
+    ],
+    useInstead: [
+      {command: 'schema', for: 'all columns of a table: the preferred command, and it names the parent table that holds the inherited columns'},
+      {command: 'schema field', for: 'one column in depth, with its choice values'},
+      {command: 'query', for: 'the records in the table'},
+    ],
+  }
+static summary = 'Search a table\'s columns by name or label. For the full list, prefer nex schema.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(QueryColumns);

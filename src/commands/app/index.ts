@@ -6,46 +6,56 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { isNilOrEmpty } from '../../common/utils.js';
 
 export class App extends AuthenticatedCommand<typeof App> {
 
   static args = {
   }
-static description = 'Uninstall a ServiceNow application from an instance (the same operation as "nex app uninstall").\n\n' +
-    'This command provides programmatic control over ServiceNow applications, allowing you to uninstall ' +
-    'applications remotely. This is useful for automated environment cleanup, testing workflows, and ' +
-    'application lifecycle management.\n\n' +
-    'Features:\n' +
-    '  • Uninstall applications by sys_id and scope\n' +
-    '  • Automated application removal in CI/CD pipelines\n' +
-    '  • Proper cleanup and rollback handling\n' +
-    '  • Detailed logging and error reporting\n\n' +
-    'Requirements:\n' +
-    '  • User must have admin role\n' +
-    '  • Application must be in a removable state\n' +
-    '  • Both application sys_id and scope are required';
-static examples = [
+  static description = 'With --uninstall, --applicationId and --scope it removes the application from the instance, exactly as ' +
+    'nex app uninstall does. Without --uninstall it fails with "No action specified". Prefer nex app ' +
+    'uninstall, whose flags are declared as required.\n\n' +
+    'A Store application is uninstalled; any other scoped application is deleted with the delete-all option ' +
+    'of the platform, which removes what it contains. The application is first made the current application ' +
+    'of the session, and the command waits for the uninstall to finish and checks that the application is ' +
+    'gone. The output is progress text only: --json prints nothing.'
+  static examples = [
     {
       description: 'Uninstall an application by sys_id and scope',
-      command: '<%= config.bin %> <%= command.id %> --uninstall --applicationId a1b2c3d4e5f6 --scope x_my_custom_app --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --uninstall --applicationId a1b2c3d4e5f6 --scope x_my_custom_app',
     },
     {
       description: 'Uninstall with enhanced debug logging',
-      command: '<%= config.bin %> <%= command.id %> -u -i a1b2c3d4e5f6 -s x_my_custom_app --auth dev-instance --log-level debug',
+      command: '<%= config.bin %> <%= command.id %> -u -i a1b2c3d4e5f6 -s x_my_custom_app --log-level debug',
     },
     {
       description: 'Uninstall using short flags',
-      command: '<%= config.bin %> <%= command.id %> -u -i a1b2c3d4e5f6 -s x_my_custom_app -a dev-instance',
+      command: '<%= config.bin %> <%= command.id %> -u -i a1b2c3d4e5f6 -s x_my_custom_app',
     },
   ]
-static flags = {
+  static flags = {
     // from: Flags.string({char: 'f', description: 'Who is saying hello', required: true}),
-    uninstall: Flags.boolean({char: 'u', description: 'Uninstall the app', required: false}),
+    uninstall: Flags.boolean({char: 'u', description: 'Uninstall the application. Without it the command fails with "No action specified".', required: false}),
     
-    applicationId: Flags.string({char: 'i', description: 'Application sys_id', required: false}),
-    scope: Flags.string({char: 's', description: 'Scope of application.', required: false}),
+    applicationId: Flags.string({char: 'i', description: 'sys_id of the application (needed with --uninstall)', required: false}),
+    scope: Flags.string({char: 's', description: 'Scope of the application, e.g. x_my_custom_app (needed with --uninstall)', required: false}),
   }
+static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['remove application', 'delete application', 'uninstall'],
+    seeAlso: ['app uninstall', 'query app'],
+    useFor: [
+      'uninstalling a Store application from an instance',
+      'deleting a custom scoped application and what it contains',
+    ],
+    useInstead: [
+      {command: 'app uninstall', for: 'the same uninstall with required flags (preferred)'},
+      {command: 'query app', for: 'finding the sys_id and scope of the application first'},
+      {command: 'store repair', for: 'a broken installed application: repair reinstalls it without removing it'},
+    ],
+  }
+static summary = 'Uninstall an application when run with --uninstall. Prefer nex app uninstall.'
 
   // private _logger:Logger = new Logger("AppCommand");
 

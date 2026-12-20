@@ -23,35 +23,35 @@ static description = 'Polls the system log (every second by default, --interval)
 static examples = [
     {
       description: 'Tail all logs in real-time',
-      command: '<%= config.bin %> <%= command.id %> --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %>',
     },
     {
       description: 'Tail logs and save to a file',
-      command: '<%= config.bin %> <%= command.id %> --output ./logs/instance-logs.txt --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --output ./logs/instance-logs.txt',
     },
     {
       description: 'Tail logs with custom polling interval (500ms for faster updates)',
-      command: '<%= config.bin %> <%= command.id %> --interval 500 --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --interval 500',
     },
     {
       description: 'Filter logs containing specific text (case-insensitive)',
-      command: '<%= config.bin %> <%= command.id %> --filter "message CONTAINS_CI error" --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --filter "message CONTAINS_CI error"',
     },
     {
       description: 'Filter logs with multiple conditions (AND logic)',
-      command: '<%= config.bin %> <%= command.id %> --filter "message CONTAINS x_acme_app" --filter "message CONTAINS error" --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --filter "message CONTAINS x_acme_app" --filter "message CONTAINS error"',
     },
     {
       description: 'Filter logs using regex pattern',
-      command: '<%= config.bin %> <%= command.id %> --filter "message REGEX .*exception.*" --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --filter "message REGEX .*exception.*"',
     },
     {
       description: 'Filter logs by message starting with a pattern',
-      command: '<%= config.bin %> <%= command.id %> --filter "message STARTS_WITH [ERROR]" --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --filter "message STARTS_WITH [ERROR]"',
     },
     {
       description: 'Tail logs without colored output',
-      command: '<%= config.bin %> <%= command.id %> --no-color --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --no-color',
     },
   ]
 static flags = {

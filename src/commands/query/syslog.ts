@@ -24,11 +24,11 @@ static examples = [
     },
     {
       description: 'Query all recent syslog entries',
-      command: '<%= config.bin %> <%= command.id %> --limit 50 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --limit 50',
     },
     {
       description: 'Query syslog as JSON',
-      command: '<%= config.bin %> <%= command.id %> --query "sourceLIKEincident" --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --query "sourceLIKEincident" --json',
     },
   ]
 static flags = {

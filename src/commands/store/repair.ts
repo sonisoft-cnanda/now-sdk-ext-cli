@@ -9,6 +9,7 @@ import {
 } from '@sonisoft/now-sdk-ext-core'
 
 import {AuthenticatedCommand} from '../../common/authenticated-command.js'
+import {type CommandGuide} from '../../common/command-guide.js'
 import {projectStoreAppRepairError, repairOutcome, StoreAppRepairDisplayService} from '../../services/store-app-repair-display.service.js'
 
 /** What kind of failure ended the wait, without any of its response body. */
@@ -24,16 +25,14 @@ export default class StoreRepair extends AuthenticatedCommand<typeof StoreRepair
   static args = {
     app: Args.string({description: 'The installed application: its scope (e.g. x_acme_app) or its sys_store_app sys_id.', required: true}),
   }
-  static description = `Repair an installed store or company application: reinstall its installed version from the application repository, without uninstalling it.
+  static description = `Reinstalls the installed version from the application repository, without uninstalling the application. This is the Repair Application link on the application's sys_store_app record. Use it when an installed application is broken, or an install or update skipped files it should have applied. It waits for the repair (polling every --poll-interval, for up to --timeout: 30 minutes by default) and reports the upgrade history it wrote, including the files it did not apply (at most 50 are listed).
 
-This is the Repair Application link on the application's sys_store_app record. Use it when an installed application is broken, or an install or update skipped files it should have applied. It waits for the repair and reports the upgrade history it wrote, including every file it did not apply.
-
-Repaired is reported only when the App Client succeeded AND wrote a new, finished upgrade history row: it also reports success when it decided no reinstall was necessary. A repair is a write, so --read-only and --deny-write refuse it.`
+Repaired is reported only when the App Client succeeded AND wrote a new, finished upgrade history row: it also reports success when it decided no reinstall was necessary. A repair that is not confirmed exits 1. Refused before anything is sent for an inactive application, one that contains plugins, and one developed on this instance. A repair is a write, so --read-only and --deny-write refuse it.`
   static enableJsonFlag = true
   static examples = [
-    {command: '<%= config.bin %> <%= command.id %> x_acme_app --auth dev', description: 'Repair an installed application by scope and wait for it'},
-    {command: '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef --json --auth dev', description: 'By sys_store_app sys_id, as JSON'},
-    {command: '<%= config.bin %> <%= command.id %> x_acme_app --no-wait --auth dev', description: 'Start it and return the tracker id'},
+    {command: '<%= config.bin %> <%= command.id %> x_acme_app', description: 'Repair an installed application by scope and wait for it'},
+    {command: '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef --json', description: 'By sys_store_app sys_id, as JSON'},
+    {command: '<%= config.bin %> <%= command.id %> x_acme_app --no-wait', description: 'Start it and return the tracker id'},
   ]
   static flags = {
     'demo-data': Flags.boolean({default: false, description: 'Also load the application\'s demo data. Refused for an application that has none.'}),
@@ -45,6 +44,22 @@ Repaired is reported only when the App Client succeeded AND wrote a new, finishe
       min: 1000,
     }),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['reinstall', 'broken application', 'skipped files', 'upgrade history', 'app client'],
+    output: 'waited: {repaired, success, status, status_label, percent_complete, app{sysId, name, scope, version}, trackerId, endpoint, history{counts, skippedFiles[]}, warnings[]}; --no-wait: {app, trackerId, endpoint, operation}',
+    seeAlso: ['store update', 'store install', 'query app'],
+    useFor: [
+      'an installed application that is broken or missing files',
+      'reapplying the files an install or update skipped',
+    ],
+    useInstead: [
+      {command: 'store update', for: 'moving the application to a newer version (repair reinstalls the installed one)'},
+      {command: 'store install', for: 'an application that is not installed'},
+      {command: 'app uninstall', for: 'removing the application'},
+    ],
+  }
+  static summary = 'Repair an installed store or company application by reinstalling its installed version.'
 
   protected async catch(error: Error & {exitCode?: number}): Promise<void> {
     if (!(error instanceof StoreAppRepairError)) return super.catch(error)

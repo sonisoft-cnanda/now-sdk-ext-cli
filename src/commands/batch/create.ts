@@ -5,27 +5,38 @@ import { BatchOperations } from '@sonisoft/now-sdk-ext-core'
 import { readFileSync } from 'node:fs'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { formatBatchCreateResult } from '../../services/batch-display.service.js'
 
 export class Create extends AuthenticatedCommand<typeof Create> {
 
   static args = {
   }
-static description = 'Batch create records on a ServiceNow instance from a JSON file.'
+static description = 'Reads a JSON file that holds an array of operations, or an object with an operations array. Each operation ' +
+    'is {"table": "...", "data": {...}} and is sent as one insert, in file order. Give an operation "saveAs": "key" ' +
+    // The placeholder is literal: it is what the file contains.
+    // eslint-disable-next-line no-template-curly-in-string
+    'and later operations can write ${key} in their data to stand for the sys_id it created: that is how a parent ' +
+    'and its children are created from one file.\n\n' +
+    'By default the run stops at the first failure (--transaction). This is not a database transaction: records ' +
+    'created before the failure stay. --no-transaction carries on past failures. Either way the command exits 0 ' +
+    'and lists failures in errors[], so check success.\n\n' +
+    '--json returns {success, createdCount, sysIds, errors[], executionTimeMs}. sysIds holds only the operations ' +
+    'that have saveAs; other created records are counted and their sys_ids are not reported.'
 static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --file ./records.json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --file ./records.json',
       description: 'Create records from a JSON file',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --file ./records.json --no-transaction --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --file ./records.json --no-transaction',
       description: 'Create records without transactional mode',
     },
   ]
 static flags = {
     file: Flags.string({
       char: 'f',
-      description: 'Path to JSON file with create operations',
+      description: 'Path to a JSON file: an array of {table, data, saveAs} operations, or {"operations": [...]}',
       required: true,
     }),
     transaction: Flags.boolean({
@@ -35,6 +46,24 @@ static flags = {
       required: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['insert', 'create records', 'bulk create', 'json file', 'seed data', 'parent and child records'],
+    output: '{success, createdCount, sysIds{saveAs: sys_id}, errors[{operationIndex, table, error}], executionTimeMs}',
+    seeAlso: ['batch update', 'bulk update', 'xml import'],
+    useFor: [
+      'creating several records in one run from a file',
+      'creating a parent record and the children that refer to it',
+      'loading test data',
+    ],
+    useInstead: [
+      {command: 'batch update', for: 'changing existing records, listed by sys_id'},
+      {command: 'bulk update', for: 'changing every record that matches a query'},
+      {command: 'metadata insert', for: 'application files (script includes, business rules): it verifies scope and update set capture, which this does not'},
+      {command: 'xml import', for: 'records exported as XML'},
+    ],
+  }
+static summary = 'Create records, in order, from a JSON file of {table, data} operations.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Create)

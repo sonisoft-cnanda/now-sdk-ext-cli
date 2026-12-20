@@ -4,27 +4,31 @@ import { Flags } from '@oclif/core'
 import { FlowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { FlowDisplayService } from '../../services/flow-display.service.js'
 
 export class FlowError extends AuthenticatedCommand<typeof FlowError> {
 
   static args = {}
-static description = 'Retrieve error details from a failed flow execution.\n\n' +
-    'Gets the error message from a flow context that ended in an error state.';
-static examples = [
+  static description = 'Returns the message that sn_fd.FlowAPI.getErrorMessage reports for the run, in flowErrorMessage; it is ' +
+    'absent when the run has no error. errorMessage is something else: a failure of the lookup itself.\n\n' +
+    'It returns that one message. For the step that failed and its inputs, use nex flow details; for ' +
+    'everything the run logged, use nex flow logs. The read is done by a background script, so --read-only ' +
+    'and --deny-execute refuse it.'
+  static examples = [
     {
       description: 'Get flow error details',
-      command: '<%= config.bin %> <%= command.id %> --context-id abc123def456 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --context-id d4e5f6789012345678abcdef01234567',
     },
   ]
-static flags = {
+  static flags = {
     'context-id': Flags.string({
       char: 'c',
-      description: 'Flow execution context sys_id',
+      description: 'sys_id of the flow run (32 hexadecimal characters), as returned by nex flow run, test, subflow or action',
       required: true,
     }),
     'scope': Flags.string({
-      description: 'Scope context for script execution',
+      description: 'Scope the background script runs in (default: global)',
       required: false,
     }),
     'json': Flags.boolean({
@@ -34,6 +38,22 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'execute',
+    keywords: ['flow error', 'failure reason', 'why did it fail', 'getErrorMessage'],
+    output: '{success, contextId, flowErrorMessage, errorMessage, rawScriptResult}',
+    seeAlso: ['flow details', 'flow logs', 'flow status'],
+    useFor: [
+      'the error message of a flow, subflow or action run that failed',
+      'a one-line reason to report for a failed run',
+    ],
+    useInstead: [
+      {command: 'flow details', for: 'which step failed, with its inputs and outputs'},
+      {command: 'flow logs', for: 'every message the run logged, not only the final error'},
+      {command: 'flow status', for: 'whether the run ended in ERROR at all'},
+    ],
+  }
+static summary = 'Get the error message of one failed flow run by its context id.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowError);

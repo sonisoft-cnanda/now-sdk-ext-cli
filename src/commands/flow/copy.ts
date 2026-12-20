@@ -4,34 +4,31 @@ import { Flags } from '@oclif/core'
 import { FlowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { FlowDisplayService } from '../../services/flow-display.service.js'
 
 export class FlowCopy extends AuthenticatedCommand<typeof FlowCopy> {
 
   static args = {}
-  static description = 'Copy an existing flow into a target scoped application.\n\n' +
-    'This is the ServiceNow best practice before modifying any flow — OOB and shared ' +
-    'flows must never be modified directly; always copy first. The copied flow lands ' +
-    'in draft/unpublished state in the target scope.\n\n' +
-    'Enables the full CLI-driven flow development lifecycle:\n' +
-    '  copy → pull (now-sdk transform) → modify → push → test → publish\n\n' +
-    'Features:\n' +
-    '  \u2022 Copy flows by sys_id or scoped name\n' +
-    '  \u2022 Specify a display name for the new copy\n' +
-    '  \u2022 Target any scoped application by sys_id\n' +
-    '  \u2022 Returns the new flow sys_id for use in subsequent commands';
+  static description = 'Creates a copy of the flow, named --name, in the application whose sys_id is --target-scope, and returns ' +
+    'the sys_id of the new flow. The copy is a draft: it is not published. The source flow is not changed; ' +
+    '--source-flow-id takes its sys_id or scoped name.\n\n' +
+    'Copy a flow before changing one that ships with the platform or belongs to another application, and work ' +
+    'on the copy: nex flow test runs the draft, and nex flow debug run stops it at a step. --target-scope is ' +
+    'a scope sys_id, which nex scope --list shows. A copy that fails is reported with success false, and the ' +
+    'command still exits 0.'
   static examples = [
     {
       description: 'Copy an OOB flow into your app scope',
-      command: '<%= config.bin %> <%= command.id %> --source-flow-id e89e3ade731310108ef62d2b04f6a744 --name "Copy of Change - Standard" --target-scope 4a5a6115402946939ee48e3fe80f60f8 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --source-flow-id e89e3ade731310108ef62d2b04f6a744 --name "Copy of Change - Standard" --target-scope 4a5a6115402946939ee48e3fe80f60f8',
     },
     {
       description: 'Copy by scoped name',
-      command: '<%= config.bin %> <%= command.id %> -s global.change__standard -n "My Custom Change Flow" -t 4a5a6115402946939ee48e3fe80f60f8 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> -s global.change__standard -n "My Custom Change Flow" -t 4a5a6115402946939ee48e3fe80f60f8',
     },
     {
       description: 'Copy with JSON output for scripting',
-      command: '<%= config.bin %> <%= command.id %> -s e89e3ade731310108ef62d2b04f6a744 -n "Copy" -t 4a5a6115402946939ee48e3fe80f60f8 --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> -s e89e3ade731310108ef62d2b04f6a744 -n "Copy" -t 4a5a6115402946939ee48e3fe80f60f8 --json',
     },
   ]
   static flags = {
@@ -47,7 +44,7 @@ export class FlowCopy extends AuthenticatedCommand<typeof FlowCopy> {
     }),
     'target-scope': Flags.string({
       char: 't',
-      description: 'Scope sys_id of the target application (use `nex scope` to find scope sys_ids)',
+      description: 'sys_id of the target application scope (nex scope --list shows them)',
       required: true,
     }),
     'json': Flags.boolean({
@@ -57,6 +54,22 @@ export class FlowCopy extends AuthenticatedCommand<typeof FlowCopy> {
       default: false,
     }),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['duplicate flow', 'clone flow', 'customise flow', 'out of the box flow', 'draft'],
+    output: '{success, newFlowSysId, errorCode, errorMessage, rawResponse}',
+    seeAlso: ['flow definition', 'flow test', 'flow debug run', 'scope'],
+    useFor: [
+      'a copy of a shipped flow to customise instead of changing the original',
+      'a scratch copy of a flow to test or debug',
+    ],
+    useInstead: [
+      {command: 'flow definition', for: 'reading a flow without creating anything'},
+      {command: 'flow test', for: 'running a flow as it is, with no copy'},
+      {command: 'scope', for: 'finding the sys_id of the target application (--list)'},
+    ],
+  }
+  static summary = 'Copy a flow into another application as an unpublished draft with a new name.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowCopy);

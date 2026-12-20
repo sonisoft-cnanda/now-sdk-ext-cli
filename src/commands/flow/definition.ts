@@ -4,6 +4,7 @@ import { Flags } from '@oclif/core'
 import { ActionDefinitionResult, FlowArtifactDefinitionResult, FlowDefinitionOptions, FlowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { FlowDisplayService } from '../../services/flow-display.service.js'
 
 /** The artifact types this command can retrieve, one core method each. */
@@ -56,40 +57,37 @@ const REMEDIATION: Record<string, string[]> = {
 export class FlowDefinition extends AuthenticatedCommand<typeof FlowDefinition> {
 
   static args = {}
-  static description = 'Retrieve the read-only design-time definition of a flow, subflow, or action.\n\n' +
-    'Returns what the artifact IS, not what a run of it did: triggers, actions, ' +
-    'nested subflows, flow logic, inputs and outputs as Workflow Studio stores ' +
-    'them. Nothing is executed, published or modified, and no flow context is ' +
-    'created or required.\n\n' +
-    'This is the design-time counterpart to `flow details`, which describes one ' +
-    'past execution and needs a context sys_id.\n\n' +
-    'The type is never inferred from the sys_id: --type selects the artifact ' +
-    'that is asked for, and a sys_id of a different type fails with a ' +
-    'type_mismatch rather than being relabelled.\n\n' +
-    'With --json, stdout carries exactly one JSON document — the complete typed ' +
-    'result including the untouched ServiceNow payload — so it can be piped or ' +
-    'redirected. Without it, a short summary is printed; definition bodies, ' +
-    'step scripts and input values are never printed or logged.'
+  static description = 'Returns what the artifact IS, not what a run of it did: triggers, actions, nested subflows, flow logic, ' +
+    'inputs and outputs as Workflow Studio stores them. Nothing is executed, published or modified, and no ' +
+    'flow context is created or required.\n\n' +
+    'This is the design-time counterpart to nex flow details, which describes one past execution and needs a ' +
+    'context sys_id.\n\n' +
+    'The type is never inferred from the sys_id: --type selects the artifact that is asked for, and a sys_id ' +
+    'of a different type fails with a type_mismatch rather than being relabelled. It takes a sys_id, not a ' +
+    'name; for a flow, nex query --table sys_hub_flow lists them with their names.\n\n' +
+    'With --json, stdout carries exactly one JSON document — the complete typed result including the ' +
+    'untouched ServiceNow payload — so it can be piped or redirected. Without it, a short summary is printed; ' +
+    'definition bodies, step scripts and input values are never printed or logged.'
   static examples = [
     {
       description: 'Summarise a flow definition',
-      command: '<%= config.bin %> <%= command.id %> --sys-id 887dda5583237210fdb8f7b6feaad32c --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --sys-id 887dda5583237210fdb8f7b6feaad32c',
     },
     {
       description: 'Retrieve a subflow definition',
-      command: '<%= config.bin %> <%= command.id %> -i 887dda5583237210fdb8f7b6feaad32c --type subflow --auth dev',
+      command: '<%= config.bin %> <%= command.id %> -i 887dda5583237210fdb8f7b6feaad32c --type subflow',
     },
     {
       description: 'Retrieve a custom action definition with its ordered steps',
-      command: '<%= config.bin %> <%= command.id %> -i 887dda5583237210fdb8f7b6feaad32c --type action --auth dev',
+      command: '<%= config.bin %> <%= command.id %> -i 887dda5583237210fdb8f7b6feaad32c --type action',
     },
     {
       description: 'Redirect the full JSON definition to a file',
-      command: '<%= config.bin %> <%= command.id %> -i 887dda5583237210fdb8f7b6feaad32c --json --auth dev > flow.json',
+      command: '<%= config.bin %> <%= command.id %> -i 887dda5583237210fdb8f7b6feaad32c --json > flow.json',
     },
     {
       description: 'Pipe the JSON definition into another tool',
-      command: '<%= config.bin %> <%= command.id %> -i 887dda5583237210fdb8f7b6feaad32c --type action --json --auth dev | jq .summary.steps',
+      command: '<%= config.bin %> <%= command.id %> -i 887dda5583237210fdb8f7b6feaad32c --type action --json | jq .summary.steps',
     },
   ]
   static flags = {
@@ -117,6 +115,24 @@ export class FlowDefinition extends AuthenticatedCommand<typeof FlowDefinition> 
       default: false,
     }),
   }
+  static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['flow structure', 'triggers', 'steps', 'inputs and outputs', 'workflow studio', 'design time'],
+    output: 'flow, subflow: {success, sysId, artifactType, summary{name, internalName, status, active, scope, triggerCount, actionCount, ...}, definition}; action: {success, sysId, artifactType, summary{name, state, stepCount, steps[], ...}, metadata, steps[]}',
+    seeAlso: ['flow details', 'flow copy', 'flow test', 'workflow list'],
+    useFor: [
+      'what a flow, subflow or action is made of: triggers, steps, inputs, outputs',
+      'reading a flow before copying, testing or changing it',
+      'saving a flow definition as JSON',
+    ],
+    useInstead: [
+      {command: 'flow details', for: 'what one run of the flow did (needs a context id)'},
+      {command: 'flow run', for: 'running the flow'},
+      {command: 'workflow show', for: 'a legacy Workflow Editor workflow, which is not a flow'},
+      {command: 'behavior', for: 'which flows and rules act on a table'},
+    ],
+  }
+  static summary = 'Retrieve the read-only design-time definition of a flow, subflow, or action.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowDefinition);

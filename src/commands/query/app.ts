@@ -4,32 +4,32 @@ import { Flags } from '@oclif/core'
 import { TableAPIRequest } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
 
 export class QueryApp extends AuthenticatedCommand<typeof QueryApp> {
 
   static args = {}
-static description = 'Search for applications by name across scoped apps and plugins.\n\n' +
-    'Searches the sys_scope table for applications matching the provided search term.\n\n' +
-    'Features:\n' +
-    '  \u2022 Search by name (case-insensitive contains)\n' +
-    '  \u2022 Filter active/inactive applications\n' +
-    '  \u2022 Configurable result limit\n' +
-    '  \u2022 JSON output for scripting';
-static examples = [
+  static description = 'Returns up to --limit applications (20 by default) from sys_scope whose name contains --search, each ' +
+    'with its sys_id, name, scope, version, active flag and short description. --active keeps the active ' +
+    'ones. No ordering is applied, and nothing in the output says whether more matched.\n\n' +
+    'The text table shows name, scope, version and active, with long names cut; the sys_id and short ' +
+    'description are in --json only. Only the name is searched: for an application by its scope, use nex ' +
+    'query --table sys_scope --query "scope=x_acme_app".'
+  static examples = [
     {
       description: 'Search for ITSM applications',
-      command: '<%= config.bin %> <%= command.id %> --search "ITSM" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --search "ITSM"',
     },
     {
       description: 'Search active apps only',
-      command: '<%= config.bin %> <%= command.id %> --search "HR" --active --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --search "HR" --active',
     },
   ]
-static flags = {
+  static flags = {
     'search': Flags.string({
       char: 's',
-      description: 'Application name search term',
+      description: 'Text the application name must contain',
       required: true,
     }),
     'active': Flags.boolean({
@@ -50,6 +50,23 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['installed applications', 'sys_scope', 'scoped app', 'find application', 'application version'],
+    output: '{apps[{sys_id, name, scope, version, active, short_description, source}], count, search}',
+    seeAlso: ['scope', 'store search', 'app repo-list'],
+    useFor: [
+      'whether an application is on the instance, and at which version',
+      'the sys_id and scope of an application, for nex app uninstall or nex scope set',
+    ],
+    useInstead: [
+      {command: 'store search', for: 'applications in the ServiceNow Store, including ones that are not installed'},
+      {command: 'app repo-list', for: 'applications in your company repository'},
+      {command: 'scope', for: 'the application that is current now'},
+      {command: 'query', for: 'records of any other table'},
+    ],
+  }
+static summary = 'Find applications on the instance by part of their name: scope, version, active.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(QueryApp);

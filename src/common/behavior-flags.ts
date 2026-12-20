@@ -3,10 +3,10 @@ import { BehaviorDetailOptions } from '@sonisoft/now-sdk-ext-core'
 
 /** Shared controls for table discovery and direct behavior retrieval. */
 export const behaviorFlags = {
-  'dependency-depth': Flags.integer({ default: 0, description: 'Expand one dependency level; requires --details dependencies', max: 1, min: 0 }),
+  'dependency-depth': Flags.integer({ default: 0, description: 'Expand one dependency level: 0 or 1. Requires --details dependencies', max: 1, min: 0 }),
   details: Flags.option({ description: 'Include selected detail now; repeat for multiple kinds', multiple: true, options: ['scripts', 'definitions', 'dependencies'] as const })(),
   json: Flags.boolean({ default: false, description: 'Emit one JSON document' }),
-  'max-bytes': Flags.integer({ default: 65_536, description: 'Maximum JSON response bytes; omissions include retrieval references', max: 1_048_576, min: 4096 }),
+  'max-bytes': Flags.integer({ default: 65_536, description: 'Maximum JSON response bytes, 4096 to 1048576; omissions include retrieval references', max: 1_048_576, min: 4096 }),
   scope: Flags.string({ description: 'Transaction scope for flow definition reads' }),
 }
 

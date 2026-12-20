@@ -1,13 +1,12 @@
 import {Errors, Flags} from '@oclif/core'
 import {FlowDebugger, type FlowDebugRunToResult} from '@sonisoft/now-sdk-ext-core'
 
+import {type CommandGuide} from '../../../common/command-guide.js'
 import {FlowDebugCommand, interruptGuard, parseInputs, parseSteps, startFlags, timeoutFlag} from '../../../common/flow-debug-command.js'
 import {FLOW_DEBUG_WARNING, FlowDebugDisplayService} from '../../../services/flow-debug-display.service.js'
 
 export default class FlowDebugRun extends FlowDebugCommand<typeof FlowDebugRun> {
-  static description = `Debug a flow or subflow to a breakpoint in one call, report every step's data there, and end the run.
-
-For agents and scripts: start, run to the first of the --break steps, print the run there (with --json, the
+  static description = `For agents and scripts: start, run to the first of the --break steps, print the run there (with --json, the
 whole snapshot), then cancel it, so nothing is left open. --after resume lets it run on to the end, ignoring
 the other breakpoints, and reports where it got to within --timeout (a run still going then is left
 running, and the output says so); --after stay leaves it paused for nex flow debug commands. Ctrl+C
@@ -15,8 +14,8 @@ cancels the run once the current call returns.
 
 The run is real: records it creates or changes are kept. Debug a copy (nex flow copy) in a scratch app.`
   static examples = [
-    '<%= config.bin %> <%= command.id %> --flow x_myapp.create_task_copy --inputs \'{"table":"incident"}\' --break 3 --json --auth dev',
-    '<%= config.bin %> <%= command.id %> -f 0123456789abcdef0123456789abcdef -i @inputs.json -b 2 --after resume --auth dev',
+    '<%= config.bin %> <%= command.id %> --flow x_myapp.create_task_copy --inputs \'{"table":"incident"}\' --break 3 --json',
+    '<%= config.bin %> <%= command.id %> -f 0123456789abcdef0123456789abcdef -i @inputs.json -b 2 --after resume',
   ]
   static flags = {
     ...startFlags(true),
@@ -25,6 +24,24 @@ The run is real: records it creates or changes are kept. Debug a copy (nex flow 
     full: Flags.boolean({description: 'Show values in full, and the engine\'s internal outputs.'}),
     timeout: timeoutFlag,
   }
+  static guide: CommandGuide = {
+    effect: 'execute',
+    keywords: ['debug flow', 'breakpoint', 'step data', 'inspect inputs and outputs', 'workflow studio debug'],
+    output: '{session{contextId, flow{sysId, name, type, scope}, locations[], breakpoints[]}, snapshot{state, pausedAt, steps[], flowInputs, flowOutputs, error, ...}, final, cancel}',
+    seeAlso: ['flow debug', 'flow debug start', 'flow debug inspect', 'flow copy'],
+    useFor: [
+      'seeing the real inputs and outputs of each step up to a chosen step',
+      'debugging a flow or subflow from a script, in one call',
+      'finding the step where a draft flow goes wrong',
+    ],
+    useInstead: [
+      {command: 'flow debug', for: 'stepping through a run interactively at a prompt'},
+      {command: 'flow debug start', for: 'a paused run to drive one command at a time (step, resume, inspect)'},
+      {command: 'flow test', for: 'running a draft flow to the end with no breakpoint'},
+      {command: 'flow details', for: 'the step data of a run that has already happened'},
+    ],
+  }
+  static summary = "Run a flow or subflow to a breakpoint, report every step's data there, and end the run."
 
   public async run(): Promise<FlowDebugRunToResult> {
     const {flags} = this

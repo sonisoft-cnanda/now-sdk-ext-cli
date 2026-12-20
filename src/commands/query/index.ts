@@ -20,15 +20,15 @@ static description = 'Returns up to --limit records (20 by default) from one tab
 static examples = [
     {
       description: 'Query active incidents',
-      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true" --limit 10 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true" --limit 10',
     },
     {
       description: 'Query with specific fields and display values',
-      command: '<%= config.bin %> <%= command.id %> --table incident --query "priority=1" --fields "number,short_description,state" --display-value --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --query "priority=1" --fields "number,short_description,state" --display-value',
     },
     {
       description: 'Query as JSON output',
-      command: '<%= config.bin %> <%= command.id %> --table sys_user --query "active=true" --limit 5 --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table sys_user --query "active=true" --limit 5 --json',
     },
   ]
 static flags = {

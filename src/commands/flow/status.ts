@@ -4,28 +4,33 @@ import { Flags } from '@oclif/core'
 import { FlowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { FlowDisplayService } from '../../services/flow-display.service.js'
 
 export class FlowStatus extends AuthenticatedCommand<typeof FlowStatus> {
 
   static args = {}
-static description = 'Get the status of a flow execution context.\n\n' +
-    'Queries sys_flow_context to retrieve the current state of a flow execution.\n\n' +
-    'Possible states: QUEUED, IN_PROGRESS, WAITING, COMPLETE, CANCELLED, ERROR';
-static examples = [
+  static description = 'Reads the sys_flow_context record of a run and returns whether it was found, its state (QUEUED, ' +
+    'IN_PROGRESS, WAITING, COMPLETE, CANCELLED or ERROR), the flow name and the start and end times. It is ' +
+    'the shortest answer to whether a run has finished: it has no outputs, no error text and no step data.\n\n' +
+    'The context id is the 32-character sys_id that nex flow run, test, subflow and action return. An id that ' +
+    'matches no run is reported as not found, with exit code 0. The read is done by a background script, so ' +
+    '--read-only and --deny-execute refuse it; nex flow details reads the same run without one. --json also ' +
+    'carries rawScriptResult.'
+  static examples = [
     {
       description: 'Check flow execution status',
-      command: '<%= config.bin %> <%= command.id %> --context-id abc123def456 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --context-id d4e5f6789012345678abcdef01234567',
     },
   ]
-static flags = {
+  static flags = {
     'context-id': Flags.string({
       char: 'c',
-      description: 'Flow execution context sys_id',
+      description: 'sys_id of the flow run (32 hexadecimal characters), as returned by nex flow run, test, subflow or action',
       required: true,
     }),
     'scope': Flags.string({
-      description: 'Scope context for script execution',
+      description: 'Scope the background script runs in (default: global)',
       required: false,
     }),
     'json': Flags.boolean({
@@ -35,6 +40,23 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'execute',
+    keywords: ['flow context', 'sys_flow_context', 'is it finished', 'state', 'poll'],
+    output: '{success, contextId, found, state, name, started, ended, errorMessage, rawScriptResult}',
+    seeAlso: ['flow details', 'flow logs', 'flow outputs', 'flow error'],
+    useFor: [
+      'whether a flow run has finished, and how it ended',
+      'polling a run that was started in background mode',
+    ],
+    useInstead: [
+      {command: 'flow details', for: 'what each step did: state, timing, inputs and outputs, and who ran it'},
+      {command: 'flow logs', for: 'the log messages the run wrote'},
+      {command: 'flow outputs', for: 'the values the run returned'},
+      {command: 'flow error', for: 'the error message of a failed run'},
+    ],
+  }
+static summary = 'Show the state of one flow run by context id: state, name, started and ended.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowStatus);

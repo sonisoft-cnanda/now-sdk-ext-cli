@@ -4,36 +4,41 @@ import { Flags } from '@oclif/core'
 import { FlowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { FlowDisplayService } from '../../services/flow-display.service.js'
 
 export class FlowCancel extends AuthenticatedCommand<typeof FlowCancel> {
 
   static args = {}
-static description = 'Cancel a running or paused flow execution.\n\n' +
-    'Cancels a flow context that is in QUEUED, IN_PROGRESS, or WAITING state.';
-static examples = [
+  static description = 'Calls sn_fd.FlowAPI.cancel for the run, with --reason as the cancellation reason ("Cancelled via ' +
+    'FlowManager" when omitted). It is meant for a run in the QUEUED, IN_PROGRESS or WAITING state.\n\n' +
+    'The result says whether the instance accepted the cancel. A cancel the instance rejects is reported with ' +
+    'success false, and the command still exits 0: confirm with nex flow status. The cancel is sent by a ' +
+    'background script, so --read-only and --deny-execute refuse it. A debug run is ended with nex flow debug ' +
+    'cancel, which --deny-execute does not refuse.'
+  static examples = [
     {
       description: 'Cancel a running flow',
-      command: '<%= config.bin %> <%= command.id %> --context-id abc123def456 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --context-id d4e5f6789012345678abcdef01234567',
     },
     {
       description: 'Cancel with a reason',
-      command: '<%= config.bin %> <%= command.id %> --context-id abc123def456 --reason "No longer needed" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --context-id d4e5f6789012345678abcdef01234567 --reason "No longer needed"',
     },
   ]
-static flags = {
+  static flags = {
     'context-id': Flags.string({
       char: 'c',
-      description: 'Flow execution context sys_id',
+      description: 'sys_id of the flow run (32 hexadecimal characters), as returned by nex flow run, test, subflow or action',
       required: true,
     }),
     'reason': Flags.string({
       char: 'r',
-      description: 'Cancellation reason',
+      description: 'Cancellation reason (default: "Cancelled via FlowManager")',
       required: false,
     }),
     'scope': Flags.string({
-      description: 'Scope context for script execution',
+      description: 'Scope the background script runs in (default: global)',
       required: false,
     }),
     'json': Flags.boolean({
@@ -43,6 +48,22 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'execute',
+    keywords: ['stop flow', 'abort', 'kill flow', 'terminate run'],
+    output: '{success, contextId, errorMessage, rawScriptResult}',
+    seeAlso: ['flow status', 'flow logs', 'flow debug cancel'],
+    useFor: [
+      'stopping a flow run that is still going',
+      'ending a run that is stuck waiting',
+    ],
+    useInstead: [
+      {command: 'flow debug cancel', for: 'ending a debug run started with nex flow debug'},
+      {command: 'flow message', for: 'resuming a waiting run instead of ending it'},
+      {command: 'transaction kill', for: 'stopping a running transaction on a node, which is not a flow run'},
+    ],
+  }
+static summary = 'Cancel one queued, running or waiting flow run by its context id.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowCancel);

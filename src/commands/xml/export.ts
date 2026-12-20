@@ -6,32 +6,30 @@ import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { XmlDisplayService } from '../../services/xml-display.service.js'
 
 export class XmlExport extends AuthenticatedCommand<typeof XmlExport> {
 
   static args = {}
-static description = 'Export a single ServiceNow record as XML.\n\n' +
-    'Downloads the XML representation of a specific record from a ServiceNow table. ' +
-    'Without --output, the XML is printed to stdout. ' +
-    'With --output, the XML is written to the specified file path.\n\n' +
-    'Features:\n' +
-    '  \u2022 Export any record by table and sys_id\n' +
-    '  \u2022 Print XML to stdout for piping to other tools\n' +
-    '  \u2022 Save directly to a file with --output\n' +
-    '  \u2022 JSON output mode for CI/CD integration'
+static description = 'Fetches the unload XML of one record, named by --table and --sys-id: the format that nex xml import reads. ' +
+    'One record per run.\n\n' +
+    'With --output the XML is written to that file, replacing it if it exists, and a short summary is printed. ' +
+    'Without --output the XML is printed after a progress line and the summary, so stdout is not a clean XML ' +
+    'document: use --output for a file, or --json and read its xml field.\n\n' +
+    '--json returns {table, sysId, unloadDate, outputFile, xml}; outputFile is present only with --output.'
 static examples = [
     {
       description: 'Export a record to stdout',
-      command: '<%= config.bin %> <%= command.id %> --table sys_script_include --sys-id abc123def456 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table sys_script_include --sys-id abc123def456',
     },
     {
       description: 'Export and save to a file',
-      command: '<%= config.bin %> <%= command.id %> --table incident --sys-id abc123 --output ./export.xml --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --sys-id abc123 --output ./export.xml',
     },
     {
       description: 'Export as JSON metadata',
-      command: '<%= config.bin %> <%= command.id %> --table sys_script --sys-id abc123 --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table sys_script --sys-id abc123 --json',
     },
   ]
 static flags = {
@@ -47,7 +45,7 @@ static flags = {
     }),
     'output': Flags.string({
       char: 'o',
-      description: 'File path to write the exported XML to. If omitted, XML is printed to stdout.',
+      description: 'File path to write the exported XML to, replacing an existing file. If omitted, XML is printed to stdout.',
       required: false,
     }),
     'json': Flags.boolean({
@@ -57,6 +55,21 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['unload', 'export xml', 'backup a record', 'copy a record', 'move a record'],
+    output: '{table, sysId, unloadDate, outputFile, xml}',
+    seeAlso: ['xml import', 'update-set export', 'query'],
+    useFor: [
+      'saving one record as XML, to load it into another instance',
+      'keeping a copy of a record before changing it',
+    ],
+    useInstead: [
+      {command: 'update-set export', for: 'a whole update set, not one record'},
+      {command: 'query', for: 'the field values of records as JSON; XML is for moving a record, not for reading it'},
+    ],
+  }
+static summary = 'Export one record as ServiceNow unload XML, to stdout or to a file.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(XmlExport)

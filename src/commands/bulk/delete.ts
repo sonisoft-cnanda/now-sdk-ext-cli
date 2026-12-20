@@ -4,24 +4,25 @@ import { Flags } from '@oclif/core'
 import { QueryBatchOperations } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { BulkDisplayService } from '../../services/bulk-display.service.js'
 
 export class BulkDelete extends AuthenticatedCommand<typeof BulkDelete> {
 
   static args = {}
-static description = 'Bulk delete records matching an encoded query.\n\n' +
-    'Finds all records in a table matching the given query, then deletes each one. ' +
-    'Defaults to dry-run mode — use --confirm to execute.\n\n' +
-    'Features:\n' +
-    '  \u2022 Safe dry-run by default (shows match count without deleting)\n' +
-    '  \u2022 Encoded query filtering\n' +
-    '  \u2022 Configurable record limit (default 200, max 10000)\n' +
-    '  \u2022 Progress reporting for large operations\n' +
-    '  \u2022 Error collection — operation continues even if individual records fail';
+static description = 'Finds the records that match --query, up to --limit, and deletes each one, one request per record. Without ' +
+    '--confirm nothing is deleted: the run reports how many records matched and stops. nex has no command that ' +
+    'restores a deleted record.\n\n' +
+    'The match count stops at --limit (200 by default; a value above 10000 is lowered to 10000), so a count equal ' +
+    'to the limit means that more may match, and one confirmed run deletes at most that many. Count first with ' +
+    'nex aggregate count. The dry run gives the count only, not the records: nex query with the same --query ' +
+    'shows them.\n\n' +
+    'A record that fails is listed in errors[] and the rest continue. The command still exits 0, so check success. ' +
+    '--json returns {table, dryRun, matchCount, deletedCount, success, errors[], executionTimeMs}.';
 static examples = [
     {
       description: 'Dry run — see how many records would be deleted',
-      command: '<%= config.bin %> <%= command.id %> --table u_temp_import --query "sys_created_on<2024-01-01" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table u_temp_import --query "sys_created_on<2024-01-01"',
     },
     {
       description: 'Dry run that also shows what the delete would take with it',
@@ -29,15 +30,15 @@ static examples = [
     },
     {
       description: 'Execute the delete (requires --confirm)',
-      command: '<%= config.bin %> <%= command.id %> --table u_temp_import --query "sys_created_on<2024-01-01" --confirm --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table u_temp_import --query "sys_created_on<2024-01-01" --confirm',
     },
     {
       description: 'Delete with custom limit',
-      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=false^closed_at<2023-01-01" --limit 1000 --confirm --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=false^closed_at<2023-01-01" --limit 1000 --confirm',
     },
     {
       description: 'Delete as JSON output',
-      command: '<%= config.bin %> <%= command.id %> --table u_staging --query "processed=true" --confirm --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table u_staging --query "processed=true" --confirm --json',
     },
   ]
 static flags = {
@@ -75,6 +76,22 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'mixed',
+    keywords: ['mass delete', 'remove records', 'purge', 'clean up', 'delete where', 'dry run'],
+    output: '{table, dryRun, matchCount, deletedCount, success, errors[{sysId, error}], executionTimeMs}',
+    seeAlso: ['bulk update', 'aggregate count', 'query', 'xml export'],
+    useFor: [
+      'removing every record that matches a query, such as test or staging data',
+      'seeing how many records a delete would remove before making it',
+    ],
+    useInstead: [
+      {command: 'metadata delete', for: 'one application file (script include, business rule), with its deletion captured in an update set'},
+      {command: 'acl delete', for: 'an access control'},
+      {command: 'bulk update', for: 'deactivating or changing records and keeping them'},
+    ],
+  }
+static summary = 'Delete every record matching a query. Dry run unless --confirm.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(BulkDelete);

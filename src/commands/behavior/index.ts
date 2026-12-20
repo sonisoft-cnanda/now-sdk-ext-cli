@@ -3,14 +3,24 @@ import { BEHAVIOR_CATEGORIES, TableBehaviorDiscovery } from '@sonisoft/now-sdk-e
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { behaviorFlags, behaviorOptions } from '../../common/behavior-flags.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { BehaviorDisplayService } from '../../services/behavior-display.service.js'
 
 /** Discover configuration that can affect a table, including optional detail immediately. */
 export class Behavior extends AuthenticatedCommand<typeof Behavior> {
-  static description = 'Discover table behavior: rules, UI actions/scripts, UI/data policies, workflows, flows and state models. Active and applicable inherited behavior is included by default. Conditions describe configuration, not a prediction of execution. Select categories and details to control output size.'
+  static description = 'Returns the configuration that can act on a table, by category: business_rules, client_scripts, ui_actions, ' +
+    'ui_policies, data_policies, workflows, flows and state_models. Active items are returned, including those that ' +
+    'apply from a parent table; --no-include-inherited leaves those out and --include-inactive adds inactive and ' +
+    'draft ones. Conditions describe configuration, not a prediction of execution: nothing is evaluated.\n\n' +
+    'Each category returns up to --limit items (50 by default, 200 at most). When more remain, the category carries ' +
+    'a cursor: pass it back with --cursor and that one --category. The whole response is held to --max-bytes (65536 ' +
+    'by default); what does not fit is left out with a warning and a reference to fetch with nex behavior details. ' +
+    'Select categories and details to control output size.\n\n' +
+    'Script bodies, flow definitions and dependencies are left out unless asked for with --details. Text output ' +
+    'prints the configuration of each item as a line of JSON; --json returns one document.'
   static examples = [
-    '<%= config.bin %> <%= command.id %> --table incident --auth dev --json',
-    '<%= config.bin %> <%= command.id %> --table change_request --category business_rules --details scripts --auth dev --json',
+    '<%= config.bin %> <%= command.id %> --table incident --json',
+    '<%= config.bin %> <%= command.id %> --table change_request --category business_rules --details scripts --json',
   ]
   static flags = {
     ...behaviorFlags,
@@ -18,11 +28,30 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
     cursor: Flags.string({ description: 'Continuation token; requires exactly one --category and the same filters' }),
     'include-inactive': Flags.boolean({ default: false, description: 'Include inactive/published and draft candidates when discoverable' }),
     'include-inherited': Flags.boolean({ allowNo: true, default: true, description: 'Include applicable ancestor behavior' }),
-    limit: Flags.integer({ default: 50, description: 'Maximum items per category', max: 200, min: 1 }),
+    limit: Flags.integer({ default: 50, description: 'Maximum items per category, 1 to 200', max: 200, min: 1 }),
     name: Flags.string({ description: 'Metadata name contains this text' }),
-    'sys-id': Flags.string({ description: 'Metadata source sys_id to include; repeat for multiple records', multiple: true }),
+    'sys-id': Flags.string({ description: 'Metadata source sys_id to include; repeat for multiple records, 50 at most', multiple: true }),
     table: Flags.string({ char: 't', description: 'Target table name', required: true }),
   }
+  static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['business rules', 'client scripts', 'ui actions', 'ui policies', 'data policies', 'flows', 'workflows', 'triggers', 'automation', 'state model'],
+    output: '{table, ancestors[], requestedDetails[], categories[{category, status, items[], warnings[], nextCursor}], dependencies[], warnings[], visibility}',
+    seeAlso: ['behavior details', 'schema', 'acl list', 'flow definition'],
+    useFor: [
+      'which business rules, client scripts, UI actions or policies exist on a table',
+      'why a field changes, or becomes mandatory or read-only, when a record is opened or saved',
+      'which flows or workflows a table triggers',
+      'the script of a rule on the table (--details scripts)',
+    ],
+    useInstead: [
+      { command: 'behavior details', for: 'scripts or definitions of items you already hold references for; it skips the table scan' },
+      { command: 'schema', for: 'the columns of the table' },
+      { command: 'acl list', for: 'access controls (who may read or write); they are not part of this output' },
+      { command: 'search', for: 'every script that mentions a word, on any table' },
+    ],
+  }
+  static summary = 'List what acts on a table: business rules, client scripts, UI actions, policies, flows.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Behavior)

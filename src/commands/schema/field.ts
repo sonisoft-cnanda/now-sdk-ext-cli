@@ -5,36 +5,40 @@ import {Args, Command, Flags} from '@oclif/core'
 import { Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { SchemaDisplayService } from '../../services/schema-display.service.js'
 
 export class Field extends AuthenticatedCommand<typeof Field> {
 
   static args = {
   }
-static description = 'Get detailed information about a specific field on a ServiceNow table.\n\n' +
-    'This command retrieves comprehensive details about a single field, including its type, constraints, ' +
-    'choices, and other metadata. Useful for understanding field definitions during development.\n\n' +
-    'The field must be defined on the named table. For an inherited field, name the table that defines it: ' +
-    'state and priority on an incident are defined on task.';
+static description = 'Returns the dictionary entry of one column: label, type, maximum length, mandatory, read-only, the table a ' +
+    'reference points to, and its comments and help text. Choice values (label and value) follow when the column has any.\n\n' +
+    'The column must be defined on the named table. For an inherited column, name the table that defines it: ' +
+    'state and priority on an incident are defined on task.\n\n' +
+    'Choices are read for the named table only, in every language, unordered, up to 500, and inactive ones are not ' +
+    'marked. A list that a child table has of its own for an inherited column is not reachable here: read it with ' +
+    'nex metadata choice get, which also returns one language in list order.\n\n' +
+    'Text output leaves out the reference table, comments and help text; --json has them.';
 static examples = [
     {
       description: 'Explain the category field on the incident table',
-      command: '<%= config.bin %> <%= command.id %> --table incident --field category --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --field category',
     },
     {
       description: 'Explain the priority field, which incident inherits from task, as JSON',
-      command: '<%= config.bin %> <%= command.id %> --table task --field priority --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table task --field priority --json',
     },
   ]
 static flags = {
     'table': Flags.string({
       char: 't',
-      description: 'ServiceNow table name',
+      description: 'Table that defines the column (for an inherited column, the parent table)',
       required: true,
     }),
     'field': Flags.string({
       char: 'f',
-      description: 'Field name to explain',
+      description: 'Column name to explain',
       required: true,
     }),
     'json': Flags.boolean({
@@ -44,6 +48,23 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['column', 'field', 'dictionary', 'choices', 'choice values', 'dropdown values', 'data type'],
+    output: '{field, table, label, type, maxLength, mandatory, readOnly, referenceTable, comments, help, choices[{label, value}]}',
+    seeAlso: ['schema', 'metadata choice get'],
+    useFor: [
+      'the type, length, mandatory and read-only settings of one column',
+      'the choice values a column accepts',
+      'what table a reference column points to',
+    ],
+    useInstead: [
+      {command: 'schema', for: 'every column of a table at once'},
+      {command: 'metadata choice get', for: 'a choice list in order, in one language, with inactive choices marked; it also finds inherited columns'},
+      {command: 'query', for: 'the values that records hold in the column'},
+    ],
+  }
+static summary = 'Show one column of a table: type, length, mandatory, read-only and its choice values.'
 
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Field);

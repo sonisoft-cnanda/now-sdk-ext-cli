@@ -4,31 +4,37 @@ import { Flags } from '@oclif/core'
 import { FlowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { FlowDisplayService } from '../../services/flow-display.service.js'
 
 export class FlowOutputs extends AuthenticatedCommand<typeof FlowOutputs> {
 
   static args = {}
-static description = 'Retrieve outputs from a completed flow execution.\n\n' +
-    'Gets the output name-value pairs from a flow, subflow, or action execution context.';
-static examples = [
+  static description = 'Returns the name and value of each output of the run, as sn_fd.FlowAPI.getOutputs reports them, with ' +
+    'every value converted to a string. Use it to collect the outputs of a run later, for example one started ' +
+    'with --mode background, once nex flow status shows it COMPLETE.\n\n' +
+    'It returns the outputs and nothing else: no state and no step data. When the instance cannot return ' +
+    'outputs for the context, the result has success false with the message from the instance, and the ' +
+    'command still exits 0. The read is done by a background script, so --read-only and --deny-execute refuse ' +
+    'it; nex flow details shows the outputs of a flow without one.'
+  static examples = [
     {
       description: 'Get flow outputs',
-      command: '<%= config.bin %> <%= command.id %> --context-id abc123def456 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --context-id d4e5f6789012345678abcdef01234567',
     },
     {
       description: 'Get outputs as JSON',
-      command: '<%= config.bin %> <%= command.id %> --context-id abc123def456 --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --context-id d4e5f6789012345678abcdef01234567 --json',
     },
   ]
-static flags = {
+  static flags = {
     'context-id': Flags.string({
       char: 'c',
-      description: 'Flow execution context sys_id',
+      description: 'sys_id of the flow run (32 hexadecimal characters), as returned by nex flow run, test, subflow or action',
       required: true,
     }),
     'scope': Flags.string({
-      description: 'Scope context for script execution',
+      description: 'Scope the background script runs in (default: global)',
       required: false,
     }),
     'json': Flags.boolean({
@@ -38,6 +44,22 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'execute',
+    keywords: ['flow outputs', 'return values', 'result of a flow', 'getOutputs'],
+    output: '{success, contextId, outputs, errorMessage, rawScriptResult}',
+    seeAlso: ['flow status', 'flow details', 'flow error'],
+    useFor: [
+      'the values a finished flow, subflow or action run returned',
+      'collecting the outputs of a run that was started in the background',
+    ],
+    useInstead: [
+      {command: 'flow status', for: 'whether the run has finished'},
+      {command: 'flow details', for: 'the inputs and outputs of every step, not only the final outputs'},
+      {command: 'flow error', for: 'why the run failed'},
+    ],
+  }
+static summary = 'Get the output values of one flow, subflow or action run by its context id.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowOutputs);

@@ -3,6 +3,7 @@ import { Flags } from '@oclif/core'
 import { TaskOperations } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { isNilOrEmpty } from '../../common/utils.js'
 import { TaskDisplayService } from '../../services/task-display.service.js'
 
@@ -10,24 +11,25 @@ export class Find extends AuthenticatedCommand<typeof Find> {
 
   static args = {
   }
-static description = 'Find a ServiceNow task by its number.\n\n' +
-    'This command looks up a task record by its number in the specified table. ' +
-    'Returns the full task details including sys_id, description, state, and assignment information.\n\n' +
-    'Features:\n' +
-    '  - Look up any task by number\n' +
-    '  - Supports any task-based table\n' +
-    '  - JSON output for scripting and automation'
+static description = 'Returns the first record whose number equals --number, and fails when there is none. The lookup runs on the ' +
+    'task table unless --table names another, so the default finds any type of task by its number. Name the ' +
+    'specific table (incident, change_request) to get the columns of that table as well as those of task.\n\n' +
+    '--json returns the whole record with stored values: state is a code such as "2", and a reference such as ' +
+    'assigned_to holds a sys_id, not a name. For labels or chosen columns use nex query with --display-value and ' +
+    '--fields.\n\n' +
+    'Text output shows number, sys_id, short description, state, priority, assigned to, assignment group, opened ' +
+    'at and class.'
 static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --number INC0010001 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --number INC0010001',
       description: 'Find an incident by number',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -n CHG0010001 --table change_request --auth dev',
+      command: '<%= config.bin %> <%= command.id %> -n CHG0010001 --table change_request',
       description: 'Find a change request by number',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -n INC0010001 --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> -n INC0010001 --json',
       description: 'Find an incident and output as JSON',
     },
   ]
@@ -39,10 +41,26 @@ static flags = {
     }),
     'table': Flags.string({
       default: 'task',
-      description: 'ServiceNow table name',
+      description: 'Table to look the number up in. The default, task, covers every type of task',
       required: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['incident', 'change request', 'ticket', 'INC', 'CHG', 'RITM', 'lookup by number'],
+    output: 'the record as the Table API returns it: {sys_id, number, short_description, state, priority, assigned_to, ...}',
+    seeAlso: ['query', 'task comment', 'task assign'],
+    useFor: [
+      'looking up one incident, change request or other task by its number',
+      'getting the sys_id of a task from its number',
+    ],
+    useInstead: [
+      {command: 'query', for: 'several tasks, a search by anything other than the number, or labels and chosen columns'},
+      {command: 'aggregate count', for: 'how many tasks match a condition'},
+      {command: 'attachment list', for: 'the files attached to the task (it takes the sys_id this returns)'},
+    ],
+  }
+static summary = 'Find one task (incident, change request, any task) by its number and return the record.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Find)

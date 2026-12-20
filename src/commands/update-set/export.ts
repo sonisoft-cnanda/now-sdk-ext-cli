@@ -6,6 +6,7 @@ import {access, copyFile, link, open, rename, rm, stat} from 'node:fs/promises'
 import {dirname, join, resolve} from 'node:path'
 
 import {AuthenticatedCommand} from '../../common/authenticated-command.js'
+import {type CommandGuide} from '../../common/command-guide.js'
 import {projectExportError, UpdateSetExportDisplayService, type UpdateSetExportOutput} from '../../services/update-set-export-display.service.js'
 
 const ID = /^[a-f\d]{32}$/i
@@ -21,20 +22,21 @@ export default class UpdateSetExport extends AuthenticatedCommand<typeof UpdateS
   static args = {
     set: Args.string({description: 'sys_id of a sys_update_set, or of a Retrieved Update Set (sys_remote_update_set).', required: true}),
   }
-  static description = `Export an update set to XML, as the platform's Export to XML does, and check the file.
-
-A local set is exported with the platform's UpdateSetExport, through a temporary Retrieved Update Set copy
+  static description = `A local set is exported with the platform's UpdateSetExport, through a temporary Retrieved Update Set copy
 that the download deletes. nex reads the copy back and removes it if the platform did not. A batch base is
 exported with its Complete children; a batch member is refused in favour of its base. A Loaded Retrieved
 Update Set is a plain read.
 
 Only Complete sets are exported unless --include-incomplete is passed. The file must hold exactly the sets
 and records the instance counts, or nothing is written. It holds every record's full payload; the XML
-is never printed.`
+is never printed.
+
+Exporting a local set needs write and execute permission for that temporary copy, so --read-only refuses it.
+The file is written with owner-only permissions and never replaces an existing file without --force.`
   static examples = [
-    '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef --auth dev',
-    '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef --output ./exports/ --json --auth dev',
-    '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef --output STORY-123.xml --force --auth dev',
+    '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef',
+    '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef --output ./exports/ --json',
+    '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef --output STORY-123.xml --force',
   ]
   static flags = {
     force: Flags.boolean({default: false, description: 'Replace the output file if it exists.'}),
@@ -43,6 +45,23 @@ is never printed.`
     output: Flags.string({char: 'o',
       description: 'File to write, or an existing directory for update-set-<sys_id>.xml. Default: that name in the current directory.'}),
   }
+  static guide: CommandGuide = {
+    effect: 'mixed',
+    keywords: ['download', 'xml', 'unload', 'retrieved update set', 'batch', 'migrate'],
+    output: '{file, bytes, sha256, source, kind, recordCount, updateSet{sysId, name, state, application}, sets[], excluded[], messages[], cleanup?}',
+    seeAlso: ['update-set complete', 'update-set inspect', 'xml export'],
+    useFor: [
+      'saving an update set as an XML file to load on another instance',
+      'exporting a batch base together with its Complete children',
+      'a snapshot of unfinished work (--include-incomplete)',
+    ],
+    useInstead: [
+      {command: 'update-set inspect', for: 'seeing what a set holds without writing a file'},
+      {command: 'update-set complete', for: 'completing the set first: only Complete sets export without --include-incomplete'},
+      {command: 'xml export', for: 'one record of any table as XML, which is not an update set'},
+    ],
+  }
+  static summary = "Export an update set to XML, as the platform's Export to XML does, and check the file."
 
   protected async catch(error: Error & {exitCode?: number}): Promise<void> {
     if (!(error instanceof UpdateSetExportError) && !(error instanceof ExportOutputError)) return super.catch(error)

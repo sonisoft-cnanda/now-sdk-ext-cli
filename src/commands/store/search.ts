@@ -4,28 +4,37 @@ import { Flags } from '@oclif/core'
 import { APP_TAB_CONTEXT, ApplicationManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { formatSearchResults } from '../../services/store-app-display.service.js'
 
 export class Search extends AuthenticatedCommand<typeof Search> {
 
   static args = {
   }
-static description = 'Search for applications in the ServiceNow Store.'
-static examples = [
+  static description = 'Returns up to --limit applications (20 by default) from one tab of the Application Manager: ' +
+    'available_for_you (the default), installed, or updates. --term filters the tab by keyword; without it ' +
+    'the tab is listed.\n\n' +
+    'Read the result with --json: it is an array of application records with name, scope, sys_id, version, ' +
+    'latest_version, vendor, isInstalled, can_install_or_upgrade and more. The sys_id and a version from it ' +
+    'are what nex store install and nex store update take. The text output does not list the applications at ' +
+    'present.\n\n' +
+    'It changes nothing, but it is sent as a POST, which the permission flags count as a write: --read-only ' +
+    'and --deny-write refuse it.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --term "ITSM" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --term "ITSM"',
       description: 'Search for applications matching a term',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --tab installed --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --tab installed',
       description: 'List installed applications',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --tab updates --limit 10 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --tab updates --limit 10',
       description: 'List applications with available updates',
     },
   ]
-static flags = {
+  static flags = {
     limit: Flags.integer({
       default: 20,
       description: 'Maximum number of results to return',
@@ -33,16 +42,33 @@ static flags = {
     }),
     tab: Flags.string({
       default: 'available_for_you',
-      description: 'Store tab context to search',
+      description: 'Application Manager tab to list: available_for_you (not installed), installed, or updates',
       options: ['available_for_you', 'installed', 'updates'],
       required: false,
     }),
     term: Flags.string({
       char: 't',
-      description: 'Search term',
+      description: 'Keyword to filter by; without it the whole tab is listed',
       required: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['servicenow store', 'application manager', 'available updates', 'installed applications'],
+    output: '[{sys_id, name, scope, version, latest_version, vendor, isInstalled, can_install_or_upgrade, ...}]',
+    seeAlso: ['store install', 'store update', 'query app'],
+    useFor: [
+      'finding a Store application and its sys_id before installing it',
+      'which installed Store applications have an update available (--tab updates)',
+      'listing the Store applications installed on an instance (--tab installed)',
+    ],
+    useInstead: [
+      {command: 'query app', for: 'any application on the instance by name, read from sys_scope'},
+      {command: 'app repo-list', for: 'applications in your company repository rather than the Store'},
+      {command: 'store install', for: 'installing an application you have found'},
+    ],
+  }
+static summary = 'List or search ServiceNow Store applications: available, installed, or with updates.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Search)

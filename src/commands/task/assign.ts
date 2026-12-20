@@ -3,6 +3,7 @@ import { Flags } from '@oclif/core'
 import { TaskOperations } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { isNilOrEmpty } from '../../common/utils.js'
 import { TaskDisplayService } from '../../services/task-display.service.js'
 
@@ -10,33 +11,31 @@ export class Assign extends AuthenticatedCommand<typeof Assign> {
 
   static args = {
   }
-static description = 'Assign a ServiceNow task to a user or group.\n\n' +
-    'This command assigns a task record identified by its number to a specified user and/or group. ' +
-    'You can assign to a user, a group, or both simultaneously.\n\n' +
-    'Features:\n' +
-    '  - Assign tasks to individual users\n' +
-    '  - Assign tasks to assignment groups\n' +
-    '  - Assign to both user and group at once\n' +
-    '  - Supports any task-based table\n' +
-    '  - Auto-resolves task number to sys_id'
+static description = 'Looks the task up by --number, then sets assigned_to to --user and, when --group is given, assignment_group ' +
+    'to it. --user is required, so a group alone cannot be set here. The lookup runs on the task table unless ' +
+    '--table names another. It fails when no task has that number.\n\n' +
+    '--user and --group are sent as given: nex does not look them up. A sys_id identifies the user or group ' +
+    'exactly; whether a name is accepted is decided by the instance, so check assigned_to in the result.\n\n' +
+    '--json returns the updated record with stored values, not labels; text output shows its number, sys_id, state ' +
+    'and assignment.'
 static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --number INC0010001 --user admin --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --number INC0010001 --user admin',
       description: 'Assign an incident to a user',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -n INC0010001 -u admin -g "Service Desk" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> -n INC0010001 -u admin -g "Service Desk"',
       description: 'Assign an incident to a user and group',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --number CHG0010001 --table change_request --user admin --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --number CHG0010001 --table change_request --user admin',
       description: 'Assign a change request to a user',
     },
   ]
 static flags = {
     'group': Flags.string({
       char: 'g',
-      description: 'Assignment group',
+      description: 'Value for assignment_group, sent as given; the sys_id of the group is exact',
       required: false,
     }),
     'number': Flags.string({
@@ -46,15 +45,30 @@ static flags = {
     }),
     'table': Flags.string({
       default: 'task',
-      description: 'ServiceNow table name',
+      description: 'Table to look the number up in. The default, task, covers every type of task',
       required: false,
     }),
     'user': Flags.string({
       char: 'u',
-      description: 'User to assign the task to',
+      description: 'Value for assigned_to, sent as given; the sys_id of the user is exact',
       required: true,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['assign', 'reassign', 'assigned to', 'assignment group', 'owner of a ticket', 'incident'],
+    output: 'the updated record as the Table API returns it: {sys_id, number, state, ...}',
+    seeAlso: ['task find', 'task comment', 'query'],
+    useFor: [
+      'assigning an incident or other task to a user',
+      'setting the user and the assignment group of a task together',
+    ],
+    useInstead: [
+      {command: 'bulk update', for: 'assigning every task that matches a query, or setting only the group'},
+      {command: 'query', for: 'the sys_id of a user (sys_user) or of a group (sys_user_group)'},
+    ],
+  }
+static summary = 'Assign a task, found by its number, to a user and optionally to a group.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Assign)

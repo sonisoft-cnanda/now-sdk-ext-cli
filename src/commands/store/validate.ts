@@ -5,26 +5,50 @@ import { ApplicationManager } from '@sonisoft/now-sdk-ext-core'
 import { readFileSync } from 'node:fs'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { formatValidationResult } from '../../services/store-app-display.service.js'
 
 export class Validate extends AuthenticatedCommand<typeof Validate> {
 
   static args = {
   }
-static description = 'Validate a batch installation definition file.'
-static examples = [
+  static description = 'Reads the batch definition file that nex app install takes and, for each package in it, asks the ' +
+    'Application Manager of the instance whether that application is installed and at which version. Nothing ' +
+    'is installed or changed. Each application is reported as valid (installed at the requested version), ' +
+    'update_needed (the installed version is older), mismatch (the installed version is newer), ' +
+    'not_installed, or error, with totals.\n\n' +
+    'Read the result with --json: isValid is true when no application reported an error, and applications ' +
+    'holds the status of each. The text output does not show these at present. The structure of the file is ' +
+    'not checked beyond being JSON with a packages array, whose entries need id (the application sys_id) and ' +
+    'requested_version.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --file ./batch-definition.json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --file ./batch-definition.json',
       description: 'Validate a batch definition file',
     },
   ]
-static flags = {
+  static flags = {
     file: Flags.string({
       char: 'f',
-      description: 'Path to batch definition JSON file',
+      description: 'Path to the batch definition JSON file, the one nex app install takes',
       required: true,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['batch definition', 'installed versions', 'compare versions', 'preflight', 'packages'],
+    output: '{isValid, totalApplications, alreadyValid, needsInstallation, needsUpgrade, errors, applications[{id, name, requested_version, installed_version, isInstalled, isVersionMatch, isUpdateAvailable, needsAction, validationStatus, error}]}',
+    seeAlso: ['app install', 'store search'],
+    useFor: [
+      'checking a batch definition file before nex app install',
+      'which applications in a list are missing or behind on an instance',
+    ],
+    useInstead: [
+      {command: 'app install', for: 'installing the applications in the file (validate installs nothing)'},
+      {command: 'store search', for: 'listing installed Store applications or available updates without a file'},
+    ],
+  }
+static summary = 'Check a batch definition file against the instance: what is installed, what is not.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Validate)
