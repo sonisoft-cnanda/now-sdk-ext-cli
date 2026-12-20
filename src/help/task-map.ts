@@ -37,8 +37,8 @@ export interface MapSection {
 export const INTRO = 'work with a ServiceNow instance from the terminal: read and change records, inspect tables, run scripts, flows and tests, manage update sets and applications.'
 
 export const NOTES = [
-  'Every command takes --auth <alias>; the default alias is used when it is left out.',
-  'Add --read-only to any command to guarantee that it cannot change the instance.',
+  'Commands that talk to an instance take --auth <alias>; the default alias is used when it is left out.',
+  'Add --read-only to any of them to guarantee that it cannot change the instance.',
   '--json prints one JSON document on stdout.',
   'Exit codes: 0 done, 1 failed, 2 fix the command line, 3 no usable credential, 4 refused by policy.',
 ]
