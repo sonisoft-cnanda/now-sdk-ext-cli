@@ -9,7 +9,12 @@ const describeTable = jest.fn<(table: string, options: TableProfileOptions) => P
 const notFound = Object.assign(new Error('Table nope was not found, or this user cannot read its definition.'), {
   name: 'TableReadError', warning: {code: 'not_found', message: 'Table nope was not found, or this user cannot read its definition.', sourceTable: 'sys_db_object'},
 })
+// The reader is replaced; the renderer is core's own, so the text is what a user sees.
+const actual = await import('@sonisoft/now-sdk-ext-core')
 jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
+  PLAIN_WORDING: actual.PLAIN_WORDING,
+  TABLE_PROFILE_TEXT_BYTES: actual.TABLE_PROFILE_TEXT_BYTES,
+  TableProfileText: actual.TableProfileText,
   isPolicyRefusal: () => false,
   isTableReadError: (value: unknown) => (value as {name?: string} | undefined)?.name === 'TableReadError',
   TableProfile: jest.fn().mockImplementation(() => ({ describe: describeTable })),
