@@ -26,11 +26,17 @@ export class NexCommandHelp extends CommandHelp {
   /** Usage without the shared flags, which were nine bracketed entries on every usage line. */
   protected defaultUsage(): string {
     const all = this.command.flags
-    this.command.flags = Object.fromEntries(Object.entries(all ?? {}).filter(([name, flag]) => !this.collapsed(all) || !isGlobalFlag({...flag, name})))
+    const allArgs = this.command.args
+    // An argument that stands for a flag (`nex schema incident` for `--table incident`) is shown once, as the
+    // argument. Listing both read as if both were needed.
+    const mirrored = (this.command as {positionalFlags?: Record<string, boolean>}).positionalFlags ?? {}
+    this.command.flags = Object.fromEntries(Object.entries(all ?? {}).filter(([name, flag]) => !(name in mirrored) && (!this.collapsed(all) || !isGlobalFlag({...flag, name}))))
+    this.command.args = Object.fromEntries(Object.entries(allArgs ?? {}).map(([name, arg]) => [name, name in mirrored && all?.[name]?.required ? {...arg, required: true} : arg]))
     try {
       return super.defaultUsage()
     } finally {
       this.command.flags = all
+      this.command.args = allArgs
     }
   }
 

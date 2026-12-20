@@ -3,11 +3,14 @@ import {type AclListOptions, type AclRecord} from '@sonisoft/now-sdk-ext-core'
 
 import {AclBaseCommand} from '../../common/acl-command.js'
 import {type CommandGuide} from '../../common/command-guide.js'
+import { tableHints, writeHints } from '../../common/hints.js'
 import {identifier} from '../../common/metadata-command.js'
+import { tableArg } from '../../common/table-arg.js'
 import {AclDisplayService} from '../../services/acl-display.service.js'
 import {ID, NAME} from '../../services/metadata-display.service.js'
 
 export default class AclList extends AclBaseCommand<typeof AclList> {
+  static args = {table: tableArg}
   static description = `Reads sys_security_acl. Needs at least one of --table, --name, --scope or --scope-id; --operation, --type and --active narrow the result, and every filter given must match. Reading needs no elevation; a security_admin role row shows its sys_id until the session is elevated.
 
 --table matches the ACLs named for that table: the table, table.* and table.<field>. ACLs named for a parent table are not included. Every match is returned; there is no limit flag.
@@ -24,7 +27,7 @@ Text output is one line per ACL: sys_id, state, type, operation, name, roles and
     operation: Flags.string({description: 'Operation name: read, write, create, delete, execute, …'}),
     scope: Flags.string({description: 'Only this application\'s ACLs: its scope name, or global.', exclusive: ['scope-id']}),
     'scope-id': Flags.string({description: 'Only this application\'s ACLs, by sys_scope sys_id.', exclusive: ['scope']}),
-    table: Flags.string({description: 'ACLs of this table: the table, table.* and table.<field>.'}),
+    table: Flags.string({description: 'ACLs of this table: the table, table.* and table.<field>. Also accepted as the first argument: nex acl list incident'}),
     type: Flags.string({description: 'ACL type: record, ui_page, rest_endpoint, client_callable_script_include, …'}),
   }
   static guide: CommandGuide = {
@@ -42,6 +45,7 @@ Text output is one line per ACL: sys_id, state, type, operation, name, roles and
       {command: 'behavior', for: 'business rules, UI policies and data policies, which also restrict a table but are not ACLs'},
     ],
   }
+  static positionalFlags = {table: true}
   static summary = 'List access controls (ACLs) with their roles, by table, name or application.'
   protected aclAction = 'acl list'
 
@@ -60,6 +64,7 @@ Text output is one line per ACL: sys_id, state, type, operation, name, roles and
     const display = new AclDisplayService()
     const acls = (await this.manager().list(options)).map(acl => display.acl(acl))
     if (!this.jsonEnabled()) for (const line of display.listLines(acls)) this.log(line)
+    if (flags.table) writeHints([...tableHints('acls', flags.table)])
     return {acls, count: acls.length}
   }
 }

@@ -48,6 +48,11 @@ describe('nearest', () => {
 describe('usageLine and firstExample', () => {
   it('names the command, its required flags, and that more flags exist', () => {
     expect(usageLine('nex', schema)).toBe('nex schema --table <value> [flags]')
+    // An argument that stands for a flag is shown once, as the argument.
+    const positional = {...schema, args: {table: {required: false}}, positionalFlags: {table: true}}
+    expect(usageLine('nex', positional)).toBe('nex schema <table> [flags]')
+    const optional = {args: {table: {required: false}}, flags: {table: {type: 'option'}}, id: 'acl:list', positionalFlags: {table: true}}
+    expect(usageLine('nex', optional)).toBe('nex acl list [table]')
   })
 
   it('shows arguments, required ones in angle brackets', () => {

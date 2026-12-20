@@ -5,11 +5,12 @@ import { AggregateQuery } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { tableArg } from '../../common/table-arg.js'
 import { AggregateDisplayService } from '../../services/aggregate-display.service.js'
 
 export class AggregateGroup extends AuthenticatedCommand<typeof AggregateGroup> {
 
-  static args = {}
+  static args = {table: tableArg}
 static description = 'Returns one group per distinct combination of the --group-by fields among the records matching --query (the ' +
     'whole table when omitted), each with the statistics asked for. Only what is asked for is computed: --count for ' +
     'the number of records in the group, and --avg, --min, --max and --sum on named fields.\n\n' +
@@ -33,7 +34,7 @@ static examples = [
 static flags = {
     'table': Flags.string({
       char: 't',
-      description: 'ServiceNow table name to aggregate',
+      description: 'ServiceNow table name to aggregate. Also accepted as the first argument',
       required: true,
     }),
     'query': Flags.string({
@@ -106,6 +107,7 @@ static guide: CommandGuide = {
       {command: 'query', for: 'the records themselves'},
     ],
   }
+  static positionalFlags = {table: true}
 static summary = 'Count or aggregate records per value of one or more fields (group by).'
 
   async run(): Promise<void> {

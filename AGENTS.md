@@ -165,3 +165,23 @@ anything help mentions as callable.
 
 After editing a command's statics run `npx eslint <file> --fix`: the lint rules order
 class members.
+
+### Hints after a result
+
+A command that answers one part of a larger question ends with a `hint:` line on
+stderr naming the commands for the rest (`writeHints([...])`, `src/common/hints.ts`).
+`nex schema incident` says that rules, policies and access controls exist and which
+command lists them; `nex query` on a system table names the command built for it.
+An agent that never opens the help still sees these.
+
+- stderr only, in text and `--json` mode. Never add a hint to stdout.
+- A hint names a real command with the real identifier filled in, or it is not printed.
+- Never suggest the command that was just run.
+- `NEX_HINTS=0` turns them off; do not add a second switch.
+
+### A table as the first argument
+
+Commands that read a table take it as `--table` and as the first argument
+(`nex schema incident`). Declare the argument with `tableArg` and
+`static positionalFlags = {table: true}`; `NexCommand.positionalsToFlags` turns the
+argument into the flag before the parse, so the flag stays required and typed.

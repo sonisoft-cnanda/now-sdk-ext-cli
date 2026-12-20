@@ -6,12 +6,12 @@ import { Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@son
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { fieldArg, tableArg } from '../../common/table-arg.js'
 import { SchemaDisplayService } from '../../services/schema-display.service.js'
 
 export class Field extends AuthenticatedCommand<typeof Field> {
 
-  static args = {
-  }
+  static args = {table: tableArg, field: fieldArg}
 static description = 'Returns the dictionary entry of one column: label, type, maximum length, mandatory, read-only, the table a ' +
     'reference points to, and its comments and help text. Choice values (label and value) follow when the column has any.\n\n' +
     'The column must be defined on the named table. For an inherited column, name the table that defines it: ' +
@@ -33,12 +33,12 @@ static examples = [
 static flags = {
     'table': Flags.string({
       char: 't',
-      description: 'Table that defines the column (for an inherited column, the parent table)',
+      description: 'Table that defines the column (for an inherited column, the parent table). Also accepted as the first argument',
       required: true,
     }),
     'field': Flags.string({
       char: 'f',
-      description: 'Column name to explain',
+      description: 'Column name to explain. Also accepted as the second argument: nex schema field task state',
       required: true,
     }),
     'json': Flags.boolean({
@@ -64,6 +64,7 @@ static guide: CommandGuide = {
       {command: 'query', for: 'the values that records hold in the column'},
     ],
   }
+  static positionalFlags = {table: true, field: true}
 static summary = 'Show one column of a table: type, length, mandatory, read-only and its choice values.'
 
   async run(): Promise<void> {

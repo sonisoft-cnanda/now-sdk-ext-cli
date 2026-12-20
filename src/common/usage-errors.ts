@@ -15,6 +15,8 @@ export interface UsageSource {
   examples?: unknown
   flags?: Record<string, {char?: string; hidden?: boolean; required?: boolean; type?: string}>
   id?: string
+  /** Arguments that stand for a flag of the same name (NexCommand.positionalsToFlags). */
+  positionalFlags?: Record<string, boolean>
 }
 
 const HELP_SUFFIX = '\nSee more help with --help'
@@ -56,10 +58,16 @@ export function nearest(input: string, candidates: Iterable<string>, limit = 3, 
 /** `nex query --table <value> [flags]`: the command, its arguments and its required flags. */
 export function usageLine(bin: string, command: UsageSource): string {
   const words = [bin, ...(command.id ?? '').split(':').filter(Boolean)]
-  for (const [name, arg] of Object.entries(command.args ?? {})) words.push(arg.required ? `<${name}>` : `[${name}]`)
+  // An argument that stands for a flag is shown once, as the argument: `nex schema <table>`.
+  const mirrored = command.positionalFlags ?? {}
+  for (const [name, arg] of Object.entries(command.args ?? {})) {
+    const required = arg.required || (name in mirrored && command.flags?.[name]?.required)
+    words.push(required ? `<${name}>` : `[${name}]`)
+  }
+
   let optional = false
   for (const [name, flag] of Object.entries(command.flags ?? {})) {
-    if (flag.hidden) continue
+    if (flag.hidden || name in mirrored) continue
     if (!flag.required) { optional = true; continue }
     words.push(flag.type === 'boolean' ? `--${name}` : `--${name} <value>`)
   }

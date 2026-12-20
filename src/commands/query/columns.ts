@@ -5,11 +5,13 @@ import { SchemaDiscovery } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { tableHints, writeHints } from '../../common/hints.js'
+import { tableArg } from '../../common/table-arg.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
 
 export class QueryColumns extends AuthenticatedCommand<typeof QueryColumns> {
 
-  static args = {}
+  static args = {table: tableArg}
 static description = 'Makes the same request as nex schema and prints the same columns: name, label, type, maximum length, mandatory ' +
     'and read-only. What it adds is --search, which keeps the columns whose name or label contains the text, ' +
     'ignoring case. Without --search, prefer nex schema: it also names the parent table.\n\n' +
@@ -34,7 +36,7 @@ static examples = [
 static flags = {
     'table': Flags.string({
       char: 't',
-      description: 'ServiceNow table name to list columns for',
+      description: 'Table name. Also accepted as the first argument: nex query columns incident',
       required: true,
     }),
     'search': Flags.string({
@@ -64,6 +66,7 @@ static guide: CommandGuide = {
       {command: 'query', for: 'the records in the table'},
     ],
   }
+  static positionalFlags = {table: true}
 static summary = 'Search a table\'s columns by name or label. For the full list, prefer nex schema.'
 
   async run(): Promise<void> {
@@ -97,6 +100,8 @@ static summary = 'Search a table\'s columns by name or label. For the full list,
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
+
+      writeHints([...tableHints('columns', flags.table, {parent: (schema as {superClass?: string}).superClass})]);
 
     } catch (error) {
       this._logger.error("Error occurred when listing table columns.", error as Error);

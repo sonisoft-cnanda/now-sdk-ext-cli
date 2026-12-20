@@ -78,6 +78,53 @@ describe('QueryDisplayService', () => {
         expect(output).toContain('1 record)')
         expect(output).not.toContain('1 records')
       })
+
+      describe('says what it leaves out', () => {
+        const wide = [{a: '1', b: '2', c: '3', d: '4', e: '5', f: '6', g: '7', h: '8', sys_id: '0123456789abcdef0123456789abcdef'}]
+
+        it('names the columns it did not show, sys_id among them', () => {
+          const output = service.formatTableResults(wide, 'incident', false).join('\n')
+          expect(output).toContain('3 more columns not shown: g, h, sys_id. Name the ones you want with --fields, or use --json.')
+        })
+
+        it('shows exactly the columns named with --fields, in that order, sys_id included and uncut', () => {
+          const lines = service.formatTableResults(wide, 'incident', false, {fields: 'sys_id, h, a, g, f, e, d, c'})
+          const header = lines.find(line => line.includes('sys_id'))!
+          expect(header.trim().split(/\s+/)).toEqual(['sys_id', 'h', 'a', 'g', 'f', 'e', 'd', 'c'])
+          expect(lines.join('\n')).toContain('0123456789abcdef0123456789abcdef')
+          expect(lines.join('\n')).not.toContain('not shown')
+        })
+
+        it('ignores a named field the instance did not return', () => {
+          const lines = service.formatTableResults(wide, 'incident', false, {fields: 'a,nope'})
+          expect(lines.find(line => /^\s+a\s*$/.test(line))).toBeDefined()
+        })
+
+        it('prints what a reference holds, never [object Object]', () => {
+          const records = [{assigned_to: {link: 'https://x/api/now/table/sys_user/1', value: 'abc123'}, caller_id: {display_value: 'Abel Tuter', value: 'def456'}, number: 'INC1'}]
+          const output = service.formatTableResults(records, 'incident', false).join('\n')
+          expect(output).not.toContain('[object Object]')
+          expect(output).toContain('abc123')
+          expect(output).toContain('Abel Tuter')
+        })
+
+        it('says when values were cut, and only then', () => {
+          const long = service.formatTableResults([{description: 'x'.repeat(200)}], 'incident', false).join('\n')
+          expect(long).toContain('Values ending in ... are cut to fit. --json returns them whole.')
+          expect(service.formatTableResults(mockRecords, 'incident', false).join('\n')).not.toContain('are cut to fit')
+        })
+
+        it('says when the result stopped at --limit, and not when it did not', () => {
+          const at = service.formatTableResults(mockRecords, 'incident', false, {limit: 2}).join('\n')
+          expect(at).toContain('Stopped at --limit 2; more records may match. Raise --limit, or count them with nex aggregate count.')
+          expect(service.formatTableResults(mockRecords, 'incident', false, {limit: 20}).join('\n')).not.toContain('Stopped at')
+        })
+
+        it('adds none of this to the JSON document', () => {
+          const parsed = JSON.parse(service.formatTableResults(wide, 'incident', true, {fields: 'a', limit: 1})[0])
+          expect(Object.keys(parsed).sort()).toEqual(['count', 'records', 'table'])
+        })
+      })
     })
   })
 

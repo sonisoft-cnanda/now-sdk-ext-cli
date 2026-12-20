@@ -5,6 +5,7 @@ import { FlowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { flowRunHints, writeHints } from '../../common/hints.js'
 import { FlowDisplayService } from '../../services/flow-display.service.js'
 
 export class FlowTest extends AuthenticatedCommand<typeof FlowTest> {
@@ -108,6 +109,8 @@ static summary = 'Run a flow in its saved state, published or not, as the Test b
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
+
+      writeHints([...flowRunHints((result as {contextId?: unknown}).contextId)]);
 
     } catch (error) {
       this._logger.error("Error testing flow.", error as Error);

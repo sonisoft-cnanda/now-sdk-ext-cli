@@ -161,6 +161,7 @@ protected instance!:ServiceNowInstance;
 
   public async init(): Promise<void> {
     await super.init();
+    await this.positionalsToFlags();
     const {args, flags} = await this.parse({
       args: this.ctor.args,
       baseFlags: (super.ctor as typeof AuthenticatedCommand).baseFlags,

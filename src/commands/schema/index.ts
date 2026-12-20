@@ -6,12 +6,13 @@ import { Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@son
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { tableHints, writeHints } from '../../common/hints.js'
+import { tableArg } from '../../common/table-arg.js'
 import { SchemaDisplayService } from '../../services/schema-display.service.js'
 
 export class Schema extends AuthenticatedCommand<typeof Schema> {
 
-  static args = {
-  }
+  static args = {table: tableArg}
 static description = 'Lists the columns defined on the table itself, up to 500. Columns inherited from a parent table are not included: ' +
     'the output names the parent as Super Class, and running the command on that table lists them. An incident ' +
     'inherits number, state, priority and short_description from task.\n\n' +
@@ -34,7 +35,7 @@ static examples = [
 static flags = {
     'table': Flags.string({
       char: 't',
-      description: 'ServiceNow table name to discover schema for',
+      description: 'Table name. Also accepted as the first argument: nex schema incident',
       required: true,
     }),
     'include-choices': Flags.boolean({
@@ -81,6 +82,7 @@ static guide: CommandGuide = {
       {command: 'query', for: 'finding a table by its label: --table sys_db_object --query "labelLIKE<text>" --fields name,label,super_class.name'},
     ],
   }
+  static positionalFlags = {table: true}
 static summary = 'Show the columns (fields) defined on a table: name, type, length, mandatory, read-only.'
 
   async run(): Promise<void> {
@@ -112,6 +114,8 @@ static summary = 'Show the columns (fields) defined on a table: name, type, leng
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
+
+      writeHints([...tableHints('columns', flags.table, {parent: (schema as {superClass?: string}).superClass})]);
 
     } catch (error) {
       this._logger.error("Error occurred when discovering table schema.", error as Error);

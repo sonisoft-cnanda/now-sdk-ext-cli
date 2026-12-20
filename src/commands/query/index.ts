@@ -5,15 +5,18 @@ import { TableAPIRequest } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { queryHint, writeHints } from '../../common/hints.js'
+import { tableArg } from '../../common/table-arg.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
 
 export class Query extends AuthenticatedCommand<typeof Query> {
 
-  static args = {}
+  static args = {table: tableArg}
 static description = 'Returns up to --limit records (20 by default) from one table. Without --fields every column is returned. ' +
-    'Nothing in the output says whether more records matched: raise --limit, or count with nex aggregate count.\n\n' +
-    'Text output is a table of at most six columns, with long values cut and sys_id left out. Use --json, or ' +
-    'name the columns with --fields, when you need complete values.\n\n' +
+    'A result that reaches --limit says so, since more records may match: raise --limit, or count with nex aggregate count.\n\n' +
+    'Text output is a table. With --fields it shows the columns named, in that order. Without --fields it shows the ' +
+    'first six and leaves sys_id out, and a line under the table names the columns it did not show. Long values ' +
+    'are cut and marked with ...; --json returns every value whole.\n\n' +
     'Encoded query: field=value, joined with ^ (AND) or ^OR. Operators include !=, >, <, LIKE, STARTSWITH, IN and ' +
     'ISEMPTY. Sort with ^ORDERBYfield or ^ORDERBYDESCfield. --fields accepts dot-walked references such as ' +
     'caller_id.email. --display-value returns labels ("New") in place of stored values ("1").';
@@ -38,7 +41,7 @@ static examples = [
 static flags = {
     'table': Flags.string({
       char: 't',
-      description: 'ServiceNow table name to query',
+      description: 'Table name. Also accepted as the first argument: nex query incident',
       required: true,
     }),
     'query': Flags.string({
@@ -90,6 +93,7 @@ static guide: CommandGuide = {
       {command: 'query syslog', for: 'system log entries'},
     ],
   }
+  static positionalFlags = {table: true}
 static summary = 'Read records from any table, filtered by an encoded query. The general-purpose reader.'
 
   async run(): Promise<void> {
@@ -114,10 +118,13 @@ static summary = 'Read records from any table, filtered by an encoded query. The
       const response = await tableAPI.get<{ result: any[] }>(flags.table, queryParams);
       const records = response?.data?.result ?? response?.bodyObject?.result ?? [];
 
-      const lines = displayService.formatTableResults(records, flags.table, flags.json ?? false);
+      const lines = displayService.formatTableResults(records, flags.table, flags.json ?? false, {fields: flags.fields, limit: flags.limit});
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
+
+      // The result stands; this names the command built for what was just read.
+      writeHints([queryHint(flags.table, flags.query)]);
 
     } catch (error) {
       this._logger.error("Error occurred when querying table.", error as Error);

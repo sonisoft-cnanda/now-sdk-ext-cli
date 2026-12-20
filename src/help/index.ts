@@ -72,6 +72,11 @@ export default class NexHelp extends Help {
       ['4', 'Refused by policy (--read-only, --deny-write, --deny-execute, NEX_POLICY_DENY). Do not retry as is.'],
     ])}\nThe same in text and --json mode. With --json, a failure prints {"error": {code, message, suggestions, oclif: {exit}}} on stdout.\n`)
 
+    this.log(`${this.section('HINTS', [
+      ['hint: …', `After some results ${bin} prints a line on stderr naming a related command: what else exists for a table, the command built for a system table, the commands that follow a flow run.`],
+      ['NEX_HINTS=0', 'Turns them off. stdout is never affected, with or without --json.'],
+    ])}\n`)
+
     this.log(this.section('SEE ALSO', `${bin} policy status   what this invocation may change, and which setting decided\n${bin} auth list       the aliases --auth accepts, and the default`))
   }
 }

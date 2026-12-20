@@ -32,11 +32,13 @@ const BUILT = fs.existsSync(path.join(REPO, 'dist', 'commands'))
 
 /** Violations allowed today. These may only go down. */
 const RATCHET = {
+  // app --applicationId, app install --definitionPath, app uninstall --applicationId: renaming a flag is a
+  // behaviour change, tracked as NSE-55.
   camelCaseFlags: 3,
-  commandsWithFeatureLists: 4,
-  commandsWithoutExamples: 2,
-  commandsWithoutSummary: 59,
-  firstLinesOver120: 6,
+  commandsWithFeatureLists: 0,
+  commandsWithoutExamples: 0,
+  commandsWithoutSummary: 0,
+  firstLinesOver120: 0,
 }
 
 interface Flag {char: null | string; description: null | string; group: null | string; hidden: boolean; name: string; required: boolean; type: string}
@@ -207,6 +209,11 @@ maybe('help contract', () => {
       expect(problems).toEqual([])
     })
 
+    it('every command has a guide', () => {
+      // All 136 since NSE-47. A new command without one is listed in root help with no routing at all.
+      expect(commands.filter(command => !command.guide).map(command => spaced(command.id))).toEqual([])
+    })
+
     it('the commands agents confuse have a guide that names the alternative', () => {
       // The general commands, and the pairs where an agent has to choose.
       const routed = ['query', 'exec', 'schema', 'schema:field', 'query:columns', 'behavior', 'log', 'query:syslog',
@@ -289,10 +296,30 @@ maybe('help contract', () => {
       expect(typo.stderr).not.toContain('querry:')
     })
 
-    it('a positional table name is answered with the flag', async () => {
-      const positional = await nex(['schema', 'incident'])
-      expect(positional.code).toBe(2)
-      expect(positional.stderr.replaceAll(/\n ›\s+/g, ' ')).toContain('Did you mean: nex schema --table incident')
+    it('a table is accepted as the first argument, on the commands that read a table', async () => {
+      // Agents type the table first. It used to be a usage error that named the flag: one wasted call each time.
+      const commands = [['schema'], ['schema', 'field'], ['query'], ['query', 'columns'], ['behavior'], ['acl', 'list'], ['aggregate', 'count']]
+      const runs = await Promise.all(commands.map(words => nex([...words, 'incident', ...(words[1] === 'field' ? ['state'] : [])])))
+      for (const [index, run] of runs.entries()) {
+        // Past the command line: it stops at the credential, which this sandbox does not have.
+        expect({command: commands[index].join(' '), exit: run.code}).toEqual({command: commands[index].join(' '), exit: 3})
+        expect(run.stderr).not.toContain('is not a nex command')
+      }
+    })
+
+    it('a misspelt subcommand is not taken for a table, and a table given twice is refused', async () => {
+      const [typo, twice, same] = await Promise.all([nex(['schema', 'fiedl']), nex(['schema', 'incident', '--table', 'task']), nex(['schema', 'incident', '--table', 'incident'])])
+      expect(typo.code).toBe(2)
+      expect(typo.stderr.replaceAll(/\n ›\s+/g, ' ')).toContain('Did you mean: nex schema field')
+      expect(twice.code).toBe(2)
+      expect(twice.stderr.replaceAll(/\n ›\s+/g, ' ')).toContain('The table was given twice')
+      expect(same.code).toBe(3)
+    })
+
+    it('help shows a table argument once, not as an argument and a required flag', async () => {
+      const {stdout} = await nex(['schema', '--help'])
+      expect(stdout).toMatch(/\$ nex schema TABLE \[/)
+      expect(stdout).not.toMatch(/\$ nex schema \[TABLE\] -t/)
     })
 
     it('an unknown flag gets the nearest flag, not the whole flag list', async () => {
@@ -306,7 +333,7 @@ maybe('help contract', () => {
     it('a missing flag gets the usage and an example', async () => {
       const missing = await nex(['query'])
       expect(missing.code).toBe(2)
-      expect(missing.stderr).toContain('Usage: nex query --table <value> [flags]')
+      expect(missing.stderr).toContain('Usage: nex query <table> [flags]')
       expect(missing.stderr).toContain('Example: nex query --table incident')
     })
 
@@ -353,7 +380,7 @@ maybe('help contract', () => {
       expect(Buffer.byteLength(stdout)).toBeLessThan(2048)
       const {error} = JSON.parse(stdout)
       expect(error.parse).toBeUndefined()
-      expect(error.suggestions).toEqual(expect.arrayContaining(['Usage: nex query --table <value> [flags]']))
+      expect(error.suggestions).toEqual(expect.arrayContaining(['Usage: nex query <table> [flags]']))
     })
 
     it('help flags documents the exit codes', async () => {

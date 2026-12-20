@@ -5,11 +5,12 @@ import { AggregateQuery } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { tableArg } from '../../common/table-arg.js'
 import { AggregateDisplayService } from '../../services/aggregate-display.service.js'
 
 export class AggregateCount extends AuthenticatedCommand<typeof AggregateCount> {
 
-  static args = {}
+  static args = {table: tableArg}
 static description = 'Returns one number: how many records match --query, or how many the table holds when --query is omitted. ' +
     'The instance does the counting (Stats API), so the number is complete where nex query stops at its --limit.\n\n' +
     'Text output is a short block with a Count line. --json returns the count as a number, with the table and the ' +
@@ -31,7 +32,7 @@ static examples = [
 static flags = {
     'table': Flags.string({
       char: 't',
-      description: 'ServiceNow table name to count records in',
+      description: 'ServiceNow table name to count records in. Also accepted as the first argument',
       required: true,
     }),
     'query': Flags.string({
@@ -62,6 +63,7 @@ static guide: CommandGuide = {
       {command: 'query', for: 'the records themselves'},
     ],
   }
+  static positionalFlags = {table: true}
 static summary = 'Count the records in a table that match an encoded query.'
 
   async run(): Promise<void> {

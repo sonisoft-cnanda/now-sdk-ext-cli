@@ -4,10 +4,13 @@ import { BEHAVIOR_CATEGORIES, TableBehaviorDiscovery } from '@sonisoft/now-sdk-e
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { behaviorFlags, behaviorOptions } from '../../common/behavior-flags.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { tableHints, writeHints } from '../../common/hints.js'
+import { tableArg } from '../../common/table-arg.js'
 import { BehaviorDisplayService } from '../../services/behavior-display.service.js'
 
 /** Discover configuration that can affect a table, including optional detail immediately. */
 export class Behavior extends AuthenticatedCommand<typeof Behavior> {
+  static args = {table: tableArg}
   static description = 'Returns the configuration that can act on a table, by category: business_rules, client_scripts, ui_actions, ' +
     'ui_policies, data_policies, workflows, flows and state_models. Active items are returned, including those that ' +
     'apply from a parent table; --no-include-inherited leaves those out and --include-inactive adds inactive and ' +
@@ -31,7 +34,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
     limit: Flags.integer({ default: 50, description: 'Maximum items per category, 1 to 200', max: 200, min: 1 }),
     name: Flags.string({ description: 'Metadata name contains this text' }),
     'sys-id': Flags.string({ description: 'Metadata source sys_id to include; repeat for multiple records, 50 at most', multiple: true }),
-    table: Flags.string({ char: 't', description: 'Target table name', required: true }),
+    table: Flags.string({ char: 't', description: 'Table name. Also accepted as the first argument: nex behavior incident', required: true }),
   }
   static guide: CommandGuide = {
     effect: 'read',
@@ -51,6 +54,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
       { command: 'search', for: 'every script that mentions a word, on any table' },
     ],
   }
+  static positionalFlags = {table: true}
   static summary = 'List what acts on a table: business rules, client scripts, UI actions, policies, flows.'
 
   async run(): Promise<void> {
@@ -65,5 +69,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
       if (flags.json) process.stdout.write(`${line}\n`)
       else this.log(line)
     }
+
+    writeHints([...tableHints('behavior', flags.table)])
   }
 }
