@@ -8,6 +8,7 @@ import { LogFactory } from '../util/log-factory.js';
 import {credStoreFlag} from './cred-store-flag.js';
 import {credentialAlias, credentialMigration, usesNativeCredentials} from './credential-mode.js';
 import { installCliPolicy, type PolicyFlags } from './policy.js';
+import { explainUsageError, type UsageSource } from './usage-errors.js';
 
 
 
@@ -125,11 +126,20 @@ protected instance!:ServiceNowInstance;
       });
     }
 
+    // A usage error gets the nearest flag, a usage line and an example: an agent acts on the error text, and
+    // "See more help with --help" costs it another call.
+    explainUsageError(err, this.config.bin, this.ctor as unknown as UsageSource);
+
     // authLogger is assigned partway through init(), so anything that throws
     // before that point — a missing required flag, for instance — arrived here
     // with it still undefined and produced "Cannot read properties of undefined
     // (reading 'error')", hiding the actual usage error behind a TypeError.
-    this.authLogger?.error("Globally caught exception occurred.", err);
+    //
+    // An error the CLI raised on purpose (a usage error, a missing credential, a command's own this.error(message))
+    // is about to be printed by oclif with its code and suggestions. Logging it at error as well put the same
+    // failure on stderr two or three times, and ahead of the readable one. It stays in the log file at info.
+    if (err instanceof Errors.CLIError) this.authLogger?.info("Command failed.", {code: (err as {code?: string}).code, message: err.message});
+    else this.authLogger?.error("Globally caught exception occurred.", err);
 
     // Flush HERE, not only in finally(). super.catch() routes into oclif's error
     // handler, which can terminate the process — so finally() is not guaranteed to
@@ -247,6 +257,25 @@ protected instance!:ServiceNowInstance;
   }
 
   /**
+   * Whether this run prints JSON. oclif looks only for the literal `--json`, but thirty commands declare the short
+   * form `-j`, and with it the progress lines printed through this.log() stayed on stdout ahead of the JSON
+   * document, so the output did not parse. `-j` now counts, alone or inside a group of boolean short flags.
+   */
+  public jsonEnabled(): boolean {
+    if (super.jsonEnabled()) return true
+    const ctor = this.ctor as undefined | {enableJsonFlag?: boolean; flags?: Record<string, {char?: string; type?: string}>}
+    if (!ctor?.enableJsonFlag || ctor.flags?.json?.char !== 'j') return false
+    const booleans = new Set(Object.values(ctor.flags).filter(flag => flag.type === 'boolean' && flag.char).map(flag => flag.char))
+    for (const arg of this.argv) {
+      if (arg === '--') break
+      if (arg === '-j') return true
+      if (/^-[A-Za-z]{2,}$/.test(arg) && arg.includes('j') && [...arg].slice(1).every(char => booleans.has(char))) return true
+    }
+
+    return false
+  }
+
+  /**
    * Whether this invocation talks to an instance. Commands that can also work from a
    * file override this (reading `this.flags`), so they run without credentials there.
    */
@@ -283,7 +312,8 @@ protected instance!:ServiceNowInstance;
     const {code, remediation} = (cause ?? {}) as {code?: string; remediation?: string};
     const detail = remediation ?? (cause instanceof Error ? cause.message : `No credentials found for alias "${alias}".`);
 
-    this.authLogger.warn('Credential lookup failed.', {alias, code: typeof code === 'string' ? code : undefined});
+    // info, not warn: the error raised below says the same thing with its code and suggestions.
+    this.authLogger.info('Credential lookup failed.', {alias, code: typeof code === 'string' ? code : undefined});
     // Keep core's code (NEX_AUTH_STORE_UNAVAILABLE, NEX_AUTH_ALIAS_NOT_FOUND, ...):
     // it is what a --json caller branches on, and the message alone cannot carry it.
     // Keep this advice in the message too, since JSON clients may only read error.message.
