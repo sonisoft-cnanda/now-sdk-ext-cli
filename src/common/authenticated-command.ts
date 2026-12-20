@@ -10,6 +10,7 @@ import {credentialAlias, credentialMigration, usesNativeCredentials} from './cre
 import { EXIT } from './exit-codes.js';
 import { NexCommand } from './nex-command.js';
 import { installCliPolicy, type PolicyFlags } from './policy.js';
+import { quietOnDeliberateErrors } from './quiet-logger.js'
 
 
 
@@ -117,7 +118,8 @@ protected instance!:ServiceNowInstance;
     }
 
     if (isPolicyRefusal(err)) {
-      this.authLogger?.warn("Refused by policy.", {message: err.message});
+      // At info, for the log file: the error below is what the caller reads.
+      this.authLogger?.info("Refused by policy.", {message: err.message});
       await flushLogs();
       // As a CLIError through the shared catch, like the elevation failure above: that is what writes the --json
       // error document. It used to be re-thrown from here, which printed text on stderr even with --json.
@@ -194,7 +196,7 @@ protected instance!:ServiceNowInstance;
       ...(this.jsonEnabled() && !this.argvHasLogLevel() ? {consoleLevel: 'error'} : {}),
     });
 
-    this.logger = LogFactory.createLogger(this.ctor.name);
+    this.logger = quietOnDeliberateErrors(LogFactory.createLogger(this.ctor.name));
     this.authLogger = LogFactory.createLogger("AuthenticatedCommand");
     if (this.jsonEnabled()) {
       const sdkLog = LogFactory.createLogger('ServiceNow SDK')

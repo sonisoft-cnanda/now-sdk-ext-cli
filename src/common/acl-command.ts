@@ -56,7 +56,7 @@ export abstract class AclBaseCommand<T extends typeof Command> extends Authentic
     // Elevation fails at login, with its own remediation in AuthenticatedCommand.
     if (!this.executing || error instanceof Errors.CLIError || isRoleElevationError(error)) return super.catch(error)
     const refused = isPolicyRefusal(error)
-    if (refused) this.authLogger?.warn('Refused by policy.', {message: error.message})
+    if (refused) this.authLogger?.info('Refused by policy.', {message: error.message})
     const args = this.args as Record<string, unknown> | undefined
     const failure = projectAclError(error, {action: this.aclAction, sysId: args?.sys_id ?? args?.acl})
     this._logger?.debug('ACL command error before projection.', {code: (error as {code?: unknown}).code,
