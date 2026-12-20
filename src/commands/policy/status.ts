@@ -1,6 +1,7 @@
 import {Flags} from '@oclif/core'
 import {checkRequirement, currentLayers, DENY_ENV, type Verb} from '@sonisoft/now-sdk-ext-core'
 
+import {type CommandGuide} from '../../common/command-guide.js'
 import {NexCommand} from '../../common/nex-command.js'
 import {installCliPolicy, type PolicyFlags} from '../../common/policy.js'
 
@@ -17,21 +18,43 @@ import {installCliPolicy, type PolicyFlags} from '../../common/policy.js'
  */
 export default class PolicyStatus extends NexCommand {
   static description =
-    'Show what this invocation is permitted to change on the instance, and why.\n\n' +
-    'Changes are permitted by default. NEX_POLICY_DENY, set in the environment, ' +
-    'outranks every command-line flag — that is the only layer an agent driving this ' +
-    'CLI cannot reach.'
-static enableJsonFlag = true
-static examples = [
+    'Evaluates the nex policy for this invocation and prints it. It needs no credential and contacts no instance.\n\n' +
+    'Two permissions are reported: write (changing instance data) and execute (running or scheduling ' +
+    'server-side script: scripts, flows, ATF, scheduled jobs), each as permitted or REFUSED with the layer ' +
+    'that decided. Changes are permitted by default. Layers, highest priority first: NEX_POLICY_DENY in the ' +
+    'environment (write, execute or all, comma-separated; a value it does not recognise denies both), then ' +
+    '--read-only, --deny-write and --deny-execute, then the default.\n\n' +
+    'NEX_POLICY_DENY outranks every flag and is the only layer an agent driving this CLI cannot reach; no flag ' +
+    'grants anything. Pass the same deny flags here to see what a command would be allowed with them. Reads ' +
+    'are never gated. A command that policy refuses exits 4. --json leaves out the list of layers.'
+  static enableJsonFlag = true
+  static examples = [
     '<%= config.bin %> <%= command.id %>',
-    '<%= config.bin %> <%= command.id %> --read-only',
+    '<%= config.bin %> <%= command.id %> --read-only --json',
     'NEX_POLICY_DENY=all <%= config.bin %> <%= command.id %>',
   ]
-static flags = {
+  static flags = {
     'deny-execute': Flags.boolean({description: 'Evaluate as if --deny-execute were passed.'}),
     'deny-write': Flags.boolean({description: 'Evaluate as if --deny-write were passed.'}),
-    'read-only': Flags.boolean({description: 'Evaluate as if --read-only were passed.'}),
+    'read-only': Flags.boolean({description: 'Evaluate as if --read-only were passed (--deny-write and --deny-execute together).'}),
   }
+  static guide: CommandGuide = {
+    effect: 'local',
+    keywords: ['read-only', 'permissions', 'NEX_POLICY_DENY', 'refused', 'lockdown', 'deny-write', 'deny-execute', 'exit code 4'],
+    output: '{permitted{write{allowed, decidedBy}, execute{allowed, decidedBy}}, source}',
+    seeAlso: ['auth doctor', 'elevation'],
+    useFor: [
+      'why a command was refused by policy (exit code 4), and by which layer',
+      'checking that a lockdown set with NEX_POLICY_DENY is in effect',
+      'what --read-only or --deny-execute would permit before running a command',
+    ],
+    useInstead: [
+      {command: 'auth doctor', for: 'a command that fails for lack of a credential (exit code 3); that is not policy'},
+      {command: 'elevation', for: 'instance-side role elevation such as security_admin'},
+      {command: 'acl list', for: 'what the instance\'s own access controls let a role do'},
+    ],
+  }
+  static summary = 'Show whether this invocation may write or execute on the instance, and what decided.'
 
   public async run(): Promise<{permitted: Record<string, unknown>; source: string}> {
     const {flags} = await this.parse(PolicyStatus)

@@ -4,6 +4,7 @@ import {
 } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { loadWorkflowExport } from '../../common/workflow-args.js'
 
 export class Outline extends AuthenticatedCommand<typeof Outline> {
@@ -11,15 +12,21 @@ export class Outline extends AuthenticatedCommand<typeof Outline> {
   static args = {
     workflow: Args.string({ description: 'Workflow name or sys_id, or a version sys_id (or use --file)', required: false }),
   }
-static description = 'Show a legacy workflow as a readable outline, a node list, a structural analysis or a Mermaid graph. Read-only.\n\n' +
-    'The outline nests the workflow the way it runs: numbered steps in reading order, decisions with a block per exit ' +
-    '(short exits as guard clauses), parallel lines closed at their Join, loops (↻), waits ([WAIT]), steps shared by ' +
-    'several paths, dead exits and unreachable activities. Settings show only what differs from the defaults.\n\n' +
-    '--analysis lists paths, decisions, parallel splits, loops, dead exits, scratchpad and catalog-variable use, ' +
-    'scripts and subflows. Works on the instance (exporting the workflow) or offline on a `nex workflow export` file.'
-static examples = [
+  static description = 'Prints a legacy Workflow Editor workflow nested the way it runs. Nothing changes on the instance.\n\n' +
+    'The outline has numbered steps in reading order, decisions with a block per exit (short exits as guard ' +
+    'clauses), parallel lines closed at their Join, loops (↻), waits ([WAIT]), steps shared by several paths, ' +
+    'dead exits and unreachable activities. Settings show only what differs from the defaults unless ' +
+    '--all-values, and scripts stop after 25 lines unless --full-scripts.\n\n' +
+    '--nodes lists every activity with its exits and where it is reached from, --mermaid prints a Mermaid ' +
+    'flowchart, and --analysis lists paths, decisions, parallel splits, loops, dead exits, scratchpad and ' +
+    'catalog-variable use, scripts and subflows; choose at most one of the three. --flow-hints, --all-values and ' +
+    '--full-scripts apply to the outline and to --nodes only.\n\n' +
+    'Give a workflow name or sys_id (or a version sys_id) to read it from the instance, or --file with a nex ' +
+    'workflow export document to work offline with no credential; not both. --json returns {text}, except with ' +
+    '--analysis, where it returns the analysis as an object.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> "Laptop Request" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> "Laptop Request"',
       description: 'Outline a workflow',
     },
     {
@@ -29,6 +36,10 @@ static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --file laptop.json --flow-hints',
       description: 'Annotate steps with likely Flow Designer constructs',
+    },
+    {
+      command: '<%= config.bin %> <%= command.id %> "Laptop Request" --version published --mermaid',
+      description: 'Print the published version as a Mermaid flowchart',
     },
   ]
 static flags = {
@@ -41,10 +52,28 @@ static flags = {
     'nodes': Flags.boolean({ description: 'Every activity with its exits and where it is reached from', exclusive: ['analysis', 'mermaid'] }),
     'version': Flags.option({
       default: 'current',
-      description: 'current: your draft if you have one, else published',
+      description: 'Version to read from the instance. current: your draft if you have one, else published. Not used with --file',
       options: ['current', 'published', 'draft'] as const,
     })(),
   }
+  static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['wf_workflow', 'workflow editor', 'legacy workflow', 'explain workflow', 'mermaid', 'diagram', 'paths', 'loops', 'dead exits'],
+    output: '{text}; with --analysis: {activityCount, transitionCount, activitiesByType{}, pathCount, waits[], decisions[], parallelSplits[], loops[], deadExits[], unreachable[], scripts[], subflows[], ...}',
+    seeAlso: ['workflow show', 'workflow export', 'workflow convert', 'workflow validate'],
+    useFor: [
+      'understanding what a legacy workflow does, step by step',
+      'finding loops, dead exits and unreachable activities in a workflow',
+      'a Mermaid diagram of a workflow',
+    ],
+    useInstead: [
+      {command: 'workflow show', for: 'the activities, exits and transitions as records with their sys_ids, which the editing commands take'},
+      {command: 'workflow export', for: 'the complete definition as JSON'},
+      {command: 'workflow convert', for: 'a plan for rebuilding the workflow in Flow Designer'},
+      {command: 'flow definition', for: 'a Flow Designer flow; this reads Workflow Editor workflows only'},
+    ],
+  }
+  static summary = 'Show a legacy workflow as a nested outline, a node list, an analysis or a Mermaid graph.'
 
   protected needsInstance(): boolean {
     return !this.flags.file && Boolean(this.args.workflow)

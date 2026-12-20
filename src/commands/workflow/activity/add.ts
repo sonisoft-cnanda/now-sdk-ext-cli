@@ -3,6 +3,7 @@ import { Flags } from '@oclif/core'
 import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../../common/authenticated-command.js'
+import { type CommandGuide } from '../../../common/command-guide.js'
 import { parseInput, parseVariables, resolveActivity, resolveDraftVersion } from '../../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../../services/workflow-display.service.js'
 
@@ -10,20 +11,34 @@ export class ActivityAdd extends AuthenticatedCommand<typeof ActivityAdd> {
 
   static args = {
   }
-static description = 'Add an activity to your checked-out draft of a legacy workflow.\n\n' +
+  static description = 'Creates one activity of --type on your checked-out draft of a legacy Workflow Editor workflow.\n\n' +
     'The activity is created through the Workflow Editor\'s activity form, so its variables are saved and its ' +
-    'default exits are created exactly as in the UI. Use "workflow definitions <type>" to see the variables a type accepts.\n\n' +
-    'Wiring:\n' +
-    '  --insert-after / --insert-on  drop the activity onto an existing line, as the editor does\n' +
-    '  --from / --to                 add transitions into and out of the new activity'
-static examples = [
+    'default exits are created as in the UI. Set variables with --var element=value (repeatable) or --vars-file ' +
+    '(a JSON object; --var wins for the same element); nex workflow definitions <type> lists the variables a type ' +
+    'accepts. An Activity Designer type takes --input, a JSON object, instead.\n\n' +
+    'Wiring: --insert-after <activity> or --insert-on <transition sys_id> drops the activity onto an existing ' +
+    'line, as the editor does: that line then ends at the new activity, and a new line runs from it to the old ' +
+    'target. --from and --to add transitions into and out of the new activity. --exit names the exit of the new ' +
+    'activity used for --to and for the inserted line (its first exit by default), --from-exit the exit of --from ' +
+    '(required when it has several), and --after-exit the line to insert on when several leave the activity. With ' +
+    'none of these the activity is added unconnected. When the wiring fails after the activity was created, the ' +
+    'activity stays on the draft and the error says so.\n\n' +
+    'Name the draft with --workflow (the workflow name or sys_id) or --version (the draft version sys_id); it ' +
+    'must be checked out to you (nex workflow checkout). An activity is given by its name, which must be unique ' +
+    'on the draft, or by its sys_id. Nothing is live until nex workflow publish. This edits a legacy Workflow ' +
+    'Editor workflow, not a Flow Designer flow.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> -w "Laptop Request" --type Timer --name "Wait 1 day" --insert-after Begin --var duration=86400 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --workflow "Laptop Request" --type Timer --name "Wait 1 day" --insert-after Begin --var duration=86400',
       description: 'Insert a one-day timer right after Begin',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -w "Laptop Request" --type "Approval - User" --name "Manager approval" --from "Wait 1 day" --to End --exit Approved --vars-file approval.json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --workflow "Laptop Request" --type "Approval - User" --name "Manager approval" --from "Wait 1 day" --to End --exit Approved --vars-file approval.json',
       description: 'Add an approval wired from the timer, Approved → End',
+    },
+    {
+      command: '<%= config.bin %> <%= command.id %> --workflow "Laptop Request" --type "Run Script" --name "Check stock" --json',
+      description: 'Add an unconnected activity and read its sys_id and exits as JSON',
     },
   ]
 static flags = {
@@ -38,13 +53,31 @@ static flags = {
     'stage': Flags.string({ description: 'Stage name, value or sys_id' }),
     'to': Flags.string({ description: 'Activity (name or sys_id) to add a transition to' }),
     'type': Flags.string({ char: 't', description: 'Activity type name or sys_id (e.g. Timer, "Run Script", "Approval - User")', required: true }),
-    'var': Flags.string({ description: 'Variable value as element=value (repeatable)', multiple: true }),
+    'var': Flags.string({ description: 'Variable value as element=value (repeatable); wins over --vars-file for the same element', multiple: true }),
     'vars-file': Flags.string({ description: 'JSON file with variable values keyed by element' }),
-    'version': Flags.string({ char: 'v', description: 'Draft version sys_id' }),
+    'version': Flags.string({ char: 'v', description: 'sys_id of your draft version, in place of --workflow' }),
     'workflow': Flags.string({ char: 'w', description: 'Workflow name or sys_id (uses your checked-out draft)' }),
-    'x': Flags.integer({ description: 'Canvas x position' }),
-    'y': Flags.integer({ description: 'Canvas y position' }),
+    'x': Flags.integer({ description: 'Canvas x position; when omitted the activity is placed from its wiring' }),
+    'y': Flags.integer({ description: 'Canvas y position; when omitted the activity is placed from its wiring' }),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['wf_workflow', 'workflow editor', 'legacy workflow', 'wf_activity', 'add step', 'insert activity', 'timer', 'approval', 'run script'],
+    output: '{message, activity, exits[], transitions[], success}',
+    seeAlso: ['workflow definitions', 'workflow checkout', 'workflow show', 'workflow transition add', 'workflow publish'],
+    useFor: [
+      'adding a step (a timer, an approval, a script, a task) to a legacy workflow',
+      'inserting an activity onto the line between two activities',
+      'adding an activity and connecting it in one command',
+    ],
+    useInstead: [
+      {command: 'workflow definitions', for: 'finding the activity type and the variables it takes, before adding'},
+      {command: 'workflow activity update', for: 'changing an activity that is already on the draft'},
+      {command: 'workflow transition add', for: 'connecting two activities that both exist'},
+      {command: 'workflow checkout', for: 'getting the draft: this refuses a workflow that is not checked out to you'},
+    ],
+  }
+  static summary = 'Add an activity to your checked-out draft of a legacy workflow and wire it in.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(ActivityAdd)

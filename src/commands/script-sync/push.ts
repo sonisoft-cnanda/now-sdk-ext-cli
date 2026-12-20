@@ -4,52 +4,70 @@ import {Args, Command, Flags} from '@oclif/core'
 import { Logger, NowStringUtil, SCRIPT_TYPES, ScriptSync, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { ScriptSyncDisplayService } from '../../services/script-sync-display.service.js'
 
 export class Push extends AuthenticatedCommand<typeof Push> {
 
   static args = {}
-static description = 'Push a local script file to a ServiceNow instance.\n\n' +
-    'This command uploads a local script file to your ServiceNow instance, updating the corresponding ' +
-    'script record. Supports multiple script types including Script Includes, Business Rules, UI Scripts, ' +
-    'UI Actions, and Client Scripts.\n\n' +
-    'Features:\n' +
-    '  \u2022 Upload scripts by name and type\n' +
-    '  \u2022 Specify the local file to push\n' +
-    '  \u2022 JSON output for CI/CD integration\n' +
-    '  \u2022 Detailed push result reporting';
+static description = 'Replaces the script field of one existing record with the contents of --file, through the Table API.\n\n' +
+    'The record is found by exact name in the table given by --type: sys_script_include (script include), sys_script (business rule), sys_ui_script (UI script), sys_ui_action (UI action) and sys_script_client (client script). The first record with that ' +
+    'name is taken, and a record that does not exist is not created. The whole script is replaced, with no ' +
+    'comparison against what is on the instance: a change made there since you pulled is lost.\n\n' +
+    'There is no update set or scope flag: the change is captured as any Table API write is, in your current ' +
+    'update set, so check nex update-set current first. For a change in a named application and update set ' +
+    'with the capture verified, use nex metadata update. A pushed script runs on the instance, so this needs ' +
+    'execute as well as write: --read-only, --deny-write and --deny-execute each refuse it. A script that is ' +
+    'not found, or an update the instance rejects, is reported with success false, and the command still exits 0.';
 static examples = [
     {
       description: 'Push a Script Include from a local file',
-      command: '<%= config.bin %> <%= command.id %> --name MyScriptInclude --type sys_script_include --file ./scripts/MyScriptInclude.js --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --name MyScriptInclude --type sys_script_include --file ./scripts/MyScriptInclude.js',
     },
     {
-      description: 'Push a Business Rule with short flags',
-      command: '<%= config.bin %> <%= command.id %> -n MyBusinessRule -t sys_script -f ./scripts/my-rule.js -a dev-instance',
+      description: 'Push a Business Rule',
+      command: '<%= config.bin %> <%= command.id %> --name MyBusinessRule --type sys_script --file ./scripts/my-rule.js',
     },
     {
       description: 'Push a UI Script with JSON output',
-      command: '<%= config.bin %> <%= command.id %> -n MyUIScript -t sys_ui_script -f ./scripts/ui-script.js --json --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --name MyUIScript --type sys_ui_script --file ./scripts/ui-script.js --json',
     },
   ]
 static flags = {
     name: Flags.string({
       char: 'n',
-      description: 'Name of the script to push',
+      description: 'Exact name of the existing script record to update',
       required: true,
     }),
     type: Flags.string({
       char: 't',
-      description: 'Type of script to push',
+      description: 'Script type, the name of its table: sys_script is a business rule',
       required: true,
       options: ['sys_script_include', 'sys_script', 'sys_ui_script', 'sys_ui_action', 'sys_script_client'],
     }),
     file: Flags.string({
       char: 'f',
-      description: 'Path to the local script file to push',
+      description: 'Local file whose contents become the script field of the record',
       required: true,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['upload script', 'deploy script', 'script include', 'business rule', 'client script', 'ui action', 'ui script', 'save script'],
+    output: '{scriptName, scriptType, filePath, direction, success, sysId, message, error, timestamp}',
+    seeAlso: ['script-sync pull', 'script-sync sync', 'update-set current', 'metadata update'],
+    useFor: [
+      'putting a locally edited script back on the instance',
+      'updating a script include or business rule from a file',
+    ],
+    useInstead: [
+      {command: 'metadata update', for: 'a script change in a named application and update set, with the capture verified; this verifies neither'},
+      {command: 'metadata insert', for: 'a script record that does not exist yet; this only updates'},
+      {command: 'exec', for: 'running a script file once on the instance instead of saving it to a record'},
+      {command: 'script-sync sync', for: 'pushing every script file in a directory'},
+    ],
+  }
+static summary = 'Upload a local file as the script of one existing script record, by name and type.'
 
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Push);

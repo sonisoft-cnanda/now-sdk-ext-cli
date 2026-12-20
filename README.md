@@ -2282,7 +2282,7 @@ DESCRIPTION
 EXAMPLES
   Open the alias in Edge
 
-    $ nex auth open -a bcbsscdev --cred-store
+    $ nex auth open -a dev --cred-store
 
   Open in Chrome
 
@@ -9627,7 +9627,7 @@ Made with ❤️ for the ServiceNow Developer Community
 ## Open a desktop UI session
 
 ```bash
-nex auth open -a bcbsscdev
+nex auth open -a dev
 ```
 
 Mints a verified cookie session from the stored alias and opens it in a

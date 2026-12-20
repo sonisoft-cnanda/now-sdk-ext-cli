@@ -44,6 +44,6 @@ maybe('transaction command help through the real binary', () => {
     expect(help).toContain('--transaction-id')
     expect(help).toContain('--confirm')
     expect(help).toContain('deliberately selected')
-    expect(help).toContain('does not mean immediate removal')
+    expect(help).toContain('Acceptance is not removal')
   })
 })

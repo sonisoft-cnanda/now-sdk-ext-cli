@@ -3,6 +3,7 @@ import { Flags } from '@oclif/core'
 import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { resolveDraftVersion } from '../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../services/workflow-display.service.js'
 
@@ -10,23 +11,27 @@ export class Publish extends AuthenticatedCommand<typeof Publish> {
 
   static args = {
   }
-static description = 'Publish a workflow version.\n\n' +
-    'Publishes your checked-out draft the way the Workflow Editor does: it is validated first, and warnings stop ' +
-    'the publish unless --allow-warnings is given. Critical findings always stop it. The instance records the ' +
-    'workflow in your current update set.\n\n' +
-    'With --start-activity, the version\'s start activity is set and it is published without validation ' +
-    '(the original behaviour of this command).'
-static examples = [
+  static description = 'Makes your checked-out draft the published version of a legacy Workflow Editor workflow.\n\n' +
+    'As in the Workflow Editor, the draft is validated first: critical findings always stop the publish, and ' +
+    'warnings stop it unless --allow-warnings is given. On success the previously published version is retired, ' +
+    'and the instance records the whole workflow in your current update set, which nex update-set current shows. ' +
+    'Name the draft with --workflow (its name or sys_id) or with --version-id; one of the two is required. A ' +
+    'version that is already published, or checked out by someone else, is refused.\n\n' +
+    'With --start-activity, which needs --version-id, the start activity of the version is set and the version is ' +
+    'published without validation; it need not be checked out to you. That is the older form of this command, ' +
+    'which nex workflow create uses for "publish": true. This publishes a Workflow Editor workflow, not a Flow ' +
+    'Designer flow.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --workflow "Laptop Request" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --workflow "Laptop Request"',
       description: 'Validate and publish your draft',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -w "Laptop Request" --allow-warnings --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --workflow "Laptop Request" --allow-warnings',
       description: 'Publish even if validation reports warnings',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --version-id wfv-001 --start-activity act-001 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --version-id 0123456789abcdef0123456789abcdef --start-activity fedcba9876543210fedcba9876543210',
       description: 'Set the start activity and publish a version without validation',
     },
   ]
@@ -35,12 +40,12 @@ static flags = {
     'start-activity': Flags.string({
       char: 's',
       dependsOn: ['version-id'],
-      description: 'Sys ID of the start activity (sets it and publishes without validation)',
+      description: 'sys_id of the start activity: sets it and publishes --version-id without validation',
       required: false,
     }),
     'version-id': Flags.string({
       char: 'v',
-      description: 'Sys ID of the workflow version to publish',
+      description: 'sys_id of the workflow version to publish: your draft, or with --start-activity any version',
       required: false,
     }),
     'workflow': Flags.string({
@@ -50,6 +55,22 @@ static flags = {
       required: false,
     }),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['wf_workflow', 'workflow editor', 'legacy workflow', 'activate workflow', 'go live', 'check in', 'validation', 'update set'],
+    output: '{versionSysId, warnings[{type, level, message, details}], fullSequences[], success}; with --start-activity: {message, success}',
+    seeAlso: ['workflow validate', 'workflow checkout', 'workflow discard', 'update-set current'],
+    useFor: [
+      'making the edits on a checked-out legacy workflow live',
+      'publishing a new workflow made with nex workflow new',
+    ],
+    useInstead: [
+      {command: 'workflow validate', for: 'checking the draft without publishing it'},
+      {command: 'workflow discard', for: 'dropping the draft and keeping the published version'},
+      {command: 'update-set use', for: 'choosing the update set first: the publish is recorded in your current one'},
+    ],
+  }
+  static summary = 'Publish your checked-out draft of a legacy workflow, after validating it.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Publish)
