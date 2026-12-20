@@ -83,18 +83,9 @@ describe('hints', () => {
 
   describe('tableHints', () => {
     it('after one part of a table, names the command that returns all of it', () => {
-      expect(tableHints('columns', 'incident', {parent: 'task'})).toEqual([
-        'columns defined on incident only; the ones it inherits from task are not listed. Every column, and the rules, policies, access controls and form: nex table incident',
-      ])
+      expect(tableHints('columns', 'incident')).toEqual(['columns only. The rules, policies, access controls and form of incident as well: nex table incident'])
       expect(tableHints('behavior', 'incident')[0]).toMatch(/^rules and policies only\..* nex table incident · /)
       expect(tableHints('acls', 'incident')[0]).toMatch(/^access controls named for incident only\..* nex table incident$/)
-    })
-
-    it('after columns: says nothing about a parent it cannot name', () => {
-      expect(tableHints('columns', 'task')[0]).not.toContain('inherits from')
-      // Core returns the parent's sys_id on some paths (NSE-87): never print it as a table name.
-      expect(tableHints('columns', 'incident', {parent: '0123456789abcdef0123456789abcdef'})[0]).not.toContain('inherits from')
-      expect(tableHints('columns', 'incident', {parent: 'Task'})[0]).not.toContain('inherits from')
     })
 
     it('never suggests the command that was just run', () => {

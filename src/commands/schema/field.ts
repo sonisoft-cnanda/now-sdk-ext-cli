@@ -2,43 +2,43 @@
 /* eslint-disable perfectionist/sort-objects */
  
 import {Args, Command, Flags} from '@oclif/core'
-import { Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
+import { EffectiveSchema, Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
 import { fieldArg, tableArg } from '../../common/table-arg.js'
+import { nearest } from '../../common/usage-errors.js'
 import { SchemaDisplayService } from '../../services/schema-display.service.js'
 
 export class Field extends AuthenticatedCommand<typeof Field> {
 
   static args = {table: tableArg, field: fieldArg}
-static description = 'Returns the dictionary entry of one column: label, type, maximum length, mandatory, read-only, the table a ' +
-    'reference points to, and its comments and help text. Choice values (label and value) follow when the column has any.\n\n' +
-    'The column must be defined on the named table. For an inherited column, name the table that defines it: ' +
-    'state and priority on an incident are defined on task.\n\n' +
-    'Choices are read for the named table only, in every language, unordered, up to 500, and inactive ones are not ' +
-    'marked. A list that a child table has of its own for an inherited column is not reachable here: read it with ' +
-    'nex metadata choice get, which also returns one language in list order.\n\n' +
-    'Text output leaves out the reference table, comments and help text; --json has them.';
+static description = 'Returns one column of a table: label, type, maximum length, mandatory, read-only, default, the table a reference ' +
+    'points to, the table that defines the column, and its choice values in list order.\n\n' +
+    'Works for a column the table inherits: state on an incident is defined on task, and nex schema field incident ' +
+    'state returns it, with the choice list incident has of its own. A dictionary override on the table is applied. ' +
+    'Choices are the active ones in English; nex metadata choice get returns another language, and the inactive ones.\n\n' +
+    'A column that does not exist on the table or its ancestors fails, and names the nearest column names.\n\n' +
+    'Text output leaves out the default, comments and hint; --json has them.';
 static examples = [
     {
       description: 'Explain the category field on the incident table',
       command: '<%= config.bin %> <%= command.id %> --table incident --field category',
     },
     {
-      description: 'Explain the priority field, which incident inherits from task, as JSON',
-      command: '<%= config.bin %> <%= command.id %> --table task --field priority --json',
+      description: 'Explain the state field, which incident inherits from task, with incident\'s own choices',
+      command: '<%= config.bin %> <%= command.id %> --table incident --field state --json',
     },
   ]
 static flags = {
     'table': Flags.string({
       char: 't',
-      description: 'Table that defines the column (for an inherited column, the parent table). Also accepted as the first argument',
+      description: 'Table name. The column may be one the table inherits. Also accepted as the first argument',
       required: true,
     }),
     'field': Flags.string({
       char: 'f',
-      description: 'Column name to explain. Also accepted as the second argument: nex schema field task state',
+      description: 'Column name to explain. Also accepted as the second argument: nex schema field incident state',
       required: true,
     }),
     'json': Flags.boolean({
@@ -51,7 +51,7 @@ static flags = {
 static guide: CommandGuide = {
     effect: 'read',
     keywords: ['column', 'field', 'dictionary', 'choices', 'choice values', 'dropdown values', 'data type'],
-    output: '{field, table, label, type, maxLength, mandatory, readOnly, referenceTable, comments, help, choices[{label, value}]}',
+    output: '{field, table, definedOn, inherited, label, type, maxLength, mandatory, readOnly, referenceTable, default, overriddenOn, hint, comments, choices[{value, label}], choicesFrom}',
     seeAlso: ['schema', 'metadata choice get'],
     useFor: [
       'the type, length, mandatory and read-only settings of one column',
@@ -60,7 +60,7 @@ static guide: CommandGuide = {
     ],
     useInstead: [
       {command: 'schema', for: 'every column of a table at once'},
-      {command: 'metadata choice get', for: 'a choice list in order, in one language, with inactive choices marked; it also finds inherited columns'},
+      {command: 'metadata choice get', for: 'a choice list in another language, or with its inactive choices'},
       {command: 'query', for: 'the values that records hold in the column'},
     ],
   }
@@ -76,12 +76,37 @@ static summary = 'Show one column of a table: type, length, mandatory, read-only
 
       this.log(`Explaining field "${flags.field}" on table "${flags.table}"`);
 
-      const fieldInfo = await schemaDiscovery.explainField(flags.table, flags.field);
-
-      if (!fieldInfo) {
-        this.error(`Failed to explain field "${flags.field}" on table "${flags.table}"`);
-        return;
+      // Resolved over the whole chain: a column the table inherits is found, with the choice list and the
+      // overrides that apply on this table. The older reader looked at the named table only.
+      const effective = await new EffectiveSchema(this.instance).read(flags.table, {inlineChoices: 5000});
+      const column = effective.columns.find(candidate => candidate.name === flags.field);
+      if (!column) {
+        const close = nearest(flags.field, effective.columns.map(candidate => candidate.name), 3, 3);
+        this.error(`Table ${flags.table} has no column "${flags.field}", on itself or on the tables it extends.`, {
+          exit: 1,
+          suggestions: [...(close.length > 0 ? [`Did you mean: ${close.join(', ')}`] : []), `All its columns: ${this.config.bin} schema ${flags.table}`],
+        });
       }
+
+      // Comments live on the dictionary entry of the defining table; the older reader still fetches them.
+      const entry = await schemaDiscovery.explainField(column.definedOn, flags.field).catch(() => {}) as undefined | {comments?: string; help?: string};
+      const fieldInfo = {
+        field: column.name,
+        table: flags.table,
+        definedOn: column.definedOn,
+        inherited: column.inherited,
+        label: column.label,
+        type: column.type,
+        maxLength: column.maxLength ?? 0,
+        mandatory: column.mandatory,
+        readOnly: column.readOnly,
+        ...(column.reference ? {referenceTable: column.reference} : {}),
+        ...(column.default ? {default: column.default} : {}),
+        ...(column.overriddenOn ? {overriddenOn: column.overriddenOn} : {}),
+        ...(column.hint ? {hint: column.hint} : {}),
+        ...(entry?.comments ? {comments: entry.comments} : {}),
+        ...(column.choices ? {choices: column.choices.values ?? [], choicesFrom: column.choices.table} : {}),
+      };
 
       const lines = displayService.formatFieldExplanation(fieldInfo, (flags.json ?? false) ?? false);
       for (const line of lines) {

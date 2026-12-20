@@ -55,9 +55,9 @@ export const TASK_MAP: MapSection[] = [
   {
     rows: [
       {ids: ['table'], label: 'table', text: 'Start here. Everything on a table in one call: columns (inherited too), rules, policies, access controls, flows, form.'},
-      {ids: ['schema'], label: 'schema', text: 'Only the columns (fields) a table defines, with their types. Inherited ones: run it on the parent.'},
-      {ids: ['schema:field'], label: 'schema field', text: 'One column the table defines, in depth, with its choice values.'},
-      {ids: ['query:columns'], label: 'query columns', text: 'The same column listing as schema, filtered by --search.'},
+      {ids: ['schema'], label: 'schema', text: 'Only the columns (fields) of a table, inherited ones included, with their types.'},
+      {ids: ['schema:field'], label: 'schema field', text: 'One column in depth, with its choice values. Works for an inherited column.'},
+      {ids: ['query:columns'], label: 'query columns', text: 'The same columns as schema, filtered by --search.'},
       {ids: ['behavior'], label: 'behavior', text: 'What runs on a table, in depth: rules, client scripts, policies, flows, with their scripts on request.'},
       {ids: ['behavior:details'], label: 'behavior details', text: 'Scripts and definitions of the items behavior listed.'},
       {ids: ['acl:list', 'acl:show'], label: 'acl list|show', text: 'Access controls on a table or field, and the roles that pass them.'},

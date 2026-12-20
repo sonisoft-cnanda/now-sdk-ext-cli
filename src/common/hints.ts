@@ -111,7 +111,7 @@ export function flowRunHints(contextId: unknown, bin = 'nex'): string[] {
 }
 
 /** What else exists for a table, after a command that returned one part of it: one command now returns it all. */
-export function tableHints(part: 'acls' | 'behavior' | 'columns', table: string, options: {bin?: string; parent?: string} = {}): string[] {
+export function tableHints(part: 'acls' | 'behavior' | 'columns', table: string, options: {bin?: string} = {}): string[] {
   const bin = options.bin ?? 'nex'
   const rest = `${bin} table ${table}`
   switch (part) {
@@ -124,9 +124,7 @@ export function tableHints(part: 'acls' | 'behavior' | 'columns', table: string,
     }
 
     case 'columns': {
-      // The parent arrives from the instance; print it only when it is a table name.
-      const parent = options.parent && NAME.test(options.parent) && !/^[0-9a-f]{32}$/.test(options.parent) ? options.parent : undefined
-      return [`columns defined on ${table} only${parent ? `; the ones it inherits from ${parent} are not listed` : ''}. Every column, and the rules, policies, access controls and form: ${rest}`]
+      return [`columns only. The rules, policies, access controls and form of ${table} as well: ${rest}`]
     }
   }
 }

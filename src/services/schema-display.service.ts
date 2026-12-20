@@ -46,6 +46,8 @@ export class SchemaDisplayService {
     lines.push(`\nField Details: ${field.label || field.field}`);
     lines.push(`  Field:        ${field.field}`);
     lines.push(`  Table:        ${field.table}`);
+    if (field.definedOn && field.definedOn !== field.table) lines.push(`  Defined on:   ${field.definedOn} (inherited)`);
+    if (field.referenceTable) lines.push(`  References:   ${field.referenceTable}`);
     if (field.label) {
       lines.push(`  Label:        ${field.label}`);
     }
@@ -59,7 +61,7 @@ export class SchemaDisplayService {
     lines.push(`  Read Only:    ${field.readOnly ?? false}`);
 
     if (field.choices && field.choices.length > 0) {
-      lines.push(`\n  Choices (${field.choices.length}):`);
+      lines.push(`\n  Choices (${field.choices.length})${field.choicesFrom && field.choicesFrom !== field.definedOn ? `, ${field.choicesFrom}'s own list` : ''}:`);
       lines.push("  " + "\u2500".repeat(50));
       lines.push("  " + "Label".padEnd(25) + "Value");
       lines.push("  " + "\u2500".repeat(50));
@@ -96,8 +98,11 @@ export class SchemaDisplayService {
     }
 
     if (schema.fields && schema.fields.length > 0) {
-      lines.push(`\n  Fields (${schema.fields.length}):`);
-      lines.push("  " + "\u2500".repeat(90));
+      // Where the columns come from: the table's own, then each table it inherits from.
+      const owners: string[] = [...new Set<string>(schema.fields.map((field: any) => field.definedOn).filter(Boolean))];
+      const split = owners.map(owner => `${schema.fields.filter((field: any) => field.definedOn === owner).length} ${owner === schema.table ? `defined on ${owner}` : `inherited from ${owner}`}`);
+      lines.push(`\n  Fields (${schema.fields.length})${split.length > 0 ? `: ${split.join(', ')}` : ''}`);
+      lines.push("  " + "\u2500".repeat(owners.length > 0 ? 110 : 90));
       lines.push(
         "  " +
           "Name".padEnd(25) +
@@ -105,26 +110,31 @@ export class SchemaDisplayService {
           "Type".padEnd(15) +
           "Max Length".padEnd(12) +
           "Mandatory".padEnd(12) +
-          "Read Only"
+          "Read Only".padEnd(owners.length > 0 ? 12 : 0) +
+          (owners.length > 0 ? "Defined on" : "")
       );
-      lines.push("  " + "\u2500".repeat(90));
+      lines.push("  " + "\u2500".repeat(owners.length > 0 ? 110 : 90));
 
       for (const field of schema.fields) {
         lines.push(
-          "  " +
+          ("  " +
             (field.name || "").padEnd(25) +
             (field.label || "").padEnd(25) +
             (field.internalType || field.type || "").padEnd(15) +
             String(field.maxLength ?? "").padEnd(12) +
             String(field.mandatory ?? false).padEnd(12) +
-            String(field.readOnly ?? false)
+            String(field.readOnly ?? false).padEnd(owners.length > 0 ? 12 : 0) +
+            (field.definedOn ?? "")).trimEnd()
         );
       }
 
-      lines.push("  " + "\u2500".repeat(90));
+      lines.push("  " + "\u2500".repeat(owners.length > 0 ? 110 : 90));
     } else {
       lines.push("\n  No fields found.");
     }
+
+    // A read that was cut short or failed: the list above is then not the whole story.
+    for (const warning of schema.warnings ?? []) lines.push(`  Incomplete: ${warning.message}`);
 
     return lines;
   }

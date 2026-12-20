@@ -2,10 +2,11 @@
 /* eslint-disable perfectionist/sort-objects */
  
 import {Args, Command, Flags} from '@oclif/core'
-import { Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
+import { EffectiveSchema, Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { toSchemaDocument } from '../../common/effective-schema.js'
 import { tableHints, writeHints } from '../../common/hints.js'
 import { tableArg } from '../../common/table-arg.js'
 import { SchemaDisplayService } from '../../services/schema-display.service.js'
@@ -13,15 +14,18 @@ import { SchemaDisplayService } from '../../services/schema-display.service.js'
 export class Schema extends AuthenticatedCommand<typeof Schema> {
 
   static args = {table: tableArg}
-static description = 'Lists the columns defined on the table itself, up to 500. Columns inherited from a parent table are not included: ' +
-    'the output names the parent as Super Class, and running the command on that table lists them. An incident ' +
-    'inherits number, state, priority and short_description from task.\n\n' +
-    'The optional sections appear in --json output only; the text table shows the columns:\n' +
+static description = 'Lists every column a record of the table has: the ones the table defines and the ones it inherits from the ' +
+    'tables it extends, each with the table that defines it. An incident lists its own columns and then number, ' +
+    'state, priority and short_description from task. --own leaves the inherited ones out.\n\n' +
+    'A dictionary override on a child table is applied to mandatory, read-only and the default. The text table shows ' +
+    'name, label, type, length, mandatory, read-only and the defining table; --json adds the reference table, the ' +
+    'default, and each column\'s choices (the values when there are twelve or fewer, a count otherwise).\n\n' +
+    'The optional sections appear in --json output only, and cover the named table only:\n' +
     '  --include-choices         choice values of each choice column\n' +
     '  --include-relationships   reference columns and the tables they point to\n' +
     '  --include-ui-policies     UI policies on the table (name and active)\n' +
     '  --include-business-rules  business rules on the table (name, when, active)\n\n' +
-    'For rules and policies with their conditions, scripts and inherited ones, use nex behavior.';
+    'For rules, policies, access controls and the form as well, in one call, use nex table.';
 static examples = [
     {
       description: 'Discover incident table schema',
@@ -58,6 +62,11 @@ static flags = {
       required: false,
       default: false,
     }),
+    'own': Flags.boolean({
+      description: 'Only the columns the table itself defines, leaving out the ones it inherits',
+      required: false,
+      default: false,
+    }),
     'json': Flags.boolean({
       char: 'j',
       description: 'Output results as JSON',
@@ -68,7 +77,7 @@ static flags = {
 static guide: CommandGuide = {
     effect: 'read',
     keywords: ['columns', 'fields', 'dictionary', 'describe', 'structure', 'data types'],
-    output: '{table, label, superClass, fields[{name, label, internalType, maxLength, mandatory, readOnly, referenceTable, defaultValue}]}',
+    output: '{table, label, superClass, fields[{name, label, internalType, maxLength, mandatory, readOnly, definedOn, inherited, referenceTable, defaultValue, default, overriddenOn, choices{count, table, values[]}}], counts, status, warnings[]}',
     seeAlso: ['schema field', 'query columns', 'metadata column add'],
     useFor: [
       'what columns (fields) a table has, and their data types',
@@ -84,7 +93,7 @@ static guide: CommandGuide = {
     ],
   }
   static positionalFlags = {table: true}
-static summary = 'Show the columns (fields) defined on a table: name, type, length, mandatory, read-only.'
+static summary = 'List the columns (fields) of a table, inherited ones included, and where each is defined.'
 
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Schema);
@@ -104,11 +113,14 @@ static summary = 'Show the columns (fields) defined on a table: name, type, leng
         includeBusinessRules: flags['include-business-rules'],
       };
 
-      const schema = await schemaDiscovery.discoverTableSchema(flags.table, options);
-
-      if (!schema) {
-        this.error(`Failed to discover schema for table: ${flags.table}`);
-        return;
+      // The columns a record of the table has: its own and the ones it inherits, each with the table that defines
+      // it. The older reader returned only the table's own, which for incident left out state, priority and number.
+      const effective = await new EffectiveSchema(this.instance).read(flags.table, {ownOnly: flags.own});
+      const schema: Record<string, unknown> = {...toSchemaDocument(effective)};
+      // The optional sections still come from the older reader, for the table itself.
+      if (Object.values(options).some(Boolean)) {
+        const extra = await schemaDiscovery.discoverTableSchema(flags.table, options) as unknown as Record<string, unknown>;
+        for (const key of ['choiceTables', 'relationships', 'uiPolicies', 'businessRules']) if (extra?.[key] !== undefined) schema[key] = extra[key];
       }
 
       const lines = displayService.formatTableSchema(schema, (flags.json ?? false) ?? false);
@@ -116,7 +128,7 @@ static summary = 'Show the columns (fields) defined on a table: name, type, leng
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
 
-      writeHints([...tableHints('columns', flags.table, {parent: (schema as {superClass?: string}).superClass})]);
+      writeHints([...tableHints('columns', flags.table)]);
 
     } catch (error) {
       this._logger.error("Error occurred when discovering table schema.", error as Error);
