@@ -228,11 +228,18 @@
       },
       "workflow:transition": {
         "description": "Add or remove transitions between activities on a draft."
+      },
+      "plugins": {
+        "description": "List, install and remove nex plugins.",
+        "hidden": true
       }
     },
     "additionalHelpFlags": [
       "-h"
-    ]
+    ],
+    "hooks": {
+      "command_not_found": "./dist/hooks/not-found"
+    }
   },
   "repository": {
     "type": "git",
