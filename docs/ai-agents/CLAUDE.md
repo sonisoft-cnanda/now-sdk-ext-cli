@@ -1069,7 +1069,7 @@ Search for applications by name across scoped apps and plugins.
 | Flag | Short | Type | Required | Default | Description |
 |------|-------|------|----------|---------|-------------|
 | `--search` | `-s` | string | yes | — | Application name search term |
-| `--active` | `-a` | boolean | no | `false` | Only show active applications |
+| `--active` | | boolean | no | `false` | Only show active applications |
 | `--limit` | `-l` | integer | no | `20` | Max results |
 | `--json` | `-j` | boolean | no | `false` | Output as JSON |
 
@@ -1204,10 +1204,10 @@ Set the current application scope. All subsequent operations run in this scope.
 
 | Flag | Short | Type | Required | Default | Description |
 |------|-------|------|----------|---------|-------------|
-| `--app-id` | `-a` | string | yes | — | 32-char sys_id of the application |
+| `--app-id` | | string | yes | — | 32-char sys_id of the application |
 
 ```bash
-nex scope set -a abc123def456789012345678abcdef01 --auth dev
+nex scope set --app-id abc123def456789012345678abcdef01 --auth dev
 ```
 
 ---
@@ -1343,7 +1343,7 @@ Install a store application. Long-running operation.
 
 | Flag | Short | Type | Required | Default | Description |
 |------|-------|------|----------|---------|-------------|
-| `--app-id` | `-a` | string | yes | — | Store app sys_id |
+| `--app-id` | | string | yes | — | Store app sys_id |
 | `--version` | `-v` | string | yes | — | Version to install |
 | `--demo-data` | | boolean | no | `false` | Load demo data |
 | `--no-wait` | | boolean | no | `false` | Don't wait for completion |
@@ -1351,7 +1351,7 @@ Install a store application. Long-running operation.
 | `--timeout` | | integer | no | `1800000` | Timeout in ms |
 
 ```bash
-nex store install -a abc123 -v 4.2.0 --auth dev
+nex store install --app-id abc123 -v 4.2.0 --auth dev
 ```
 
 #### `nex store update`
@@ -1360,14 +1360,14 @@ Update an installed store application to a new version.
 
 | Flag | Short | Type | Required | Default | Description |
 |------|-------|------|----------|---------|-------------|
-| `--app-id` | `-a` | string | yes | — | Store app sys_id |
+| `--app-id` | | string | yes | — | Store app sys_id |
 | `--version` | `-v` | string | yes | — | Target version |
 | `--no-wait` | | boolean | no | `false` | Don't wait for completion |
 | `--poll-interval` | | integer | no | `5000` | Polling interval in ms |
 | `--timeout` | | integer | no | `1800000` | Timeout in ms |
 
 ```bash
-nex store update -a abc123 -v 16.0.0 --auth dev
+nex store update --app-id abc123 -v 16.0.0 --auth dev
 ```
 
 #### `nex store repair`
@@ -1926,10 +1926,10 @@ nex store search -t "vulnerability" --auth dev
 nex store search --tab updates --auth dev
 
 # Install an app
-nex store install -a <app-id> -v 4.2.0 --auth dev
+nex store install --app-id <app-id> -v 4.2.0 --auth dev
 
 # Update an installed app
-nex store update -a <app-id> -v 16.0.0 --auth dev
+nex store update --app-id <app-id> -v 16.0.0 --auth dev
 ```
 
 #### Company App Repository
@@ -2024,7 +2024,7 @@ nex task approve -n CHG0030002 -c "Reviewed and approved." --auth dev
 | Copy a flow | `nex flow copy -s <src> -n <name> -t <scope>` | |
 | Run ATF tests | `nex atf -t <test-id>` or `-n <suite-name>` | `--json` for CI/CD |
 | Search code | `nex search -t <term>` | `-s` scope, `-g` group |
-| Install a store app | `nex store install -a <id> -v <ver>` | `--demo-data` |
+| Install a store app | `nex store install --app-id <id> -v <ver>` | `--demo-data` |
 | Install from company repo | `nex app repo-install -s <scope>` | `-v` version |
 | Bulk update safely | `nex bulk update -t <tbl> -q <q> -d '{...}'` | `--confirm` to execute |
 | Bulk delete safely | `nex bulk delete -t <tbl> -q <q>` | `--confirm` to execute |
@@ -2090,13 +2090,13 @@ Some commands (`store install`, `store update`, `app repo-install`, `atf`) are l
 
 ```bash
 # Wait for completion (default)
-nex store install -a <id> -v 4.2.0 --auth dev
+nex store install --app-id <id> -v 4.2.0 --auth dev
 
 # Custom polling and timeout
-nex store install -a <id> -v 4.2.0 --poll-interval 10000 --timeout 3600000 --auth dev
+nex store install --app-id <id> -v 4.2.0 --poll-interval 10000 --timeout 3600000 --auth dev
 
 # Don't wait (fire and forget)
-nex store install -a <id> -v 4.2.0 --no-wait --auth dev
+nex store install --app-id <id> -v 4.2.0 --no-wait --auth dev
 ```
 
 ### Common Errors and Resolution

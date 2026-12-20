@@ -22,7 +22,7 @@ static examples = [
     },
   ]
 static flags = {
-    'activity': Flags.string({ char: 'a', description: 'Activity name or sys_id', required: true }),
+    'activity': Flags.string({ description: 'Activity name or sys_id', required: true }),
     'input': Flags.string({ description: 'Activity Designer input mapping as a JSON object' }),
     'rename': Flags.string({ description: 'New activity name' }),
     'stage': Flags.string({ description: 'Stage name, value or sys_id ("" clears it)' }),

@@ -12,10 +12,11 @@ export class Schema extends AuthenticatedCommand<typeof Schema> {
   static args = {
   }
 static description = 'Discover and inspect a ServiceNow table schema including fields, types, and relationships.\n\n' +
-    'This command retrieves the full schema definition for a ServiceNow table, including all fields, ' +
-    'their types, constraints, and optionally choices, relationships, UI policies, and business rules.\n\n' +
+    'Lists the fields defined on the table itself, with their types and constraints, and optionally choices, ' +
+    'relationships, UI policies, and business rules. Fields inherited from a parent table are not included: ' +
+    'the output names the parent ("Super Class"), and running the command on that table shows them.\n\n' +
     'Features:\n' +
-    '  \u2022 List all fields with types, lengths, and constraints\n' +
+    '  \u2022 List the fields defined on the table, with types, lengths, and constraints\n' +
     '  \u2022 Optionally include field choices\n' +
     '  \u2022 Optionally include table relationships\n' +
     '  \u2022 Optionally include UI policies\n' +

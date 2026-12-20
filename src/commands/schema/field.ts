@@ -13,15 +13,17 @@ export class Field extends AuthenticatedCommand<typeof Field> {
   }
 static description = 'Get detailed information about a specific field on a ServiceNow table.\n\n' +
     'This command retrieves comprehensive details about a single field, including its type, constraints, ' +
-    'choices, and other metadata. Useful for understanding field definitions during development.';
+    'choices, and other metadata. Useful for understanding field definitions during development.\n\n' +
+    'The field must be defined on the named table. For an inherited field, name the table that defines it: ' +
+    'state and priority on an incident are defined on task.';
 static examples = [
     {
-      description: 'Explain the state field on incident table',
-      command: '<%= config.bin %> <%= command.id %> --table incident --field state --auth dev',
+      description: 'Explain the category field on the incident table',
+      command: '<%= config.bin %> <%= command.id %> --table incident --field category --auth dev',
     },
     {
-      description: 'Explain the priority field on incident table with JSON output',
-      command: '<%= config.bin %> <%= command.id %> --table incident --field priority --json --auth dev',
+      description: 'Explain the priority field, which incident inherits from task, as JSON',
+      command: '<%= config.bin %> <%= command.id %> --table task --field priority --json --auth dev',
     },
   ]
 static flags = {

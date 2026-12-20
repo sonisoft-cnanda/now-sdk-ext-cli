@@ -18,7 +18,7 @@ static examples = [
     },
   ]
 static flags = {
-    'activity': Flags.string({ char: 'a', description: 'Activity name or sys_id', required: true }),
+    'activity': Flags.string({ description: 'Activity name or sys_id', required: true }),
     'condition': Flags.string({ char: 'c', description: 'New JavaScript condition' }),
     'exit': Flags.string({ char: 'e', description: 'Exit name or sys_id', required: true }),
     'order': Flags.integer({ description: 'New evaluation order' }),

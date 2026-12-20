@@ -29,8 +29,9 @@ static flags = {
       required: true,
     }),
     transaction: Flags.boolean({
+      allowNo: true,
       default: true,
-      description: 'Stop on first error (transactional)',
+      description: 'Stop on first error (transactional). On by default; --no-transaction continues past errors.',
       required: false,
     }),
   }

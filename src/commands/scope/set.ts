@@ -16,13 +16,12 @@ static examples = [
       description: 'Set application scope by sys_id',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -a abc123def456ghi789jkl012mno345pq --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --app-id abc123def456ghi789jkl012mno345pq --json --auth dev',
       description: 'Set application scope and output as JSON',
     },
   ]
 static flags = {
     'app-id': Flags.string({
-      char: 'a',
       description: '32-char sys_id of application',
       required: true,
     }),

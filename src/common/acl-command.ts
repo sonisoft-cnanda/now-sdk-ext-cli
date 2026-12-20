@@ -44,6 +44,11 @@ export async function scriptInput(flags: MetadataFlags): Promise<string | undefi
 
 /** Projects failures while running into public codes; usage, credential and policy errors before that keep their own handling. */
 export abstract class AclBaseCommand<T extends typeof Command> extends AuthenticatedCommand<T> {
+  // Load-bearing: oclif builds a command's manifest entry by walking up the class chain, and stops at the first
+  // class that has no static property of its own. Without this one, AclWriteCommand's subclasses lost every base
+  // flag (--auth, --read-only, --elevate, …) from their help, though they still parsed them.
+  static enableJsonFlag = true
+
   protected abstract aclAction: string
   private executing = false
 

@@ -12,7 +12,7 @@ export class App extends AuthenticatedCommand<typeof App> {
 
   static args = {
   }
-static description = 'Manage ServiceNow applications: uninstall applications from your instance.\n\n' +
+static description = 'Uninstall a ServiceNow application from an instance (the same operation as "nex app uninstall").\n\n' +
     'This command provides programmatic control over ServiceNow applications, allowing you to uninstall ' +
     'applications remotely. This is useful for automated environment cleanup, testing workflows, and ' +
     'application lifecycle management.\n\n' +

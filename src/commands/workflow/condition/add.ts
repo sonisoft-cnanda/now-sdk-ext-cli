@@ -20,7 +20,7 @@ static examples = [
     },
   ]
 static flags = {
-    'activity': Flags.string({ char: 'a', description: 'Activity name or sys_id', required: true }),
+    'activity': Flags.string({ description: 'Activity name or sys_id', required: true }),
     'condition': Flags.string({ char: 'c', description: 'JavaScript condition, e.g. activity.result == \'skipped\'', required: true }),
     'else': Flags.boolean({ default: false, description: 'Taken when no other exit matches' }),
     'error': Flags.boolean({ default: false, description: 'Taken when the activity faults' }),

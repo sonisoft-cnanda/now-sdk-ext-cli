@@ -11,7 +11,7 @@ export class QuerySyslog extends AuthenticatedCommand<typeof QuerySyslog> {
   static args = {}
 static description = 'Query ServiceNow system logs (one-shot, non-tailing).\n\n' +
     'Retrieves syslog records with optional encoded query filtering and configurable limits. ' +
-    'For real-time log tailing, use the "log tail" command instead.\n\n' +
+    'To follow the log live, use "nex log"; it tails until interrupted.\n\n' +
     'Features:\n' +
     '  \u2022 Query syslog with encoded query strings\n' +
     '  \u2022 Configurable record limit\n' +

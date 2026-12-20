@@ -10,10 +10,10 @@ export class QueryColumns extends AuthenticatedCommand<typeof QueryColumns> {
 
   static args = {}
 static description = 'List and search columns (fields) on a ServiceNow table.\n\n' +
-    'Retrieves all field definitions for a table from the sys_dictionary, with optional ' +
-    'name/label filtering.\n\n' +
+    'Retrieves the fields defined on the table itself from sys_dictionary, with optional ' +
+    'name/label filtering. Fields inherited from a parent table are not included.\n\n' +
     'Features:\n' +
-    '  \u2022 List all fields with types, lengths, and constraints\n' +
+    '  \u2022 List the fields defined on the table, with types, lengths, and constraints\n' +
     '  \u2022 Search/filter fields by name or label\n' +
     '  \u2022 JSON output for scripting';
 static examples = [

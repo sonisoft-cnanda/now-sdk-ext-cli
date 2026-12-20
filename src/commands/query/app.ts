@@ -33,7 +33,6 @@ static flags = {
       required: true,
     }),
     'active': Flags.boolean({
-      char: 'a',
       description: 'Only show active applications',
       required: false,
       default: false,

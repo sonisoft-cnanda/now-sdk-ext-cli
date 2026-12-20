@@ -18,7 +18,7 @@ static examples = [
     },
   ]
 static flags = {
-    'activity': Flags.string({ char: 'a', description: 'Activity name or sys_id', required: true }),
+    'activity': Flags.string({ description: 'Activity name or sys_id', required: true }),
     'reconnect': Flags.boolean({
       default: false,
       description: 'Join its single incoming and outgoing transitions so the flow stays connected',

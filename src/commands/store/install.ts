@@ -21,13 +21,12 @@ static examples = [
       description: 'Install without waiting for completion',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -a abc123 -v 1.0.0 --demo-data --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --app-id abc123 -v 1.0.0 --demo-data --auth dev',
       description: 'Install with demo data',
     },
   ]
 static flags = {
     'app-id': Flags.string({
-      char: 'a',
       description: 'Store application sys_id',
       required: true,
     }),

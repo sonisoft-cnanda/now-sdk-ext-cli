@@ -21,13 +21,12 @@ static examples = [
       description: 'Update without waiting for completion',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -a abc123 -v 2.0.0 --timeout 3600000 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --app-id abc123 -v 2.0.0 --timeout 3600000 --auth dev',
       description: 'Update with custom timeout (1 hour)',
     },
   ]
 static flags = {
     'app-id': Flags.string({
-      char: 'a',
       description: 'Store application sys_id',
       required: true,
     }),
