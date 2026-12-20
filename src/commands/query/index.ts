@@ -84,6 +84,7 @@ static guide: CommandGuide = {
       'finding records by field values with an encoded query',
     ],
     useInstead: [
+      {command: 'table', for: 'what a table is made of and what acts on it: columns, rules, policies, access controls, form'},
       {command: 'schema', for: 'the columns of a table (rather than sys_dictionary)'},
       {command: 'schema field', for: 'the choice values of a column (rather than sys_choice)'},
       {command: 'behavior', for: 'business rules, client scripts and policies on a table (rather than sys_script and its siblings)'},

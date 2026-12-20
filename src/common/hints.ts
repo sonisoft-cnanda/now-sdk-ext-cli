@@ -48,7 +48,7 @@ export function queryHint(table: string, query: string | undefined, bin = 'nex')
   const behavior = BEHAVIOR_TABLES[table]
   if (behavior) {
     const target = equals(q, behavior.field) ?? '<table>'
-    return `${bin} behavior ${target} lists the ${behavior.what} of a table, including the ones it inherits from parent tables, which a query on ${table} for one table misses.`
+    return `${bin} table ${target} lists the ${behavior.what} of a table, including the ones it inherits from parent tables, which a query on ${table} for one table misses; ${bin} behavior ${target} adds their scripts.`
   }
 
   switch (table) {
@@ -64,7 +64,7 @@ export function queryHint(table: string, query: string | undefined, bin = 'nex')
     }
 
     case 'sys_dictionary': {
-      return `${bin} schema ${equals(q, 'name') ?? '<table>'} lists a table's columns with their labels and types, and names its parent table.`
+      return `${bin} table ${equals(q, 'name') ?? '<table>'} lists every column a table has, inherited ones included, with labels, types, defaults and choices.`
     }
 
     case 'sys_hub_flow': {
@@ -72,7 +72,7 @@ export function queryHint(table: string, query: string | undefined, bin = 'nex')
     }
 
     case 'sys_security_acl': {
-      return `${bin} acl list --table <table> returns a table's access controls together with the roles each one needs.`
+      return `${bin} table <table> --show acls returns a table's access controls with the roles each needs, including the ones inherited from parent tables.`
     }
 
     case 'sys_update_set': {
@@ -110,27 +110,23 @@ export function flowRunHints(contextId: unknown, bin = 'nex'): string[] {
   return [`this run is context ${contextId}. State: ${bin} flow status --context-id ${contextId} · steps and timings: ${bin} flow details --context-id ${contextId} · its log: ${bin} flow logs --context-id ${contextId}`]
 }
 
-/** What else exists for a table, after a command that returned one part of it. */
+/** What else exists for a table, after a command that returned one part of it: one command now returns it all. */
 export function tableHints(part: 'acls' | 'behavior' | 'columns', table: string, options: {bin?: string; parent?: string} = {}): string[] {
   const bin = options.bin ?? 'nex'
-  const columns = `columns: ${bin} schema ${table}`
-  const behavior = `business rules, policies, client scripts and flows: ${bin} behavior ${table}`
-  const acls = `access controls: ${bin} acl list ${table}`
+  const rest = `${bin} table ${table}`
   switch (part) {
     case 'acls': {
-      return [`access controls only. Also on ${table}: ${behavior} · ${columns}. ACLs named for a parent table are not listed.`]
+      return [`access controls named for ${table} only. The ones it inherits from parent tables, and its columns, rules, policies and form: ${rest}`]
     }
 
     case 'behavior': {
-      return [`rules and policies only. Also on ${table}: ${columns} · ${acls} · the script of one item: ${bin} behavior details --reference <kind:source_table:sys_id> --details scripts`]
+      return [`rules and policies only. The table's columns, access controls and form as well: ${rest} · the script of one item: ${bin} behavior details --reference <kind:source_table:sys_id> --details scripts`]
     }
 
     case 'columns': {
       // The parent arrives from the instance; print it only when it is a table name.
       const parent = options.parent && NAME.test(options.parent) && !/^[0-9a-f]{32}$/.test(options.parent) ? options.parent : undefined
-      const lines = [`columns only. Also on ${table}: ${behavior} · ${acls} · a column's choices: ${bin} metadata choice get --table ${table} --column <column>`]
-      if (parent) lines.push(`columns inherited from ${parent} are not listed: ${bin} schema ${parent}`)
-      return lines
+      return [`columns defined on ${table} only${parent ? `; the ones it inherits from ${parent} are not listed` : ''}. Every column, and the rules, policies, access controls and form: ${rest}`]
     }
   }
 }

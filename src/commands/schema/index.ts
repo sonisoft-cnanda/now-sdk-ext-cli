@@ -76,6 +76,7 @@ static guide: CommandGuide = {
       'what table a reference column points to',
     ],
     useInstead: [
+      {command: 'table', for: 'everything about a table in one call: inherited columns too, and its rules, policies, access controls and form'},
       {command: 'schema field', for: 'one column in depth, with its choice values'},
       {command: 'behavior', for: 'business rules, client scripts, policies and flows on the table'},
       {command: 'query', for: 'the records in the table'},

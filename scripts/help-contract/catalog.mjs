@@ -50,7 +50,14 @@ for (const loadable of config.commands.filter(c => c.pluginName === config.name)
       const record = {line}
       if (argv.slice(1, 1 + idWords.length).join(':') === loadable.id) {
         try {
-          await Parser.parse(argv.slice(1 + idWords.length), {args: Command.args ?? {}, context: {config}, flags: runtimeFlags, strict: Command.strict ?? true})
+          // As NexCommand.positionalsToFlags does: an argument that stands for a flag satisfies it. The parse is
+          // run with those flags optional, then each must have arrived as one or the other.
+          const mirrored = Object.keys(Command.positionalFlags ?? {})
+          const flags = Object.fromEntries(Object.entries(runtimeFlags).map(([name, flag]) => [name, mirrored.includes(name) ? {...flag, required: false} : flag]))
+          const parsed = await Parser.parse(argv.slice(1 + idWords.length), {args: Command.args ?? {}, context: {config}, flags, strict: Command.strict ?? true})
+          for (const name of mirrored) {
+            if (runtimeFlags[name]?.required && parsed.flags[name] === undefined && parsed.args[name] === undefined) throw new Error(`Missing ${name}: give it as an argument or with --${name}`)
+          }
         } catch (error) {
           record.error = String(error.message).replace('\nSee more help with --help', '').replaceAll(/\s+/g, ' ').trim()
         }

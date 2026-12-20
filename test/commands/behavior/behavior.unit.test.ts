@@ -36,8 +36,7 @@ describe('behavior commands', () => {
     expect(error).toBeUndefined()
     expect(JSON.parse(stdout)).toEqual(empty)
     expect(stderr).toMatch(/^hint: rules and policies only\./)
-    expect(stderr).toContain('nex schema incident')
-    expect(stderr).toContain('nex acl list incident')
+    expect(stderr).toContain('nex table incident')
     expect(stdout).not.toContain('hint:')
   })
   it('prints no hint when NEX_HINTS=0', async () => {

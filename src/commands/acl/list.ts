@@ -42,6 +42,7 @@ Text output is one line per ACL: sys_id, state, type, operation, name, roles and
     ],
     useInstead: [
       {command: 'acl show', for: 'one ACL when you have its sys_id'},
+      {command: 'table', for: 'the ACLs a table inherits from its parent tables, and everything else configured on it'},
       {command: 'behavior', for: 'business rules, UI policies and data policies, which also restrict a table but are not ACLs'},
     ],
   }

@@ -54,10 +54,11 @@ export const TASK_MAP: MapSection[] = [
   },
   {
     rows: [
-      {ids: ['schema'], label: 'schema', text: 'The columns (fields) a table defines, with their types. Inherited ones: run it on the parent.'},
+      {ids: ['table'], label: 'table', text: 'Start here. Everything on a table in one call: columns (inherited too), rules, policies, access controls, flows, form.'},
+      {ids: ['schema'], label: 'schema', text: 'Only the columns (fields) a table defines, with their types. Inherited ones: run it on the parent.'},
       {ids: ['schema:field'], label: 'schema field', text: 'One column the table defines, in depth, with its choice values.'},
       {ids: ['query:columns'], label: 'query columns', text: 'The same column listing as schema, filtered by --search.'},
-      {ids: ['behavior'], label: 'behavior', text: 'What runs on a table: business rules, client scripts, UI and data policies, flows, workflows.'},
+      {ids: ['behavior'], label: 'behavior', text: 'What runs on a table, in depth: rules, client scripts, policies, flows, with their scripts on request.'},
       {ids: ['behavior:details'], label: 'behavior details', text: 'Scripts and definitions of the items behavior listed.'},
       {ids: ['acl:list', 'acl:show'], label: 'acl list|show', text: 'Access controls on a table or field, and the roles that pass them.'},
       {ids: ['metadata:choice:get'], label: 'metadata choice get', text: "A column's choice list in order, also for an inherited column (incident state)."},

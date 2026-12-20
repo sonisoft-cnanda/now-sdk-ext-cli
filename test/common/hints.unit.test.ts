@@ -28,23 +28,23 @@ describe('hints', () => {
 
   describe('queryHint', () => {
     it('names the command built for a system table, with the table taken from the query', () => {
-      expect(queryHint('sys_script', 'collection=incident^active=true')).toContain('nex behavior incident lists the business rules')
-      expect(queryHint('sys_ui_policy', 'table=change_request')).toContain('nex behavior change_request lists the UI policies')
-      expect(queryHint('sys_data_policy2', 'model_table=task')).toContain('nex behavior task lists the data policies')
-      expect(queryHint('sys_dictionary', 'name=incident^elementISNOTEMPTY')).toContain('nex schema incident lists')
+      expect(queryHint('sys_script', 'collection=incident^active=true')).toContain('nex table incident lists the business rules')
+      expect(queryHint('sys_ui_policy', 'table=change_request')).toContain('nex table change_request lists the UI policies')
+      expect(queryHint('sys_data_policy2', 'model_table=task')).toContain('nex table task lists the data policies')
+      expect(queryHint('sys_dictionary', 'name=incident^elementISNOTEMPTY')).toContain('nex table incident lists every column')
       expect(queryHint('sys_choice', 'name=incident^element=state')).toContain('nex metadata choice get --table incident --column state')
       expect(queryHint('syslog', 'level=2')).toContain('nex query syslog')
-      expect(queryHint('sys_security_acl', 'nameSTARTSWITHincident')).toContain('nex acl list --table <table>')
+      expect(queryHint('sys_security_acl', 'nameSTARTSWITHincident')).toContain('nex table <table> --show acls')
       expect(queryHint('sys_update_xml', '')).toContain('nex update-set inspect')
       expect(queryHint('wf_workflow', '')).toContain('nex workflow list')
       expect(queryHint('sys_store_app', '')).toContain('nex query app')
     })
 
     it('uses a placeholder when the query does not name one table', () => {
-      expect(queryHint('sys_script', 'collectionINincident,task')).toContain('nex behavior <table> ')
-      expect(queryHint('sys_script', undefined)).toContain('nex behavior <table> ')
+      expect(queryHint('sys_script', 'collectionINincident,task')).toContain('nex table <table> ')
+      expect(queryHint('sys_script', undefined)).toContain('nex table <table> ')
       // A value that is not a plain name is never copied into a command.
-      expect(queryHint('sys_dictionary', 'name=incident;rm -rf')).toContain('nex schema <table> ')
+      expect(queryHint('sys_dictionary', 'name=incident;rm -rf')).toContain('nex table <table> ')
     })
 
     it('says what the purpose-built command adds, not only that it exists', () => {
@@ -82,25 +82,19 @@ describe('hints', () => {
   })
 
   describe('tableHints', () => {
-    it('after columns: names the commands for rules, access controls and choices', () => {
-      const [line, inherited] = tableHints('columns', 'incident', {parent: 'task'})
-      expect(line).toMatch(/^columns only\./)
-      for (const command of ['nex behavior incident', 'nex acl list incident', 'nex metadata choice get --table incident --column <column>']) expect(line).toContain(command)
-      expect(inherited).toBe('columns inherited from task are not listed: nex schema task')
+    it('after one part of a table, names the command that returns all of it', () => {
+      expect(tableHints('columns', 'incident', {parent: 'task'})).toEqual([
+        'columns defined on incident only; the ones it inherits from task are not listed. Every column, and the rules, policies, access controls and form: nex table incident',
+      ])
+      expect(tableHints('behavior', 'incident')[0]).toMatch(/^rules and policies only\..* nex table incident · /)
+      expect(tableHints('acls', 'incident')[0]).toMatch(/^access controls named for incident only\..* nex table incident$/)
     })
 
     it('after columns: says nothing about a parent it cannot name', () => {
-      expect(tableHints('columns', 'task')).toHaveLength(1)
+      expect(tableHints('columns', 'task')[0]).not.toContain('inherits from')
       // Core returns the parent's sys_id on some paths (NSE-87): never print it as a table name.
-      expect(tableHints('columns', 'incident', {parent: '0123456789abcdef0123456789abcdef'})).toHaveLength(1)
-      expect(tableHints('columns', 'incident', {parent: 'Task'})).toHaveLength(1)
-    })
-
-    it('after behaviour and access controls: names the other parts', () => {
-      expect(tableHints('behavior', 'incident')[0]).toContain('nex schema incident')
-      expect(tableHints('behavior', 'incident')[0]).toContain('nex acl list incident')
-      expect(tableHints('acls', 'incident')[0]).toContain('nex behavior incident')
-      expect(tableHints('acls', 'incident')[0]).toContain('ACLs named for a parent table are not listed')
+      expect(tableHints('columns', 'incident', {parent: '0123456789abcdef0123456789abcdef'})[0]).not.toContain('inherits from')
+      expect(tableHints('columns', 'incident', {parent: 'Task'})[0]).not.toContain('inherits from')
     })
 
     it('never suggests the command that was just run', () => {

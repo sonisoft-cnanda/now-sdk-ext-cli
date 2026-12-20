@@ -49,6 +49,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
     ],
     useInstead: [
       { command: 'behavior details', for: 'scripts or definitions of items you already hold references for; it skips the table scan' },
+      { command: 'table', for: 'a first look at a table: its columns, access controls and form as well as what runs on it, at one line per item' },
       { command: 'schema', for: 'the columns of the table' },
       { command: 'acl list', for: 'access controls (who may read or write); they are not part of this output' },
       { command: 'search', for: 'every script that mentions a word, on any table' },
