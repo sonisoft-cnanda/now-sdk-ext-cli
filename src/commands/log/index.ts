@@ -119,6 +119,12 @@ private filterRules: FilterRule[] = [];
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Log);
 
+    // Captured output means nobody is watching the tail, and nothing will interrupt it: say so once, on stderr,
+    // and name the command that returns.
+    if (!process.stdout.isTTY) {
+      this.logToStderr('nex log tails the system log until it is interrupted. For a one-shot read use: nex query syslog');
+    }
+
     this.filterService = new LogFilterService(this._logger);
     this.formatter = new LogFormatterService({ noColor: Boolean(flags['no-color']) });
 

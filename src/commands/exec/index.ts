@@ -37,6 +37,8 @@ export class Exec extends AuthenticatedCommand<typeof Exec> {
     }
   }
 static description = 'Execute JavaScript on a ServiceNow instance remotely using Scripts - Background.\n\n' +
+    'Pass a script file. There is no inline or stdin form: write the script to a file so that it can be reviewed ' +
+    'before it runs. With no file an interactive REPL starts, which needs a terminal.\n\n' +
     'This command allows you to run JavaScript either from files or interactively via REPL mode. ' +
     'It mimics the functionality of the Scripts - Background interface in ServiceNow, providing a way to ' +
     'execute scripts programmatically without manual interaction. The output is returned in real-time and can be ' +
@@ -151,6 +153,15 @@ static flags = {
 
   // private _logger:Logger = new Logger("ExecCommand");
 
+  /**
+   * The REPL cannot start without a terminal, and run() refuses it. That refusal needs no credential, so it is
+   * not hidden behind a credential error.
+   */
+  protected needsInstance(): boolean {
+    const file = (this.args as undefined | {file?: string})?.file
+    return Boolean(file) || (Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY))
+  }
+
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Exec);
 
@@ -165,7 +176,21 @@ static flags = {
       // File mode - execute script from file
       await this.executeFromFile(args.file, args.scope, flags.params);
     } else {
-      // REPL mode - interactive script execution
+      // REPL mode - interactive script execution. It needs a terminal at both ends: an agent, a pipe or a CI job
+      // would get a banner and a prompt that waits on input which never comes.
+      //
+      // Deliberately no inline or stdin form for the script. Writing it to a file is the step where it can be
+      // read and checked before it runs with the caller's rights.
+      if (!process.stdin.isTTY || !process.stdout.isTTY) {
+        this.error('nex exec needs a script file when it is not run in a terminal.', {
+          exit: 2,
+          suggestions: [
+            'Write the script to a file, review it, then run: nex exec <scope> <file>',
+            'With no file, nex exec starts an interactive REPL, which only works in a terminal.',
+          ],
+        });
+      }
+
       await this.startREPL(args.scope);
     }
   }
