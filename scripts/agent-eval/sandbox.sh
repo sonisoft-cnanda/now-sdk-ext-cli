@@ -23,10 +23,16 @@ cat "$out"; cat "$err" >&2
 
 NEX_T_OUT="$out" NEX_T_ERR="$err" NEX_T_CODE="$code" node -e '
 const fs = require("node:fs")
+const exit = Number(process.env.NEX_T_CODE)
+const text = fs.readFileSync(process.env.NEX_T_OUT, "utf8") + fs.readFileSync(process.env.NEX_T_ERR, "utf8")
+// The sandbox has no credentials, so a command that parsed and reached the instance step fails with NEX_AUTH_*.
+// Any other non-zero exit is the caller getting the command line wrong.
+const outcome = exit === 0 ? "ok" : /NEX_AUTH_/.test(text) ? "reached-instance" : "usage-error"
 const record = {
   ts: new Date().toISOString(),
   argv: process.argv.slice(1),
-  exit: Number(process.env.NEX_T_CODE),
+  exit,
+  outcome,
   stdoutBytes: fs.statSync(process.env.NEX_T_OUT).size,
   stderrBytes: fs.statSync(process.env.NEX_T_ERR).size,
 }

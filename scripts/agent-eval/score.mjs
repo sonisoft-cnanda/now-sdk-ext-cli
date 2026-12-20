@@ -18,8 +18,8 @@ const runs = readdirSync(dir).filter(f => /^trace-.*\.jsonl$/.test(f)).sort().ma
     invocations: rows.length,
     helpCalls: help.length,
     helpBytes: help.reduce((n, r) => n + r.stdoutBytes, 0),
-    // Exit 2 with a short stderr is a usage error; a credentials failure prints more.
-    usageErrors: rows.filter(r => r.exit === 2 && !isHelp(r.argv) && r.stderrBytes < 600).length,
+    // Traces recorded before `outcome` existed fall back to a size heuristic that fits 5.18.0's error output.
+    usageErrors: rows.filter(r => r.outcome ? r.outcome === 'usage-error' : r.exit === 2 && !isHelp(r.argv) && r.stderrBytes < 600).length,
     firstCommand: firstReal ? firstReal.argv.join(' ') : null,
     commands: rows.map(r => `[${r.exit}] nex ${r.argv.join(' ')}`),
   }
