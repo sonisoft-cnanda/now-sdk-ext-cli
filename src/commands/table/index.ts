@@ -24,9 +24,15 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
     'for; a part that could not be read says so and is never shown as 0. The lists follow at one line per item: ' +
     'conditions are cut to 100 characters and script bodies are not included. MORE, at the end, names the commands ' +
     'for those.\n\n' +
+    'Business rules and UI actions defined on the global table apply to every table. They are counted and not ' +
+    'listed, because there are many and they say little about this table: an out-of-box instance has about 70 ' +
+    'global business rules, nearly all of which only define functions that other scripts call. ' +
+    '--include-global lists them.\n\n' +
     'Only active items are listed unless --include-inactive is given. Conditions are shown as stored and are not ' +
-    'evaluated. When the lists do not fit --max-bytes (24000 by default), whole parts fall back to their count, ' +
-    'the form first and the columns last, each with the command that lists it; no list is cut part-way. ' +
+    'evaluated. When the lists do not fit --max-bytes (28000 by default), parts are given room in this order: ' +
+    'columns, business rules, data policies, UI policies, client scripts, flows, form, access controls, UI actions. ' +
+    'A part that does not fit falls back to its count, with the command that lists it; no list is cut part-way. ' +
+    'With more than 40 access controls the brief lists the table-level ones and counts the rest. ' +
     '--show returns the named parts in full and ignores the limit.'
   static enableJsonFlag = true
   static examples = [
@@ -39,8 +45,8 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
       description: 'Two parts in full, with uncut conditions',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> incident --brief',
-      description: 'Only the counts of what exists',
+      command: '<%= config.bin %> <%= command.id %> incident --show business_rules --include-global',
+      description: 'Business rules, including the ones defined for every table',
     },
     {
       command: '<%= config.bin %> <%= command.id %> incident --json',
@@ -49,6 +55,7 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
   ]
   static flags = {
     brief: Flags.boolean({default: false, description: 'Print the WHAT EXISTS counts only, without the lists'}),
+    'include-global': Flags.boolean({default: false, description: 'Also list the business rules and UI actions defined on the global table, which apply to every table. Counted, not listed, otherwise'}),
     'include-inactive': Flags.boolean({default: false, description: 'Also list inactive rules, policies, scripts, actions and access controls'}),
     'max-bytes': Flags.integer({default: DEFAULT_MAX_BYTES, description: 'Limit of the text output in bytes, 2000 to 1000000. Parts that do not fit are counted, not listed', max: 1_000_000, min: 2000}),
     show: Flags.string({
@@ -86,6 +93,8 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
     try {
       profile = await new TableProfile(this.instance).describe(flags.table, {
         ...(show.length > 0 ? {facets: show} : {}),
+        // Only said when asked for: core counts what is on global and does not list it otherwise.
+        ...(flags['include-global'] ? {includeGlobal: true} : {}),
         includeInactive: flags['include-inactive'],
         // The form of another view is all --view changes; say nothing about it to core otherwise.
         ...(flags.view ? {view: flags.view} : {}),

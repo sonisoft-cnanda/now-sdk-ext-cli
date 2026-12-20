@@ -7,7 +7,7 @@ const result: EffectiveSchemaResult = {
   ancestors: [{label: 'Task', name: 'task', sysId: 'b'.repeat(32)}],
   columns: [
     {active: true, definedOn: 'incident', inherited: false, label: 'Caller', mandatory: true, maxLength: 32, name: 'caller_id', readOnly: false, reference: 'sys_user', system: false, type: 'reference'},
-    {active: true, choices: {count: 2, table: 'incident', values: [{label: 'New', value: '1'}, {label: 'Resolved', value: '6'}]}, default: {dynamic: false, from: 'incident', source: 'override', value: '1'},
+    {active: true, choices: {allowsNone: true, count: 2, kind: 'dropdown', table: 'incident', values: [{label: 'New', value: '1'}, {label: 'Resolved', value: '6'}]}, default: {dynamic: false, from: 'incident', source: 'override', value: '1'},
       definedOn: 'task', inherited: true, label: 'State', mandatory: false, name: 'state', overriddenOn: 'incident', readOnly: false, system: false, type: 'integer'},
     {active: true, default: {dynamic: true, from: 'task', source: 'dictionary', value: 'javascript:getNextObjNumberPadded();'}, definedOn: 'task', inherited: true, label: 'Number', mandatory: false, name: 'number', readOnly: true, system: false, type: 'string'},
   ],

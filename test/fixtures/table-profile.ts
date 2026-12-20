@@ -18,11 +18,11 @@ const facet = (id: TableFacet['id'], title: string, runs: TableFacet['runs'], to
 export function incidentProfile(): TableProfileResult {
   const columns = [
     column('caller_id', 'incident', {mandatory: true, reference: 'sys_user', type: 'reference'}),
-    column('close_code', 'incident', {choices: {count: 9, table: 'incident'}, label: 'Resolution code'}),
-    column('hold_reason', 'incident', {choices: {count: 2, table: 'incident', values: [{label: 'Awaiting Caller', value: '1'}, {label: 'Awaiting Change', value: '5'}]}, type: 'integer'}),
+    column('close_code', 'incident', {choices: {allowsNone: true, count: 9, kind: 'dropdown', table: 'incident'}, label: 'Resolution code'}),
+    column('hold_reason', 'incident', {choices: {allowsNone: true, count: 2, kind: 'dropdown', table: 'incident', values: [{label: 'Awaiting Caller', value: '1'}, {label: 'Awaiting Change', value: '5'}]}, type: 'integer'}),
     column('number', 'task', {default: {dynamic: true, from: 'task', source: 'dictionary', value: 'javascript:getNextObjNumberPadded();'}, readOnly: true}),
     column('state', 'task', {
-      choices: {count: 3, table: 'incident', values: [{label: 'New', value: '1'}, {label: 'In Progress', value: '2'}, {label: 'Resolved', value: '6'}]},
+      choices: {allowsNone: false, count: 3, kind: 'dropdown', table: 'incident', values: [{label: 'New', value: '1'}, {label: 'In Progress', value: '2'}, {label: 'Resolved', value: '6'}]},
       default: {dynamic: false, from: 'incident', source: 'override', value: '1'}, overriddenOn: 'incident', type: 'integer',
     }),
     column('close_notes', 'task', {label: 'Resolution notes', maxLength: 4000}),
@@ -42,7 +42,6 @@ export function incidentProfile(): TableProfileResult {
     }, 6),
     item('client_scripts', 'Validate resolution info on submit', 'incident', {type: 'onSubmit'}, 7),
     item('ui_actions', 'Resolve', 'incident', {actionName: 'resolve_incident', condition: 'current.state != 6', form: ['button']}, 8),
-    item('ui_actions', 'Update', 'global', {form: ['button']}, 9),
   ]
   const acls = [
     acl('incident', 'read', ['itil', 'sn_incident_read']),
@@ -57,14 +56,14 @@ export function incidentProfile(): TableProfileResult {
     columns,
     facets: [
       facet('columns', 'Columns', 'n/a', 8, [['incident', 3], ['task', 5]], {mandatory: 1, reference: 1, system: 2, withChoices: 3}),
-      facet('business_rules', 'Business rules', 'server', 3, [['incident', 2], ['task', 1]]),
+      facet('business_rules', 'Business rules', 'server', 3, [['incident', 2], ['task', 1]], {globalNotListed: 69, globalWithOperation: 2}),
       facet('data_policies', 'Data policies', 'server', 1, [['incident', 0], ['task', 1]]),
       facet('acls', 'Access controls', 'server', 4, [['incident', 3], ['task', 1]], {fieldLevel: 2, shadowed: 1, tableLevel: 2}),
       facet('flows', 'Flows', 'server', 1, [['incident', 1]]),
       facet('workflows', 'Workflows (legacy)', 'server', 0, [['incident', 0]]),
       facet('ui_policies', 'UI policies', 'form', 1, [['incident', 1]]),
       facet('client_scripts', 'Client scripts', 'form', 1, [['incident', 1]]),
-      facet('ui_actions', 'UI actions', 'form', 2, [['incident', 1], ['global', 1]]),
+      facet('ui_actions', 'UI actions', 'form', 1, [['incident', 1]], {globalNotListed: 45}),
       facet('form', 'Form sections', 'form', 2, [['incident', 2]], {fields: 4, otherViews: ['Self Service', 'Major incidents'], view: 'Default view'}),
       facet('state_models', 'State models', 'n/a', 0, [['incident', 0]]),
     ],

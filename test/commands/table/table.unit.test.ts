@@ -96,6 +96,11 @@ describe('nex table', () => {
     expect(describeTable).toHaveBeenCalledWith('incident', {includeInactive: true, view: 'ess'})
   })
 
+  it('lists what is on global only with --include-global', async () => {
+    await run(['--table', 'incident', '--include-global'])
+    expect(describeTable).toHaveBeenCalledWith('incident', {includeGlobal: true, includeInactive: false})
+  })
+
   it('--brief prints the counts and no lists', async () => {
     const { text: stdout } = await run(['--table', 'incident', '--brief'])
     expect(stdout).toContain('WHAT EXISTS')

@@ -28,9 +28,10 @@ describe('TableDisplayService', () => {
     it('counts every part, splits each count by table, and prints a real zero', () => {
       const index = block(text(), 'WHAT EXISTS')
       expect(index).toMatch(/Columns +8 {3}3 on incident, 5 from task · 1 mandatory, 1 reference, 3 with choices/)
-      expect(index).toMatch(/Business rules +3 {3}2 on incident, 1 from task/)
+      expect(index).toMatch(/Business rules +3 {3}2 on incident, 1 from task · 69 more on global, not listed \(2 with an operation set; the rest only define functions\)/)
       expect(index).toMatch(/Data policies +1 {3}1 from task/)
-      expect(index).toMatch(/UI actions +2 {3}1 on incident, 1 global/)
+      expect(index).toMatch(/UI actions +1 {3}1 on incident · 45 more on global, not listed/)
+      expect(index).toContain('Items on global apply to every table. List them with: nex table incident --include-global')
       expect(index).toMatch(/Workflows \(legacy\) +0$/m)
       expect(index).toMatch(/Access controls +4 {3}3 on incident, 1 from task · 2 table-level, 2 field-level, 1 not consulted/)
       expect(index).toMatch(/Form sections +2 {3}2 on incident · Default view, 4 fields, other views: Self Service, Major incidents/)
@@ -87,7 +88,7 @@ describe('TableDisplayService', () => {
     })
 
     it('says when a child table has its own choice list or override for an inherited column', () => {
-      expect(columns()).toMatch(/state +State +integer +default 1 · overridden on incident · incident's own list: 1 New · 2 In Progress · 6 Resolved/)
+      expect(columns()).toMatch(/state +State +integer +default 1 · overridden on incident · incident's list: 1 New · 2 In Progress · 6 Resolved/)
     })
 
     it('folds the system columns into one line that names them', () => {
@@ -208,29 +209,58 @@ describe('TableDisplayService', () => {
   })
 
   describe('the byte limit', () => {
-    it('is 24000 by default, and the sample table fits', () => {
-      expect(DEFAULT_MAX_BYTES).toBe(24_000)
+    it('is 28000 by default, and the sample table fits', () => {
+      expect(DEFAULT_MAX_BYTES).toBe(28_000)
       expect(Buffer.byteLength(text())).toBeLessThan(DEFAULT_MAX_BYTES)
       expect(text()).not.toContain('NOT LISTED')
     })
 
-    it('drops whole parts, the form first and the columns last, and never cuts a list part-way', () => {
+    it('lists everything when everything fits exactly', () => {
       const full = text()
-      const size = Buffer.byteLength(full)
-      const tight = text({maxBytes: size - 100})
-      expect(tight).not.toContain('\nFORM SECTIONS')
-      expect(tight).toContain('\nCOLUMNS')
-      expect(tight).toContain('\nBUSINESS RULES')
-      // The parts still listed are whole.
-      expect(block(tight, 'COLUMNS')).toBe(block(full, 'COLUMNS'))
-      expect(block(tight, 'BUSINESS RULES')).toBe(block(full, 'BUSINESS RULES'))
+      expect(text({maxBytes: Buffer.byteLength(full) + 1})).toBe(full)
+    })
+
+    it('stays inside the limit, and never cuts a list part-way', () => {
+      const full = text()
+      const limit = Buffer.byteLength(full) - 100
+      const tight = text({maxBytes: limit})
+      expect(Buffer.byteLength(tight)).toBeLessThanOrEqual(limit)
+      expect(tight).toContain('NOT LISTED')
+      // Whatever is still listed is whole.
+      for (const title of ['COLUMNS', 'BUSINESS RULES', 'DATA POLICIES', 'ACCESS CONTROLS', 'UI POLICIES', 'FORM SECTIONS']) {
+        if (tight.includes(`\n${title}`)) expect(block(tight, title)).toBe(block(full, title))
+      }
+    })
+
+    it('gives the columns room first', () => {
+      const full = text()
+      const limit = Buffer.byteLength(text({brief: true})) + Buffer.byteLength(block(full, 'COLUMNS')) + 750
+      const output = text({maxBytes: limit})
+      expect(Buffer.byteLength(output)).toBeLessThanOrEqual(limit)
+      expect(block(output, 'COLUMNS')).toBe(block(full, 'COLUMNS'))
+    })
+
+    it('skips a part that does not fit and still lists the smaller ones after it', () => {
+      // Seen on a real incident table: 142 access controls and 92 UI actions overflowed, and dropping the small
+      // parts first to make room for them left only the columns.
+      const profile = incidentProfile()
+      const acl = profile.acls![0]
+      profile.acls = Array.from({length: 39}, (_unused, index) => ({...acl, name: `incident.field_with_a_long_name_${index}`, field: `field_with_a_long_name_${index}`, roles: ['a_role_with_a_long_name', 'another_role']}))
+      profile.facets.find(facet => facet.id === 'acls')!.total = 39
+      const everything = text({maxBytes: 1_000_000}, profile)
+      const without = Buffer.byteLength(everything) - Buffer.byteLength(block(everything, 'ACCESS CONTROLS'))
+      const output = text({maxBytes: without + 300}, profile)
+      expect(output).not.toContain('\nACCESS CONTROLS')
+      expect(output).toContain('\nFORM SECTIONS')
+      expect(output).toContain('\nUI POLICIES')
+      expect(block(output, 'NOT LISTED')).toMatch(/Access controls +39 +nex table incident --show acls/)
     })
 
     it('says what it left out, how many there are, and the command that lists them', () => {
       const tight = text({maxBytes: Buffer.byteLength(text()) - 100})
       const notListed = block(tight, 'NOT LISTED')
       expect(notListed).toMatch(/^NOT LISTED \(the output limit is \d+ bytes; they exist, and are counted above\)/m)
-      expect(notListed).toMatch(/Form sections +2 +nex table incident --show form/)
+      expect(notListed).toMatch(/^ {2}[A-Z][A-Za-z ()]+ +\d+ +nex table incident --show [a-z_]+$/m)
     })
 
     it('keeps the index and MORE whatever the limit: at the smallest one every list is dropped and counted', () => {
@@ -251,6 +281,70 @@ describe('TableDisplayService', () => {
       expect(Buffer.byteLength(output)).toBeLessThanOrEqual(DEFAULT_MAX_BYTES)
       expect(output).toMatch(/Business rules +403 +nex table incident --show business_rules/)
       expect(output).toContain('\nCOLUMNS')
+    })
+  })
+
+  describe('access controls on a table that has many', () => {
+    const many = () => {
+      const profile = incidentProfile()
+      const base = profile.acls![1]
+      profile.acls = [profile.acls![0], profile.acls![1], ...Array.from({length: 60}, (_unused, index) => ({...base, field: `f${index}`, name: `incident.f${index}`}))]
+      return profile
+    }
+
+    it('lists the table-level ones and the one for every field, and counts the rest with the command that lists them', () => {
+      const output = block(text({}, many()), 'ACCESS CONTROLS')
+      expect(output).toMatch(/incident +read +itil, sn_incident_read/)
+      expect(output).toMatch(/incident\.\* +write +itil/)
+      expect(output).not.toContain('incident.f7')
+      expect(output).toContain('60 more, for single fields or replaced by a nearer one, are not listed: nex table incident --show acls')
+    })
+
+    it('lists every one with --show', () => {
+      expect(text({show: ['acls']}, many())).toContain('incident.f59')
+    })
+  })
+
+  describe('what is defined on global', () => {
+    const withGlobal = () => {
+      const profile = incidentProfile()
+      const rule = profile.behavior!.find(item => item.category === 'business_rules')!
+      profile.behavior!.push(
+        {...rule, inherited: true, name: 'global events', summary: {operations: ['insert', 'update'], when: 'after'}, table: 'global'},
+        {...rule, inherited: true, name: 'getMyApprovals', summary: {when: 'before'}, table: 'global'},
+        {...rule, inherited: true, name: 'String functions', summary: {when: 'after'}, table: 'global'},
+      )
+      const facet = profile.facets.find(candidate => candidate.id === 'business_rules')!
+      Object.assign(facet, {byTable: [...facet.byTable, {count: 3, inherited: true, table: 'global'}], summary: undefined, total: 6})
+      return profile
+    }
+
+    it('lists a global rule that has an operation like any other, and names the function libraries on one line', () => {
+      const output = block(text({}, withGlobal()), 'BUSINESS RULES')
+      expect(output).toMatch(/after insert, update +global events +global/)
+      expect(output).toContain('2 on global with no operation set, which only define functions for other scripts: getMyApprovals, String functions')
+      expect(output).not.toMatch(/\(no operation\) +getMyApprovals/)
+    })
+
+    it('lists each of them with --show', () => {
+      expect(text({show: ['business_rules']}, withGlobal())).toMatch(/before \(no operation\) +getMyApprovals/)
+    })
+
+    it('counts them by table in the index, with no "not listed" note', () => {
+      const index = block(text({}, withGlobal()), 'WHAT EXISTS')
+      expect(index).toMatch(/Business rules +6 {3}2 on incident, 1 from task, 3 global/)
+      expect(index).not.toMatch(/Business rules.*not listed/)
+    })
+  })
+
+  describe('choices', () => {
+    it('says when a list only suggests, and when what is offered depends on another column', () => {
+      const profile = incidentProfile()
+      profile.columns!.find(column => column.name === 'close_notes')!.choices = {count: 2, kind: 'suggestion', table: 'task', values: [{label: 'Fixed', value: 'Fixed'}, {label: 'Replaced', value: 'Replaced'}]}
+      profile.columns!.find(column => column.name === 'hold_reason')!.choices!.dependsOn = 'state'
+      const output = block(text({}, profile), 'COLUMNS')
+      expect(output).toMatch(/close_notes .* suggestions, any text allowed: Fixed · Replaced/)
+      expect(output).toMatch(/hold_reason .* 1 Awaiting Caller · 5 Awaiting Change \(which are offered depends on state\)/)
     })
   })
 

@@ -17,23 +17,38 @@ export interface NextCommand {
   what: string
 }
 
-export const DEFAULT_MAX_BYTES = 24_000
 /**
- * When the lists do not fit the budget, whole parts fall back to their count line, in this order. The form goes
- * first and the columns last: a rule that rejects a save matters more to most tasks than where a field sits.
+ * Inside what Claude Code reads back from a shell command (30,000 characters). A real incident table, with 91
+ * columns, 70 business rules, 142 access controls and 15 UI policies, is about 38 KB at one line per item.
  */
-const DROP_ORDER: TableFacetId[] = ['form', 'ui_actions', 'client_scripts', 'ui_policies', 'state_models', 'workflows', 'flows', 'acls', 'data_policies', 'business_rules', 'columns']
+export const DEFAULT_MAX_BYTES = 28_000
+/**
+ * The order in which parts are given room when the lists do not all fit. A part that does not fit falls back to
+ * its count line, and the parts after it still get their turn: on a real table two large parts (access controls,
+ * UI actions) are what overflow, and dropping the small ones first to make room for them left only the columns.
+ * What a record is made of and what rejects or changes a save come first; where a field sits on a form and what
+ * buttons it has come last.
+ */
+const FILL_ORDER: TableFacetId[] = ['columns', 'business_rules', 'data_policies', 'ui_policies', 'client_scripts', 'flows', 'workflows', 'form', 'acls', 'ui_actions', 'state_models']
+/** Above this many, the brief lists the table-level access controls and counts the field-level ones. */
+const ACL_BRIEF_LIMIT = 40
 const CONDITION_WIDTH = 100
 const INLINE_CHOICES_WIDTH = 110
 
 const bytes = (lines: string[]): number => Buffer.byteLength(lines.join('\n'), 'utf8') + 1
 const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`
 const cut = (value: string, width: number | undefined): string => {
-  const flat = value.replaceAll(/\s+/g, ' ').trim()
+  // `^EQ` ends every encoded query the condition builder stores; it says nothing.
+  const flat = value.replaceAll(/\s+/g, ' ').trim().replace(/\^EQ$/, '')
   return width === undefined || flat.length <= width ? flat : `${flat.slice(0, width - 1)}…`
 }
 
+/** A business rule on `global` with no operation set: it runs on no record and only defines functions. */
+const library = (item: TableBehaviorSummary): boolean => item.category === 'business_rules' && item.table === 'global'
+  && !(Array.isArray(item.summary.operations) && item.summary.operations.length > 0) && !/display/.test(String(item.summary.when ?? ''))
 const pad = (value: string, width: number): string => (value.length >= width ? `${value} ` : value.padEnd(width))
+/** The first few view names; a real table has a dozen. */
+const views = (names: string[] | undefined): string => (!names || names.length === 0 ? '' : `${names.slice(0, 4).join(', ')}${names.length > 4 ? `, and ${names.length - 4} more` : ''}`)
 
 /**
  * Text for `nex table`: a discovery brief of one table.
@@ -58,7 +73,7 @@ export class TableDisplayService {
     const other = profile.form?.otherViews ?? []
     // Only a view the command can be asked for by name: core accepts letters, digits and underscores.
     const askable = other.filter(view => /^\w+$/.test(view.name))
-    if (askable.length > 0) next.push({command: `${bin} table ${table} --view ${askable[0].name}`, what: `the form in another view (${askable.map(view => view.name).join(', ')})`})
+    if (askable.length > 0) next.push({command: `${bin} table ${table} --view ${askable[0].name}`, what: `the form in another view: ${views(askable.map(view => view.name))}`})
     for (const parent of profile.table.ancestors.slice(0, 1)) next.push({command: `${bin} table ${parent.name}`, what: `the parent table, ${parent.label || parent.name}, on its own`})
     next.push({command: `${bin} table ${table} --show <part,...>`, what: 'parts in full, with uncut conditions; part names are in nex table --help'})
     return next
@@ -66,7 +81,7 @@ export class TableDisplayService {
 
   render(profile: TableProfileResult, options: TableDisplayOptions = {}): string[] {
     const full = Boolean(options.show && options.show.length > 0)
-    const head = [...this.identity(profile), '', ...this.index(profile)]
+    const head = [...this.identity(profile), '', ...this.index(profile, options.bin ?? 'nex')]
     if (options.brief) return [...head, '', ...this.more(profile, options)]
 
     const wanted = full ? options.show! : profile.facets.map(facet => facet.id)
@@ -74,38 +89,58 @@ export class TableDisplayService {
     for (const id of wanted) {
       const facet = profile.facets.find(candidate => candidate.id === id)
       if (!facet || facet.status === 'unavailable' || !facet.total) continue
-      const block = this.block(profile, facet, full)
+      const block = this.block(profile, facet, full, options.bin ?? 'nex')
       if (block.length > 0) blocks.set(id, block)
     }
 
     const tail = this.more(profile, options)
-    const dropped: TableFacet[] = []
-    if (!full) {
-      const budget = options.maxBytes ?? DEFAULT_MAX_BYTES
-      const size = (): number => bytes([...head, ...[...blocks.values()].flatMap(block => ['', ...block]), '', ...this.dropped(profile, dropped, options), '', ...tail])
-      for (const id of DROP_ORDER) {
-        if (size() <= budget) break
-        if (!blocks.has(id)) continue
-        blocks.delete(id)
-        dropped.push(profile.facets.find(facet => facet.id === id)!)
+    // The output exactly as it is printed, so that what is measured is what is sent. In the order of the index,
+    // whatever order the parts were asked for in.
+    const assemble = (listed: Map<TableFacetId, string[]>, left: TableFacet[]): string[] => {
+      const lines = [...head]
+      for (const facet of profile.facets) {
+        const block = listed.get(facet.id)
+        if (block) lines.push('', ...block)
+      }
+
+      const notListed = this.dropped(profile, left, options)
+      if (notListed.length > 0) lines.push('', ...notListed)
+      lines.push('', ...tail)
+      return lines
+    }
+
+    const budget = options.maxBytes ?? DEFAULT_MAX_BYTES
+    if (full || bytes(assemble(blocks, [])) <= budget) return assemble(blocks, [])
+
+    const facetOf = (id: TableFacetId): TableFacet => profile.facets.find(candidate => candidate.id === id)!
+    const kept = new Map<TableFacetId, string[]>()
+    let dropped: TableFacet[] = []
+    for (const id of FILL_ORDER) {
+      const block = blocks.get(id)
+      if (!block) continue
+      // Does it fit, with everything still waiting counted as not listed? A part that does not is skipped, and
+      // the smaller ones after it still get their turn.
+      const waiting = FILL_ORDER.slice(FILL_ORDER.indexOf(id) + 1).filter(other => blocks.has(other)).map(other => facetOf(other))
+      if (bytes(assemble(new Map([...kept, [id, block]]), [...dropped, ...waiting])) <= budget) kept.set(id, block)
+      else dropped.push(facetOf(id))
+    }
+
+    // Counting the waiting parts as not listed is the worst case. Now that it is known which are, a part that was
+    // skipped for want of a few bytes may fit after all.
+    for (const facet of dropped) {
+      const rest = dropped.filter(other => other !== facet)
+      if (bytes(assemble(new Map([...kept, [facet.id, blocks.get(facet.id)!]]), rest)) <= budget) {
+        kept.set(facet.id, blocks.get(facet.id)!)
+        dropped = rest
       }
     }
 
-    const lines = [...head]
-    // In the order of the index, whatever order the parts were asked for in.
-    for (const facet of profile.facets) {
-      const block = blocks.get(facet.id)
-      if (block) lines.push('', ...block)
-    }
-
-    const notListed = this.dropped(profile, dropped, options)
-    if (notListed.length > 0) lines.push('', ...notListed)
-    lines.push('', ...tail)
-    return lines
+    return assemble(kept, dropped)
   }
 
   private acls(acls: TableAcl[], full: boolean): string[] {
     const name = Math.min(Math.max(...acls.map(acl => acl.name.length), 4) + 2, 44)
+    const operation = Math.min(Math.max(...acls.map(acl => acl.operation.length), 5) + 2, 32)
     return acls.map(acl => {
       const notes = [
         acl.roles.length > 0 ? acl.roles.join(', ') : 'no role required',
@@ -116,7 +151,7 @@ export class TableDisplayService {
         acl.shadowed ? `not consulted: ${acl.shadowedBy} takes its place` : '',
         full ? acl.sysId : '',
       ].filter(Boolean)
-      return `  ${pad(acl.name, name)}${pad(acl.operation, 10)}${notes.join(' · ')}`
+      return `  ${pad(acl.name, name)}${pad(acl.operation, operation)}${notes.join(' · ')}`
     })
   }
 
@@ -140,13 +175,16 @@ export class TableDisplayService {
       let notes: string[] = []
       switch (item.category) {
         case 'business_rules': {
-          lead = pad([text('when'), list('operations')].filter(Boolean).join(' '), 30)
+          // A display rule runs when a form loads and has no operation. Any other rule with none set runs on no
+          // operation: on `global` that is a library of functions other scripts call.
+          lead = pad([text('when').replace('before_display', 'display'), list('operations') || (/display/.test(text('when')) ? '' : '(no operation)')].filter(Boolean).join(' '), 30)
           notes = [text('condition'), text('scriptCondition') ? `if ${text('scriptCondition')}` : '', s.aborts ? 'aborts the operation' : '']
           break
         }
 
         case 'client_scripts': {
-          lead = pad([text('type'), text('field')].filter(Boolean).join(' '), 30)
+          // The field matters to the types that watch one; an onLoad or onSubmit script keeps a stale value there.
+          lead = pad([text('type'), /onchange|oncelledit/i.test(text('type')) ? text('field') : ''].filter(Boolean).join(' '), 30)
           notes = [text('view') ? `view ${text('view')}` : '']
           break
         }
@@ -183,15 +221,30 @@ export class TableDisplayService {
     })
   }
 
-  private block(profile: TableProfileResult, facet: TableFacet, full: boolean): string[] {
+  private block(profile: TableProfileResult, facet: TableFacet, full: boolean, bin: string): string[] {
     const table = profile.table.name
     const where = facet.runs === 'server' ? ' (server)' : facet.runs === 'form' ? ' (form only)' : ''
     const title = `${facet.title.toUpperCase()}${where}`
     if (facet.id === 'columns') return profile.columns ? [title, ...this.columns(profile.columns, table, full)] : []
-    if (facet.id === 'acls') return profile.acls ? [title, ...this.acls(profile.acls, full)] : []
+    if (facet.id === 'acls') {
+      if (!profile.acls) return []
+      // A real table has over a hundred, nearly all for single fields. The brief lists the ones that decide access
+      // to the table and to every field without a rule of its own, and counts the rest.
+      const brief = !full && profile.acls.length > ACL_BRIEF_LIMIT
+      const listed = brief ? profile.acls.filter(acl => !acl.shadowed && (acl.field === undefined || acl.field === '*')) : profile.acls
+      const rest = profile.acls.length - listed.length
+      return [title, ...this.acls(listed, full), ...(rest > 0 ? [`  ${rest} more, for single fields or replaced by a nearer one, are not listed: ${bin} table ${table} --show acls`] : [])]
+    }
+
     if (facet.id === 'form') return profile.form ? [`${title}: ${profile.form.view.title || profile.form.view.name}${profile.form.inherited ? `, shown from ${profile.form.sectionsFrom}` : ''}`, ...this.form(profile.form)] : []
     const items = (profile.behavior ?? []).filter(item => item.category === facet.id)
-    return items.length > 0 ? [title, ...this.behavior(items, table, full)] : []
+    if (items.length === 0) return []
+    // With --include-global: a global business rule that has an operation set is a rule like any other. One that
+    // has none only defines functions; the brief names those on one line, and --show lists each.
+    const libraries = full ? [] : items.filter(item => library(item))
+    const listed = full ? items : items.filter(item => !library(item))
+    return [title, ...(listed.length > 0 ? this.behavior(listed, table, full) : []),
+      ...(libraries.length > 0 ? [`  ${libraries.length} on global with no operation set, which only define functions for other scripts: ${libraries.map(item => item.name).join(', ')}`] : [])]
   }
 
   private columns(columns: EffectiveColumn[], table: string, full: boolean): string[] {
@@ -214,7 +267,7 @@ export class TableDisplayService {
           column.active ? '' : 'inactive',
           column.default ? `default ${column.default.dynamic ? (/^javascript:/i.test(column.default.value) ? '(script)' : '(dynamic)') : cut(column.default.value, 40)}` : '',
           column.overriddenOn ? `overridden on ${column.overriddenOn}` : '',
-          choices ? `${choices.table === column.definedOn ? '' : `${choices.table}'s own list: `}${inline ? values : plural(choices.count, 'choice')}` : '',
+          choices ? `${choices.kind === 'suggestion' ? 'suggestions, any text allowed: ' : ''}${choices.table === column.definedOn ? '' : `${choices.table}'s list: `}${inline ? values : plural(choices.count, choices.kind === 'suggestion' ? 'suggestion' : 'choice')}${choices.dependsOn ? ` (which are offered depends on ${choices.dependsOn})` : ''}` : '',
         ].filter(Boolean)
         lines.push(`    ${pad(column.name, name)}${pad(cut(column.label, label - 2), label)}${pad(type, 22)}${notes.join(' · ')}`.trimEnd())
       }
@@ -268,7 +321,7 @@ export class TableDisplayService {
     return lines
   }
 
-  private index(profile: TableProfileResult): string[] {
+  private index(profile: TableProfileResult, bin: string): string[] {
     const table = profile.table.name
     const line = (facet: TableFacet, indent: string): string => {
       const title = pad(`${indent}${facet.title}`, 24)
@@ -277,19 +330,23 @@ export class TableDisplayService {
       const s = facet.summary ?? {}
       const extra = facet.id === 'columns' ? [`${s.mandatory} mandatory`, `${s.reference} reference`, `${s.withChoices} with choices`]
         : facet.id === 'acls' ? [`${s.tableLevel} table-level`, `${s.fieldLevel} field-level`, ...(Number(s.shadowed) > 0 ? [`${s.shadowed} not consulted`] : [])]
-          : facet.id === 'form' ? [`${s.view}`, `${s.fields} fields`, ...((s.otherViews as string[] | undefined)?.length ? [`other views: ${(s.otherViews as string[]).join(', ')}`] : [])]
-            : []
+          : facet.id === 'form' ? [`${s.view}`, `${s.fields} fields`, ...(views(s.otherViews as string[] | undefined) ? [`other views: ${views(s.otherViews as string[] | undefined)}`] : [])]
+            // Defined on `global`, which applies to every table: counted here, listed with --include-global.
+            : Number(s.globalNotListed) > 0 ? [`${s.globalNotListed} more on global, not listed${facet.id === 'business_rules' ? ` (${s.globalWithOperation} with an operation set; the rest only define functions)` : ''}`]
+              : []
       const count = `${facet.total ?? 0}${facet.atLeast ? '+' : ''}`.padStart(4)
       const detail = [split.join(', '), extra.join(', ')].filter(Boolean).join(' · ')
       return `${title}${count}   ${detail}${facet.status === 'partial' && facet.reason ? `   (incomplete: ${facet.reason})` : ''}`.trimEnd()
     }
 
     const group = (runs: TableFacet['runs']): TableFacet[] => profile.facets.filter(facet => facet.runs === runs)
+    const hasGlobal = profile.facets.some(facet => Number(facet.summary?.globalNotListed) > 0)
     const lines = ['WHAT EXISTS (active items; an inherited item applies to this table\'s records too)']
     for (const facet of group('n/a').filter(candidate => candidate.id === 'columns')) lines.push(line(facet, '  '))
     if (group('server').length > 0) lines.push('  On the server: met by API calls and imports as well as forms', ...group('server').map(facet => line(facet, '    ')))
     if (group('form').length > 0) lines.push('  In a form only: an API call or an import does not meet these', ...group('form').map(facet => line(facet, '    ')))
     for (const facet of group('n/a').filter(candidate => candidate.id !== 'columns')) lines.push(line(facet, '  '))
+    if (hasGlobal) lines.push(`  Items on global apply to every table. List them with: ${bin} table ${table} --include-global`)
     for (const warning of profile.warnings.filter(candidate => !profile.facets.some(facet => facet.reason?.includes(candidate.message)))) lines.push(`  Note: ${warning.message}`)
     return lines
   }

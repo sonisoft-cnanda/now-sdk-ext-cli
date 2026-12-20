@@ -1,5 +1,8 @@
  
 
+/** Pads to a column width, and keeps one space when the value is as wide as the column or wider. */
+const fit = (value: string, width: number): string => (value.length >= width ? `${value} ` : value.padEnd(width))
+
 export class QueryDisplayService {
   /**
    * Format app search results for display.
@@ -85,9 +88,9 @@ export class QueryDisplayService {
     for (const field of fields) {
       lines.push(
         "  " +
-          (field.name || "").padEnd(25) +
-          (field.label || "").padEnd(25) +
-          (field.internalType || field.type || "").padEnd(15) +
+          fit(field.name || "", 25) +
+          fit(field.label || "", 25) +
+          fit(field.internalType || field.type || "", 15) +
           String(field.maxLength ?? "").padEnd(12) +
           String(field.mandatory ?? false).padEnd(12) +
           String(field.readOnly ?? false)

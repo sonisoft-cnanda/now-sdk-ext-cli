@@ -14,7 +14,9 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
   static description = 'Returns the configuration that can act on a table, by category: business_rules, client_scripts, ui_actions, ' +
     'ui_policies, data_policies, workflows, flows and state_models. Active items are returned, including those that ' +
     'apply from a parent table; --no-include-inherited leaves those out and --include-inactive adds inactive and ' +
-    'draft ones. Conditions describe configuration, not a prediction of execution: nothing is evaluated.\n\n' +
+    'draft ones. Business rules defined on the global table apply to every table and are left out unless ' +
+    '--include-global is given: an out-of-box instance has about 70, nearly all of which only define functions. ' +
+    'Conditions describe configuration, not a prediction of execution: nothing is evaluated.\n\n' +
     'Each category returns up to --limit items (50 by default, 200 at most). When more remain, the category carries ' +
     'a cursor: pass it back with --cursor and that one --category. The whole response is held to --max-bytes (65536 ' +
     'by default); what does not fit is left out with a warning and a reference to fetch with nex behavior details. ' +
@@ -29,6 +31,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
     ...behaviorFlags,
     category: Flags.option({ description: 'Category to inspect; repeat to select several, default all', multiple: true, options: BEHAVIOR_CATEGORIES })(),
     cursor: Flags.string({ description: 'Continuation token; requires exactly one --category and the same filters' }),
+    'include-global': Flags.boolean({ allowNo: true, description: 'Items defined on the global table, which apply to every table. --include-global adds the business rules on it; --no-include-global leaves out its UI actions too. Default: UI actions on global are returned, business rules on global are not' }),
     'include-inactive': Flags.boolean({ default: false, description: 'Also list inactive items (each item carries active: true or false), and unpublished drafts where the category has them' }),
     'include-inherited': Flags.boolean({ allowNo: true, default: true, description: 'Include applicable ancestor behavior' }),
     limit: Flags.integer({ default: 50, description: 'Maximum items per category, 1 to 200', max: 200, min: 1 }),
@@ -63,6 +66,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
     if (flags.cursor && flags.category?.length !== 1) this.error('--cursor requires exactly one --category')
     const result = await new TableBehaviorDiscovery(this.instance).discoverTableBehavior(flags.table, {
       ...behaviorOptions(flags), categories: flags.category, cursors: flags.cursor && flags.category ? { [flags.category[0]]: flags.cursor } : undefined,
+      ...(flags['include-global'] === undefined ? {} : { includeGlobal: flags['include-global'] }),
       includeInactive: flags['include-inactive'], includeInherited: flags['include-inherited'], limit: flags.limit, name: flags.name,
       sysIds: flags['sys-id'],
     })

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable perfectionist/sort-objects */
  
-import {Args, Command, Flags} from '@oclif/core'
+import {Args, Command, Errors, Flags} from '@oclif/core'
 import { EffectiveSchema, Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
@@ -114,6 +114,8 @@ static summary = 'Show one column of a table: type, length, mandatory, read-only
       }
 
     } catch (error) {
+      // An error this command raised on purpose is printed once, by oclif: it is not also logged at error.
+      if (error instanceof Errors.CLIError) throw error;
       this._logger.error("Error occurred when explaining field.", error as Error);
       this.error(error as Error);
     }
