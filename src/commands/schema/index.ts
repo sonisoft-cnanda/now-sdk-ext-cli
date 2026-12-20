@@ -12,7 +12,7 @@ export class Schema extends AuthenticatedCommand<typeof Schema> {
 
   static args = {
   }
-static description = 'Lists the columns defined on the table itself. Columns inherited from a parent table are not included: ' +
+static description = 'Lists the columns defined on the table itself, up to 500. Columns inherited from a parent table are not included: ' +
     'the output names the parent as Super Class, and running the command on that table lists them. An incident ' +
     'inherits number, state, priority and short_description from task.\n\n' +
     'The optional sections appear in --json output only; the text table shows the columns:\n' +
@@ -78,6 +78,7 @@ static guide: CommandGuide = {
       {command: 'schema field', for: 'one column in depth, with its choice values'},
       {command: 'behavior', for: 'business rules, client scripts, policies and flows on the table'},
       {command: 'query', for: 'the records in the table'},
+      {command: 'query', for: 'finding a table by its label: --table sys_db_object --query "labelLIKE<text>" --fields name,label,super_class.name'},
     ],
   }
 static summary = 'Show the columns (fields) defined on a table: name, type, length, mandatory, read-only.'

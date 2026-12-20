@@ -26,7 +26,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
     ...behaviorFlags,
     category: Flags.option({ description: 'Category to inspect; repeat to select several, default all', multiple: true, options: BEHAVIOR_CATEGORIES })(),
     cursor: Flags.string({ description: 'Continuation token; requires exactly one --category and the same filters' }),
-    'include-inactive': Flags.boolean({ default: false, description: 'Include inactive/published and draft candidates when discoverable' }),
+    'include-inactive': Flags.boolean({ default: false, description: 'Also list inactive items (each item carries active: true or false), and unpublished drafts where the category has them' }),
     'include-inherited': Flags.boolean({ allowNo: true, default: true, description: 'Include applicable ancestor behavior' }),
     limit: Flags.integer({ default: 50, description: 'Maximum items per category, 1 to 200', max: 200, min: 1 }),
     name: Flags.string({ description: 'Metadata name contains this text' }),
@@ -36,7 +36,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
   static guide: CommandGuide = {
     effect: 'read',
     keywords: ['business rules', 'client scripts', 'ui actions', 'ui policies', 'data policies', 'flows', 'workflows', 'triggers', 'automation', 'state model'],
-    output: '{table, ancestors[], requestedDetails[], categories[{category, status, items[], warnings[], nextCursor}], dependencies[], warnings[], visibility}',
+    output: '{table, ancestors[], requestedDetails[], categories[{category, status, items[{name, active, inherited, table, scope, reference, configuration, scriptFields[], warnings[]}], warnings[], nextCursor}], dependencies[], warnings[], visibility}',
     seeAlso: ['behavior details', 'schema', 'acl list', 'flow definition'],
     useFor: [
       'which business rules, client scripts, UI actions or policies exist on a table',

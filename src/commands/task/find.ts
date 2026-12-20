@@ -29,7 +29,7 @@ static examples = [
       description: 'Find a change request by number',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -n INC0010001 --json',
+      command: '<%= config.bin %> <%= command.id %> --number INC0010001 --table incident --json',
       description: 'Find an incident and output as JSON',
     },
   ]
