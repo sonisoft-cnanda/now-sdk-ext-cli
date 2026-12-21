@@ -14,7 +14,15 @@ const aggregate = jest.fn<(options: AggregateQueryOptions) => Promise<AggregateR
 const groupBy = jest.fn<(options: AggregateQueryOptions) => Promise<GroupedAggregateResult>>()
 const schemaRead = jest.fn<(table: string) => Promise<EffectiveSchemaResult>>()
 
+// Core's own field parser and check run for real; only the schema they read is the test's.
+const realCore = await import('@sonisoft/now-sdk-ext-core')
 jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
+  checkFields: realCore.checkFields,
+  conditions: realCore.conditions,
+  fieldList: realCore.fieldList,
+  nearestColumn: realCore.nearestColumn,
+  queryFieldReader: () => (table: string) => schemaRead(table, {includeInactive: true, inlineChoices: 0}),
+  queryFields: realCore.queryFields,
   AggregateQuery: jest.fn().mockImplementation(() => ({ aggregate, count, groupBy })),
   EffectiveSchema: jest.fn().mockImplementation(() => ({ read: schemaRead })),
   isPolicyRefusal: () => false,
