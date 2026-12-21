@@ -112,7 +112,8 @@ maybe('nex auth delete', () => {
     expect(result.code).toBe(0)
     expect(JSON.parse(result.stdout)).toEqual({alias: 'qa', all: false})
     expect(result.stdout).not.toContain('not-a-real-password')
-    expect(result.stderr).toBe('')
+    // The file store warns on stderr that it is not encrypted; nothing else belongs there.
+    expect(result.stderr.split('\n').filter(line => line.trim() && !line.startsWith('[sn-credstore]'))).toEqual([])
     expect(stored()).toEqual(['dev'])
   })
 
