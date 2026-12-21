@@ -130,7 +130,8 @@ maybe('the command line, before any credential', () => {
     it('a flag value its parser refuses, in text and in --json mode', async () => {
       const text = await nex(['query', 'incident', '--limit', 'abc'])
       expect(text.code).toBe(2)
-      expect(text.stderr).toContain('The value of --limit was not accepted. Expected an integer but received: abc')
+      // The terminal wraps the message, so it is compared without the line breaks and their margin.
+      expect(text.stderr.replaceAll(/\s*\n\s*›\s*/g, ' ')).toContain('The value of --limit was not accepted. Expected an integer but received: abc')
       expect(text.stderr).toContain('Usage: nex query')
       const json = await nex(['query', 'incident', '--limit', 'abc', '--json'])
       expect(json.code).toBe(2)
