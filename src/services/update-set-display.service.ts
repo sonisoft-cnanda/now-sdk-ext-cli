@@ -1,3 +1,5 @@
+import { referenceText } from '../common/reference-value.js'
+
  
 
 export class UpdateSetDisplayService {
@@ -32,7 +34,8 @@ export class UpdateSetDisplayService {
   formatCreateResult(result: any, jsonOutput: boolean): string[] {
     if (jsonOutput) {
       return [JSON.stringify({
-        ...(result.application === undefined ? {} : {application: result.application}),
+        // The scope's sys_id, or global: a string, as the help says, and not the reference object the API returns.
+        ...(result.application === undefined ? {} : {application: referenceText(result.application)}),
         name: result.name,
         state: result.state,
         sys_id: result.sys_id,
@@ -45,7 +48,7 @@ export class UpdateSetDisplayService {
     lines.push(`  Name:    ${result.name}`)
     lines.push(`  Sys ID:  ${result.sys_id}`)
     lines.push(`  State:   ${result.state}`)
-    if (result.application !== undefined) lines.push(`  Application: ${result.application}`)
+    if (result.application !== undefined) lines.push(`  Application: ${referenceText(result.application)}`)
 
     return lines
   }

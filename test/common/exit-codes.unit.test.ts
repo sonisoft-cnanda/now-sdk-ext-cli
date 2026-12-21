@@ -1,7 +1,8 @@
-import {afterEach, describe, expect, it} from '@jest/globals'
+import {afterEach, describe, expect, it, jest} from '@jest/globals'
 import {Errors} from '@oclif/core'
 
 import {applyExitCode, EXIT, exitCodeFor, usageError} from '../../src/common/exit-codes.js'
+import {NexCommand} from '../../src/common/nex-command.js'
 
 const withCode = (code: string, exit?: number): Error => new Errors.CLIError('failed', {code, ...(exit === undefined ? {} : {exit})})
 /** Shaped like oclif's parse errors, whose classes are not exported. */
@@ -70,5 +71,34 @@ describe('exit codes', () => {
     applyExitCode(plain, false)
     expect((plain as unknown as {oclif: {exit: number}}).oclif.exit).toBe(1)
     expect(applyExitCode(undefined, false)).toBe(1)
+  })
+
+  describe('this.exit(n) under --json', () => {
+    class Ends extends NexCommand {
+      static enableJsonFlag = true
+      async run(): Promise<{success: boolean}> {
+        this.exit(1)
+        return {success: false}
+      }
+    }
+
+    it('prints no second document: the command has already printed its result', async () => {
+      // Seen on a real instance: a failed nex script-sync push --json printed its result and then
+      // {"error": {"code": "EEXIT"}}, and stdout no longer parsed.
+      const logJson = jest.spyOn(Ends.prototype, 'logJson').mockImplementation(() => {})
+      const before = process.exitCode
+      try {
+        await expect(Ends.run(['--json'])).rejects.toMatchObject({code: 'EEXIT', oclif: {exit: 1}})
+        expect(logJson).not.toHaveBeenCalled()
+        expect(process.exitCode).toBe(1)
+      } finally {
+        process.exitCode = before
+        logJson.mockRestore()
+      }
+    })
+
+    it('still ends with the code in text mode', async () => {
+      await expect(Ends.run([])).rejects.toMatchObject({code: 'EEXIT', oclif: {exit: 1}})
+    })
   })
 })

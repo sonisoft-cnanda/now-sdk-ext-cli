@@ -4,6 +4,7 @@ import { TaskOperations } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { usageError } from '../../common/exit-codes.js'
 import { isNilOrEmpty } from '../../common/utils.js'
 import { TaskDisplayService } from '../../services/task-display.service.js'
 
@@ -15,7 +16,7 @@ static description = 'Looks the incident up by --number, then sets state to 7 (C
     'close_code to --close-code. Incidents only: the table is always incident. It fails when no incident has that ' +
     'number.\n\n' +
     'The current state is not checked first: an incident that was never resolved is closed directly if the ' +
-    'instance accepts it. If the instance requires a close code, pass --close-code with one of its choice values. ' +
+    'instance accepts it. --close-code is checked against the instance\'s own list for incident.close_code before anything is written: a value or a label on the list is accepted, anything else is refused with the values named (nex metadata choice get incident close_code lists them). The values differ between releases. ' +
     'To set Resolved (6) and not Closed, use nex task resolve.\n\n' +
     '--json returns the updated record with stored values, not labels; text output shows its number, sys_id and ' +
     'state.'
@@ -25,13 +26,13 @@ static examples = [
       description: 'Close an incident with close notes',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -n INC0010001 --notes "Closed" --close-code "Solved (Permanently)"',
+      command: '<%= config.bin %> <%= command.id %> -n INC0010001 --notes "Closed" --close-code "Known error"',
       description: 'Close with a specific close code',
     },
   ]
 static flags = {
     'close-code': Flags.string({
-      description: 'Value for close_code, sent as given',
+      description: 'Value (or label) of a close code this instance offers; checked before anything is written',
       required: false,
     }),
     'notes': Flags.string({
@@ -60,6 +61,13 @@ static guide: CommandGuide = {
     ],
   }
 static summary = 'Close an incident by number: set state Closed (7) with close notes.'
+
+  /** Empty notes are a usage error, said before a credential is looked for or the incident is looked up. */
+  protected checkInput(): void {
+    if (!String(this.flags.notes ?? '').trim()) {
+      throw usageError('--notes is empty. Close notes are required.', [`${this.config.bin} task close --number <number> --notes "<what was done>"`])
+    }
+  }
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Close)

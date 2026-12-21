@@ -1,3 +1,5 @@
+import { referenceText } from '../common/reference-value.js'
+
  
 
 export class TaskDisplayService {
@@ -21,39 +23,39 @@ export class TaskDisplayService {
     lines.push("─".repeat(60));
 
     if (result.number) {
-      lines.push(`  Number:            ${result.number}`);
+      lines.push(`  Number:            ${referenceText(result.number)}`);
     }
 
     if (result.sys_id) {
-      lines.push(`  Sys ID:            ${result.sys_id}`);
+      lines.push(`  Sys ID:            ${referenceText(result.sys_id)}`);
     }
 
     if (result.short_description) {
-      lines.push(`  Description:       ${result.short_description}`);
+      lines.push(`  Description:       ${referenceText(result.short_description)}`);
     }
 
     if (result.state) {
-      lines.push(`  State:             ${result.state}`);
+      lines.push(`  State:             ${referenceText(result.state)}`);
     }
 
     if (result.priority) {
-      lines.push(`  Priority:          ${result.priority}`);
+      lines.push(`  Priority:          ${referenceText(result.priority)}`);
     }
 
     if (result.assigned_to) {
-      lines.push(`  Assigned To:       ${result.assigned_to}`);
+      lines.push(`  Assigned To:       ${referenceText(result.assigned_to)}`);
     }
 
     if (result.assignment_group) {
-      lines.push(`  Assignment Group:  ${result.assignment_group}`);
+      lines.push(`  Assignment Group:  ${referenceText(result.assignment_group)}`);
     }
 
     if (result.opened_at) {
-      lines.push(`  Opened At:         ${result.opened_at}`);
+      lines.push(`  Opened At:         ${referenceText(result.opened_at)}`);
     }
 
     if (result.sys_class_name) {
-      lines.push(`  Class:             ${result.sys_class_name}`);
+      lines.push(`  Class:             ${referenceText(result.sys_class_name)}`);
     }
 
     lines.push("─".repeat(60));
@@ -82,27 +84,27 @@ export class TaskDisplayService {
     lines.push("─".repeat(60));
 
     if (result.number) {
-      lines.push(`  Number:      ${result.number}`);
+      lines.push(`  Number:      ${referenceText(result.number)}`);
     }
 
     if (result.sys_id) {
-      lines.push(`  Sys ID:      ${result.sys_id}`);
+      lines.push(`  Sys ID:      ${referenceText(result.sys_id)}`);
     }
 
     if (result.state) {
-      lines.push(`  State:       ${result.state}`);
+      lines.push(`  State:       ${referenceText(result.state)}`);
     }
 
     if (result.approval) {
-      lines.push(`  Approval:    ${result.approval}`);
+      lines.push(`  Approval:    ${referenceText(result.approval)}`);
     }
 
     if (result.assigned_to) {
-      lines.push(`  Assigned To: ${result.assigned_to}`);
+      lines.push(`  Assigned To: ${referenceText(result.assigned_to)}`);
     }
 
     if (result.assignment_group) {
-      lines.push(`  Group:       ${result.assignment_group}`);
+      lines.push(`  Group:       ${referenceText(result.assignment_group)}`);
     }
 
     lines.push("─".repeat(60));

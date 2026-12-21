@@ -127,6 +127,15 @@ maybe('the command line, before any credential', () => {
       expect(result.stderr).not.toMatch(/credential/i)
     })
 
+    it.each([['resolve'], ['close']])('nex task %s with empty notes', async verb => {
+      const result = await nex(['task', verb, '--number', 'INC0010001', '--notes', ''])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('--notes is empty')
+      expect(result.stderr).not.toMatch(/credential/i)
+      // One error, and no log lines ahead of it.
+      expect(result.stderr).not.toMatch(/^\d{4}-\d{2}-\d{2} /m)
+    })
+
     it('nex metadata choice get with the table and no column', async () => {
       const result = await nex(['metadata', 'choice', 'get', 'incident'])
       expect(result.code).toBe(2)

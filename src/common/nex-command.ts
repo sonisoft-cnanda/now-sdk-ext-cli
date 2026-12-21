@@ -17,6 +17,15 @@ const INTERNAL = new Set(['nexUsage', 'parse', 'showHelp'])
  */
 export abstract class NexCommand extends Command {
   protected async catch(error: Error & {exitCode?: number}): Promise<unknown> {
+    // this.exit(n) is how a command ends with a code after printing its own result. Under --json oclif's catch
+    // printed a second document for it ({"error": {"code": "EEXIT"}}) after the result, and stdout no longer
+    // parsed. Seen on a real instance after a failed nex script-sync push --json.
+    if ((error as {code?: string}).code === 'EEXIT') {
+      const code = (error as {oclif?: {exit?: number}}).oclif?.exit
+      if (typeof code === 'number' && this.jsonEnabled()) process.exitCode = code
+      throw error
+    }
+
     this.prepareError(error)
     return super.catch(error)
   }
