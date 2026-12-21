@@ -138,6 +138,22 @@ maybe('the command line, before any credential', () => {
       expect(JSON.parse(json.stdout).error.message).toContain('The value of --limit was not accepted')
     })
 
+    it('nex task assign with neither a user nor a group', async () => {
+      const result = await nex(['task', 'assign', '--number', 'INC0010001'])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('Give --user, --group, or both')
+      expect(result.stderr).not.toMatch(/credential/i)
+    })
+
+    it('nex table with neither a table nor --search, and with both', async () => {
+      const neither = await nex(['table'])
+      expect(neither.code).toBe(2)
+      expect(neither.stderr).toContain('Name a table, or search for one.')
+      const both = await nex(['table', 'incident', '--search', 'inc'])
+      expect(both.code).toBe(2)
+      expect(both.stderr).toContain('--search finds tables')
+    })
+
     it.each([['resolve'], ['close']])('nex task %s with empty notes', async verb => {
       const result = await nex(['task', verb, '--number', 'INC0010001', '--notes', ''])
       expect(result.code).toBe(2)
