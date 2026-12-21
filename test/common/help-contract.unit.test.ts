@@ -216,7 +216,8 @@ maybe('help contract', () => {
 
     it('the commands agents confuse have a guide that names the alternative', () => {
       // The general commands, and the pairs where an agent has to choose.
-      const routed = ['query', 'exec', 'schema', 'schema:field', 'query:columns', 'behavior', 'log', 'query:syslog',
+      // query:columns left this list when it became a hidden, deprecated spelling of schema --search.
+      const routed = ['query', 'exec', 'schema', 'schema:field', 'table', 'instance', 'behavior', 'log', 'query:syslog',
         'aggregate:count', 'search', 'task:find', 'update-set:use', 'update-set:current', 'bulk:update', 'batch:create']
       const unrouted = routed.filter(id => {
         const guide = commands.find(command => command.id === id)?.guide as undefined | {seeAlso?: unknown[]; useInstead?: unknown[]}

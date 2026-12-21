@@ -13,9 +13,12 @@ import { QueryDisplayService } from '../../services/query-display.service.js'
 export class QueryColumns extends AuthenticatedCommand<typeof QueryColumns> {
 
   static args = {table: tableArg}
-static description = 'Makes the same request as nex schema and prints the same columns: name, label, type, maximum length, mandatory ' +
-    'and read-only. What it adds is --search, which keeps the columns whose name or label contains the text, ' +
-    'ignoring case. Without --search, prefer nex schema: it also shows which table defines each column.\n\n' +
+// nex schema --search does the same and is the command the help names. This one still works, and says so.
+static deprecationOptions = {to: 'schema --search'}
+static description = 'Deprecated: use nex schema <table> --search <text>, which does the same and also shows which table defines ' +
+    'each column.\n\n' +
+    'Prints the columns of a table: name, label, type, maximum length, mandatory and read-only. --search keeps the ' +
+    'columns whose name or label contains the text, ignoring case.\n\n' +
     'Inherited columns are included: an incident lists number, state, priority and short_description from task, ' +
     'and --search finds them.\n\n' +
     '--json adds, for each column, the table that defines it, its reference table, default and choices.';
@@ -66,7 +69,9 @@ static guide: CommandGuide = {
       {command: 'query', for: 'the records in the table'},
     ],
   }
-  static positionalFlags = {table: true}
+static hidden = true
+static positionalFlags = {table: true}
+  static state = 'deprecated'
 static summary = 'Search a table\'s columns by name or label. For the full list, prefer nex schema.'
 
   async run(): Promise<void> {

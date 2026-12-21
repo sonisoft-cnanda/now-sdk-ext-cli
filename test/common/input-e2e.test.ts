@@ -51,12 +51,29 @@ maybe('the command line, before any credential', () => {
       ['metadata layout get --table incident --view ess'],
       ['metadata layout get --section 0123456789abcdef0123456789abcdef'],
       ['table incident --show acls,form'],
+      ['schema incident --search state'],
+      ['schema incident -s state --own'],
+      ['query columns incident --search state'],
       ['instance'],
     ])('nex %s', async line => {
       const result = await nex(line.split(' '))
       expect(result.stderr).toMatch(/credential/i)
       expect(result.code).toBe(3)
     })
+  })
+
+  it('nex query columns still runs, and says what replaces it', async () => {
+    const result = await nex(['query', 'columns', 'incident', '--search', 'state'])
+    expect(result.code).toBe(3)
+    // oclif wraps the notice and marks each line; read it as one sentence.
+    const notice = result.stderr.replaceAll(/\s*›\s*/g, ' ').replaceAll(/\s+/g, ' ')
+    expect(notice).toContain('The "query columns" command has been deprecated. Use "schema --search" instead.')
+  })
+
+  it('nex query columns is not in the root help, and nex schema names --search', async () => {
+    const root = await nex(['--help'])
+    expect(root.stdout).not.toMatch(/^ {2}query columns/m)
+    expect(root.stdout).toMatch(/^ {2}schema .*--search/m)
   })
 
   describe('refused as a usage error (exit 2), without asking for a credential', () => {

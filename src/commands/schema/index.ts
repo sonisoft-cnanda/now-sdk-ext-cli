@@ -25,8 +25,14 @@ static description = 'Lists every column a record of the table has: the ones the
     '  --include-relationships   reference columns and the tables they point to\n' +
     '  --include-ui-policies     UI policies on the table (name and active)\n' +
     '  --include-business-rules  business rules on the table (name, when, active)\n\n' +
+    '--search keeps the columns whose name or label contains the text, ignoring case: nex schema incident --search ' +
+    'state finds state and incident_state.\n\n' +
     'For rules, policies, access controls and the form as well, in one call, use nex table.';
 static examples = [
+    {
+      description: 'Find a column by part of its name or label, inherited ones included',
+      command: '<%= config.bin %> <%= command.id %> incident --search state',
+    },
     {
       description: 'Discover incident table schema',
       command: '<%= config.bin %> <%= command.id %> --table incident',
@@ -67,6 +73,11 @@ static flags = {
       required: false,
       default: false,
     }),
+    'search': Flags.string({
+      char: 's',
+      description: 'Only the columns whose name or label contains this text, ignoring case',
+      required: false,
+    }),
     'json': Flags.boolean({
       char: 'j',
       description: 'Output results as JSON',
@@ -78,10 +89,11 @@ static guide: CommandGuide = {
     effect: 'read',
     keywords: ['columns', 'fields', 'dictionary', 'describe', 'structure', 'data types'],
     output: '{table, label, superClass, fields[{name, label, internalType, maxLength, mandatory, readOnly, definedOn, inherited, referenceTable, defaultValue, default, overriddenOn, choices{count, table, values[]}}], counts, status, warnings[]}',
-    seeAlso: ['schema field', 'query columns', 'metadata column add'],
+    seeAlso: ['table', 'schema field', 'metadata column add'],
     useFor: [
       'what columns (fields) a table has, and their data types',
       'checking a column name or type before writing a query or a script',
+      'finding a column by part of its name or label (--search)',
       'what table a reference column points to',
     ],
     useInstead: [
@@ -116,7 +128,12 @@ static summary = 'List the columns (fields) of a table, inherited ones included,
       // The columns a record of the table has: its own and the ones it inherits, each with the table that defines
       // it. The older reader returned only the table's own, which for incident left out state, priority and number.
       const effective = await new EffectiveSchema(this.instance).read(flags.table, {ownOnly: flags.own});
-      const schema: Record<string, unknown> = {...toSchemaDocument(effective)};
+      const document = toSchemaDocument(effective);
+      const wanted = flags.search?.trim().toLowerCase();
+      // --search keeps the columns whose name or label contains the text. It is what nex query columns was for.
+      const schema: Record<string, unknown> = wanted
+        ? {...document, fields: document.fields.filter(field => field.name.toLowerCase().includes(wanted) || field.label.toLowerCase().includes(wanted)), search: flags.search, totalFields: document.fields.length}
+        : {...document};
       // The optional sections still come from the older reader, for the table itself.
       if (Object.values(options).some(Boolean)) {
         const extra = await schemaDiscovery.discoverTableSchema(flags.table, options) as unknown as Record<string, unknown>;

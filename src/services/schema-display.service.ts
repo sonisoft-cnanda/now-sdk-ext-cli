@@ -100,6 +100,10 @@ export class SchemaDisplayService {
       lines.push(`  Super Class:  ${schema.superClass}`);
     }
 
+    if (schema.search !== undefined) {
+      lines.push(`  Search:       "${schema.search}" (${schema.fields?.length ?? 0} of ${schema.totalFields} columns)`);
+    }
+
     if (schema.fields && schema.fields.length > 0) {
       // Where the columns come from: the table's own, then each table it inherits from.
       const owners: string[] = [...new Set<string>(schema.fields.map((field: any) => field.definedOn).filter(Boolean))];
@@ -133,7 +137,7 @@ export class SchemaDisplayService {
 
       lines.push("  " + "\u2500".repeat(owners.length > 0 ? 110 : 90));
     } else {
-      lines.push("\n  No fields found.");
+      lines.push(schema.search === undefined ? "\n  No fields found." : `\n  No column of ${schema.table} has "${schema.search}" in its name or label.`);
     }
 
     // A read that was cut short or failed: the list above is then not the whole story.

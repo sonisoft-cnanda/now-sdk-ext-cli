@@ -342,6 +342,25 @@ describe('SchemaDisplayService', () => {
     })
   })
 
+  describe('a search', () => {
+    const found = {
+      fields: [{definedOn: 'task', inherited: true, internalType: 'integer', label: 'State', mandatory: false, maxLength: 40, name: 'state', readOnly: false}],
+      label: 'Incident', search: 'stat', superClass: 'task', table: 'incident', totalFields: 88, warnings: [],
+    }
+
+    it('says what was searched for and how many of the table\'s columns matched', () => {
+      const output = service.formatTableSchema(found, false).join('\n')
+      expect(output).toContain('Search:       "stat" (1 of 88 columns)')
+      expect(output).toContain('Fields (1): 1 inherited from task')
+    })
+
+    it('says that nothing matched, and not that the table has no fields', () => {
+      const output = service.formatTableSchema({...found, fields: []}, false).join('\n')
+      expect(output).toContain('No column of incident has "stat" in its name or label.')
+      expect(output).not.toContain('No fields found')
+    })
+  })
+
   describe('one column', () => {
     it('names the defining table of an inherited column, the reference, and whose choice list applies', () => {
       const field = {choices: [{label: 'New', value: '1'}], choicesFrom: 'incident', definedOn: 'task', field: 'state', inherited: true, label: 'State', mandatory: false, maxLength: 40, readOnly: false, referenceTable: undefined, table: 'incident', type: 'integer'}
