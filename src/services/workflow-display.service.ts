@@ -266,10 +266,16 @@ export class WorkflowDisplayService {
     }
 
     if (result.activitySysIds) {
-      const activityKeys = Object.keys(result.activitySysIds);
-      lines.push(`  Activities:       ${activityKeys.length}`);
-      for (const key of activityKeys) {
-        lines.push(`    [${key}]: ${result.activitySysIds[key]}`);
+      // Core keys the map by each activity's position and again by its id when it has one. Counting the keys
+      // counted an activity with an id twice: each activity is shown once, with every key that names it.
+      const keysBySysId = new Map<string, string[]>();
+      for (const [key, sysId] of Object.entries(result.activitySysIds as Record<string, string>)) {
+        keysBySysId.set(sysId, [...(keysBySysId.get(sysId) ?? []), key]);
+      }
+
+      lines.push(`  Activities:       ${keysBySysId.size}`);
+      for (const [sysId, keys] of keysBySysId) {
+        lines.push(`    [${keys.join(', ')}]: ${sysId}`);
       }
     }
 

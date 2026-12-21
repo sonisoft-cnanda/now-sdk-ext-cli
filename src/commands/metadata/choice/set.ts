@@ -3,7 +3,7 @@ import {ChoiceWriter, type ChoiceWriteResult} from '@sonisoft/now-sdk-ext-core'
 
 import {type CommandGuide} from '../../../common/command-guide.js'
 import {choiceText, identifier, MetadataBaseCommand, type MetadataFlags, scopeFlags, scopeOptions} from '../../../common/metadata-command.js'
-import {LANGUAGE, MetadataDisplayService, NAME} from '../../../services/metadata-display.service.js'
+import {inputAsUsage, LANGUAGE, MetadataDisplayService, NAME} from '../../../services/metadata-display.service.js'
 
 export default class MetadataChoiceSet extends MetadataBaseCommand<typeof MetadataChoiceSet> {
   static description = `With a --value the list does not have, --label is required and the choice is added. With one it has, only the
@@ -59,7 +59,23 @@ says when it is not. A new value must fit the column's length, and be a whole nu
   protected metadataAction = 'choice set'
   protected metadataTable = 'sys_choice'
 
+  protected checkInput(): void {
+    inputAsUsage(this, () => this.input())
+  }
+
   public async run(): Promise<ChoiceWriteResult> {
+    const {column, hint, inactive, label, language, options, sequence, table, value} = this.input()
+    const result = await new ChoiceWriter(this.instance).setChoice(table, column, {...options, language, updateSet: options.updateSet!, value,
+      ...(label === undefined ? {} : {label}), ...(sequence === undefined ? {} : {sequence}), ...(inactive === undefined ? {} : {inactive}),
+      ...(hint === undefined ? {} : {hint})})
+    const display = new MetadataDisplayService()
+    const safe = display.choiceResult(result)
+    if (!this.jsonEnabled()) for (const line of display.choiceSuccess(safe)) this.log(line)
+    return safe
+  }
+
+  /** The command line, checked: names, the choice's text and the application. Nothing here reads the instance. */
+  private input() {
     const flags = this.flags as MetadataFlags
     const table = identifier(flags, 'table', NAME, true)!
     const column = identifier(flags, 'column', NAME, true)!
@@ -69,13 +85,6 @@ says when it is not. A new value must fit the column's length, and be a whole nu
     const hint = choiceText(flags, 'hint', {allowEmpty: true, max: 255})
     const sequence = flags.sequence as number | undefined
     const inactive = flags.inactive as boolean | undefined
-    const options = scopeOptions(flags)
-    const result = await new ChoiceWriter(this.instance).setChoice(table, column, {...options, language, updateSet: options.updateSet!, value,
-      ...(label === undefined ? {} : {label}), ...(sequence === undefined ? {} : {sequence}), ...(inactive === undefined ? {} : {inactive}),
-      ...(hint === undefined ? {} : {hint})})
-    const display = new MetadataDisplayService()
-    const safe = display.choiceResult(result)
-    if (!this.jsonEnabled()) for (const line of display.choiceSuccess(safe)) this.log(line)
-    return safe
+    return {column, hint, inactive, label, language, options: scopeOptions(flags), sequence, table, value}
   }
 }

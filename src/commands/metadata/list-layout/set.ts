@@ -1,19 +1,24 @@
 import {Flags} from '@oclif/core'
 import {ListLayoutWriter, type ListLayoutWriteResult} from '@sonisoft/now-sdk-ext-core'
-import {readFile} from 'node:fs/promises'
+import {readFileSync} from 'node:fs'
 
 import {type CommandGuide} from '../../../common/command-guide.js'
 import {identifier, MetadataBaseCommand, type MetadataFlags, scopeFlags, scopeOptions} from '../../../common/metadata-command.js'
-import {MetadataDisplayService, MetadataInputError, NAME} from '../../../services/metadata-display.service.js'
+import {inputAsUsage, MetadataDisplayService, MetadataInputError, NAME} from '../../../services/metadata-display.service.js'
 
 /** The whole column list, in order: comma-separated, or a JSON array of strings in a file. */
 export async function listColumns(flags: MetadataFlags): Promise<string[]> {
+  return columnsOf(flags)
+}
+
+// Not async: checkInput() reads the file too, before a credential is looked for.
+function columnsOf(flags: MetadataFlags): string[] {
   let columns: unknown
   if (flags['columns-file'] === undefined) {
     columns = typeof flags.columns === 'string' ? flags.columns.split(',').map(item => item.trim()) : undefined
   } else {
     try {
-      columns = JSON.parse(await readFile(flags['columns-file'] as string, 'utf8'))
+      columns = JSON.parse(readFileSync(flags['columns-file'] as string, 'utf8'))
     } catch {
       throw new MetadataInputError('The columns file must be a readable JSON array of strings.')
     }
@@ -76,16 +81,25 @@ the list back. A refusal names its reason and what to do next (error.metadata wi
 protected metadataAction = 'list-layout set'
   protected metadataTable = 'sys_ui_list'
 
+  protected checkInput(): void {
+    inputAsUsage(this, () => this.input())
+  }
+
   public async run(): Promise<ListLayoutWriteResult> {
-    const flags = this.flags as MetadataFlags
-    const table = identifier(flags, 'table', NAME, true)!
-    const view = identifier(flags, 'view', NAME) ?? ''
-    const columns = await listColumns(flags)
-    const options = scopeOptions(flags)
+    const {columns, options, table, view} = this.input()
     const result = await new ListLayoutWriter(this.instance).setListLayout(table, {...options, columns, updateSet: options.updateSet!, view})
     const display = new MetadataDisplayService()
     const safe = display.listLayoutResult(result)
     if (!this.jsonEnabled()) for (const line of display.listLayoutSuccess(safe)) this.log(line)
     return safe
+  }
+
+  /** The command line, checked: the table, the view, the columns (one of --columns and --columns-file) and the application. */
+  private input() {
+    const flags = this.flags as MetadataFlags
+    const table = identifier(flags, 'table', NAME, true)!
+    const view = identifier(flags, 'view', NAME) ?? ''
+    const columns = columnsOf(flags)
+    return {columns, options: scopeOptions(flags), table, view}
   }
 }

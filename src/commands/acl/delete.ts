@@ -1,8 +1,9 @@
 import {Args, Flags} from '@oclif/core'
 
-import {aclTarget, aclTargetFlags, AclWriteCommand, sysIdArg} from '../../common/acl-command.js'
+import {aclTarget, aclTargetFlags, AclWriteCommand, reject, sysIdArg} from '../../common/acl-command.js'
 import {type CommandGuide} from '../../common/command-guide.js'
 import {type AclWriteSummary} from '../../services/acl-display.service.js'
+import {inputAsUsage} from '../../services/metadata-display.service.js'
 
 export default class AclDelete extends AclWriteCommand<typeof AclDelete> {
   static args = {sys_id: Args.string({description: 'The ACL\'s sys_id (32 hexadecimal characters). nex acl list finds it.', required: true})}
@@ -22,7 +23,7 @@ To switch an ACL off and keep it, use nex acl update --no-active.`
   ]
   static flags = {
     ...aclTargetFlags,
-    confirm: Flags.string({description: 'Repeat the ACL\'s sys_id exactly; anything else is refused before any write.', required: true}),
+    confirm: Flags.string({description: 'Repeat the ACL\'s sys_id exactly; anything else is a usage error (exit 2), before any request.', required: true}),
   }
   static guide: CommandGuide = {
     effect: 'write',
@@ -41,6 +42,15 @@ To switch an ACL off and keep it, use nex acl update --no-active.`
   }
   static summary = 'Delete one access control (ACL) and its role rows, with the deletion captured.'
   protected aclAction = 'acl delete'
+
+  /** The sys_id's form, the application and the confirmation: none needs the instance. */
+  protected checkInput(): void {
+    inputAsUsage(this, () => {
+      const sysId = sysIdArg(this.args.sys_id)
+      aclTarget(this.flags)
+      if (this.flags.confirm !== sysId) reject('--confirm must repeat the ACL\'s sys_id exactly. Nothing was deleted.')
+    })
+  }
 
   public async run(): Promise<AclWriteSummary> {
     const sysId = sysIdArg(this.args.sys_id)

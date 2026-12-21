@@ -7,7 +7,7 @@ import { tableHints, writeHints } from '../../common/hints.js'
 import {identifier} from '../../common/metadata-command.js'
 import { tableArg } from '../../common/table-arg.js'
 import {AclDisplayService} from '../../services/acl-display.service.js'
-import {ID, NAME} from '../../services/metadata-display.service.js'
+import {ID, inputAsUsage, MetadataInputError, NAME} from '../../services/metadata-display.service.js'
 
 export default class AclList extends AclBaseCommand<typeof AclList> {
   static args = {table: tableArg}
@@ -49,6 +49,18 @@ Text output is one line per ACL: sys_id, state, type, operation, name, roles and
   static positionalFlags = {table: true}
   static summary = 'List access controls (ACLs) with their roles, by table, name or application.'
   protected aclAction = 'acl list'
+
+  /** The scope's form, and that there is a filter: core refuses a list with none (filter_required). */
+  protected checkInput(): void {
+    inputAsUsage(this, () => {
+      const {flags} = this
+      identifier(flags, 'scope', NAME)
+      identifier(flags, 'scope-id', ID)
+      if (flags.table === undefined && flags.name === undefined && flags.scope === undefined && flags['scope-id'] === undefined) {
+        throw new MetadataInputError('Pass at least one of --table, --name, --scope and --scope-id: nex acl list does not list every ACL of the instance.')
+      }
+    })
+  }
 
   public async run(): Promise<{acls: AclRecord[]; count: number}> {
     const {flags} = this

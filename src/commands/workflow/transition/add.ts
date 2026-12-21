@@ -4,7 +4,7 @@ import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../../common/authenticated-command.js'
 import { type CommandGuide } from '../../../common/command-guide.js'
-import { resolveActivity, resolveDraftVersion } from '../../../common/workflow-args.js'
+import { requireDraftRef, resolveActivity, resolveDraftVersion } from '../../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../../services/workflow-display.service.js'
 
 export class TransitionAdd extends AuthenticatedCommand<typeof TransitionAdd> {
@@ -51,6 +51,10 @@ static flags = {
     ],
   }
   static summary = 'Add a transition between two activities on your checked-out legacy workflow draft.'
+
+  protected checkInput(): void {
+    requireDraftRef(this.flags.workflow, this.flags.version)
+  }
 
   async run(): Promise<void> {
     const { flags } = await this.parse(TransitionAdd)

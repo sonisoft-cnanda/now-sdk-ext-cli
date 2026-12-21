@@ -16,15 +16,17 @@ export class Create extends AuthenticatedCommand<typeof Create> {
     'transitions[], publish and startActivity. An activity is {name} with optional id, activityType (the sys_id ' +
     'of an activity type, which nex workflow definitions lists), script, vars, variables, x, y, width and height. ' +
     'A transition is {from, to} with optional conditionSysId and order. from, to and startActivity name an ' +
-    'activity by its id, or by its position in activities[] as a string ("0", "1"). With "publish": true, ' +
+    'activity by its id, by its position in activities[] as a string ("0", "1"), or by its name when only one ' +
+    'activity has that name. With "publish": true, ' +
     'startActivity is required and the version is published without validation.\n\n' +
     'The records are inserted one after another through the Table API; an activity with "variables" goes through ' +
     'the activity form instead and needs activityType. Nothing is rolled back: a step that fails leaves the ' +
     'records created before it. For a workflow built the way the Workflow Editor builds one (Begin and End, ' +
     'checked out to you), use nex workflow new and then nex workflow activity add. These are Workflow Editor ' +
     'workflows, not Flow Designer flows.\n\n' +
-    'The text output prints a progress line for each step. --json returns the sys_ids created; activitySysIds has ' +
-    'an entry for each activity\'s position and another for its id when it has one.'
+    'The text output prints a progress line for each step, then each activity once with its position and its id. ' +
+    '--json returns the sys_ids created; activitySysIds has an entry for each activity\'s position and another ' +
+    'for its id when it has one.'
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --spec ./workflow.json',

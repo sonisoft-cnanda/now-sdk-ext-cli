@@ -63,6 +63,16 @@ describe('WorkflowDisplayService', () => {
         expect(output).toContain('act-002')
       })
 
+      // Core's CompleteWorkflowResult.activitySysIds has an entry per position and another per id (WorkflowManager.createCompleteWorkflow).
+      it('counts each activity once when activities have ids, and shows the keys that name it', () => {
+        const withIds = { ...mockResult, activitySysIds: { '0': 'act-001', '1': 'act-002', begin: 'act-001', approve: 'act-002' } }
+        const lines = service.formatWorkflowResult(withIds, false)
+        expect(lines).toContain('  Activities:       2')
+        expect(lines).toContain('    [0, begin]: act-001')
+        expect(lines).toContain('    [1, approve]: act-002')
+        expect(lines.filter(line => line.includes('act-001'))).toHaveLength(1)
+      })
+
       it('should display transition count and ids', () => {
         const lines = service.formatWorkflowResult(mockResult, false)
         const output = lines.join('\n')

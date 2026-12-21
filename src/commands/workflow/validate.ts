@@ -4,7 +4,7 @@ import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
-import { resolveReadableVersion } from '../../common/workflow-args.js'
+import { requireReadableRef, resolveReadableVersion } from '../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../services/workflow-display.service.js'
 
 export class Validate extends AuthenticatedCommand<typeof Validate> {
@@ -49,6 +49,10 @@ static flags = {
     ],
   }
   static summary = 'Run the Workflow Editor\'s validation on a legacy workflow version and list its findings.'
+
+  protected checkInput(): void {
+    requireReadableRef(this.args.workflow, this.flags.version)
+  }
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(Validate)

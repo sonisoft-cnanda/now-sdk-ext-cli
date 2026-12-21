@@ -65,6 +65,11 @@ static flags = {
       }
     } catch (error) {
       this._logger.error('Error occurred when checking out workflow.', error as Error)
+      // Core's message is written for callers of the library: its "force" is this command's --force.
+      if ((error as Error).message?.includes('Pass force to take over the checkout')) {
+        this.error(error as Error, { suggestions: [`With nex, force is the --force flag: ${this.config.bin} workflow checkout ${JSON.stringify(args.workflow)} --force`] })
+      }
+
       this.error(error as Error)
     }
   }

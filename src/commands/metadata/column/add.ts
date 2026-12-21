@@ -3,7 +3,7 @@ import {ColumnWriter, type ColumnWriteResult} from '@sonisoft/now-sdk-ext-core'
 
 import {type CommandGuide} from '../../../common/command-guide.js'
 import {identifier, MetadataBaseCommand, type MetadataFlags, scopeFlags, scopeOptions} from '../../../common/metadata-command.js'
-import {MetadataDisplayService, MetadataInputError, NAME} from '../../../services/metadata-display.service.js'
+import {inputAsUsage, MetadataDisplayService, MetadataInputError, NAME} from '../../../services/metadata-display.service.js'
 
 export default class MetadataColumnAdd extends MetadataBaseCommand<typeof MetadataColumnAdd> {
   static description = `Creates the column through the dictionary form, then checks the column, its label, its form placement and that every
@@ -59,7 +59,22 @@ Removing a column deletes its data: that is nex metadata column remove, explicit
   protected metadataAction = 'column add'
   protected metadataTable = 'sys_dictionary'
 
+  protected checkInput(): void {
+    inputAsUsage(this, () => this.input())
+  }
+
   public async run(): Promise<ColumnWriteResult> {
+    const {column, label, maxLength, options, reference, table, type} = this.input()
+    const result = await new ColumnWriter(this.instance).addColumn(table, {...options, column, label, type, updateSet: options.updateSet!,
+      ...(maxLength === undefined ? {} : {maxLength}), ...(reference === undefined ? {} : {reference})})
+    const display = new MetadataDisplayService()
+    const safe = display.columnResult(result)
+    if (!this.jsonEnabled()) for (const line of display.columnSuccess(safe)) this.log(line)
+    return safe
+  }
+
+  /** The command line, checked: names, label, type and reference, and the application. Nothing here reads the instance. */
+  private input() {
     const flags = this.flags as MetadataFlags
     const table = identifier(flags, 'table', NAME, true)!
     const column = identifier(flags, 'column', /^[a-z][a-z\d_]*$/, true)!
@@ -73,12 +88,6 @@ Removing a column deletes its data: that is nex metadata column remove, explicit
     if (reference !== undefined && type !== 'reference' && type !== 'glide_list') throw new MetadataInputError('--reference is only for --type reference or glide_list.')
     if (reference === undefined && type === 'reference') throw new MetadataInputError('--type reference needs --reference <table>.')
     const maxLength = flags['max-length'] as number | undefined
-    const options = scopeOptions(flags)
-    const result = await new ColumnWriter(this.instance).addColumn(table, {...options, column, label, type, updateSet: options.updateSet!,
-      ...(maxLength === undefined ? {} : {maxLength}), ...(reference === undefined ? {} : {reference})})
-    const display = new MetadataDisplayService()
-    const safe = display.columnResult(result)
-    if (!this.jsonEnabled()) for (const line of display.columnSuccess(safe)) this.log(line)
-    return safe
+    return {column, label, maxLength, options: scopeOptions(flags), reference, table, type}
   }
 }

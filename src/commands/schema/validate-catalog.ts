@@ -16,11 +16,13 @@ static description = 'Reads the variables and catalog UI policies of one catalog
     'Errors: a variable with no name, and a variable name used twice. Warnings: a variable with no question ' +
     'text, a mandatory variable that is inactive, and a catalog UI policy with no short description. The item ' +
     'is valid when there are no errors.\n\n' +
-    'Only the variables attached to the item itself (item_option_new with cat_item set to the sys_id, up to ' +
-    '500) and its catalog_ui_policy records (up to 500) are read. Variables that come from a variable set, ' +
-    'client scripts, the flow or workflow behind the item and the item record itself are not checked. The sys_id is not checked ' +
-    'either: one that matches no catalog item is reported as valid, with no issues. Read the issues with ' +
-    '--json: each has severity, component, sys_id, issue and fix. Nothing is changed.';
+    'The item must exist: a sys_id that matches no catalog item (sc_cat_item) fails with "No catalog item with ' +
+    'sys_id <id>." and exit 1, and so does a read that fails, so "valid" is never reported for what could not be ' +
+    'read. The variables attached to the item itself (item_option_new with cat_item set to the sys_id) and its ' +
+    'catalog_ui_policy records are read in full, up to 10000 of each; beyond that the command fails. Variables ' +
+    'that come from a variable set, client scripts, the flow or workflow behind the item and the fields of the ' +
+    'item record are not checked. Read the issues with --json: each has severity, component, sys_id, issue and ' +
+    'fix. Nothing is changed.';
 static examples = [
     {
       description: 'Validate a catalog item by sys_id',
@@ -34,7 +36,7 @@ static examples = [
 static flags = {
     'sys-id': Flags.string({
       char: 's',
-      description: 'sys_id of the catalog item to check (32 hexadecimal characters). It is not checked for existence.',
+      description: 'sys_id of the catalog item to check (32 hexadecimal characters). The item must exist.',
       required: true,
     }),
     'json': Flags.boolean({

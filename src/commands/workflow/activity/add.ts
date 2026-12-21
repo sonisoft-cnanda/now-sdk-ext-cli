@@ -4,7 +4,7 @@ import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../../common/authenticated-command.js'
 import { type CommandGuide } from '../../../common/command-guide.js'
-import { parseInput, parseVariables, resolveActivity, resolveDraftVersion } from '../../../common/workflow-args.js'
+import { parseInput, parseVariables, requireDraftRef, resolveActivity, resolveDraftVersion } from '../../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../../services/workflow-display.service.js'
 
 export class ActivityAdd extends AuthenticatedCommand<typeof ActivityAdd> {
@@ -78,6 +78,13 @@ static flags = {
     ],
   }
   static summary = 'Add an activity to your checked-out draft of a legacy workflow and wire it in.'
+
+  protected checkInput(): void {
+    const { flags } = this
+    requireDraftRef(flags.workflow, flags.version)
+    parseVariables(flags.var, flags['vars-file'])
+    parseInput(flags.input)
+  }
 
   async run(): Promise<void> {
     const { flags } = await this.parse(ActivityAdd)

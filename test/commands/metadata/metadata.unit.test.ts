@@ -291,6 +291,50 @@ describe('metadata column remove', () => {
       updateSet: ID, acknowledgeDataLoss: true, acknowledgeDependentDeletes: true, storeCustomization: {acknowledgeUpgradeSkip: true}})
   })
 
+  it('passes --acknowledge-orphan-choices to core, and only when given', async () => {
+    const remove = jest.spyOn(ColumnWriter.prototype, 'removeColumn').mockResolvedValue({...result, leftovers: {choices: 1, choiceSet: ID, formElements: [], listElements: []}})
+    await command({}).run()
+    expect(remove.mock.calls[0][2]).not.toHaveProperty('acknowledgeOrphanChoices')
+    await command({'acknowledge-orphan-choices': false}).run()
+    expect(remove.mock.calls[1][2]).not.toHaveProperty('acknowledgeOrphanChoices')
+    const lines: string[] = []
+    const text = Object.assign(command({'acknowledge-orphan-choices': true}), {jsonEnabled: () => false, log: (line: string) => lines.push(line)})
+    await expect(text.run()).resolves.toMatchObject({leftovers: {choices: 1, choiceSet: ID}})
+    expect(remove).toHaveBeenLastCalledWith('x_acme_ticket', 'triage_note', {acknowledgeOrphanChoices: true, confirm: {column: 'triage_note', table: 'x_acme_ticket'},
+      scope: {scope: 'x_acme'}, updateSet: ID})
+    expect(lines.join('\n')).toContain('can now only be removed in the platform\'s own UI')
+    expect(MetadataColumnRemove.flags['acknowledge-orphan-choices']).toBeDefined()
+    expect(MetadataColumnRemove.description).toContain('--acknowledge-orphan-choices')
+  })
+
+  it('projects core\'s refusal of a column that has choices, with their number and both ways on', async () => {
+    const parent = jest.spyOn(AuthenticatedCommand.prototype as any, 'catch').mockResolvedValue(undefined)
+    const target = Object.assign(command({}), {executing: true, _logger: {debug: jest.fn()}, jsonEnabled: () => false, metadataAction: 'column remove', metadataTable: 'sys_dictionary'})
+    await target.catch(new MetadataScopeError('column_has_choices', {table: 'x_acme_ticket', field: 'triage_note', records: 2}))
+    const safe = parent.mock.calls[0][0] as any
+    expect(safe.metadata).toMatchObject({action: 'column remove', code: 'column_has_choices', detail: {records: 2}, writeAttempted: false})
+    expect(safe.message).toContain('Metadata write refused before submission: column_has_choices.')
+    expect(safe.message).toContain('The column has 2 choices of its own')
+    expect(safe.message).toContain('--acknowledge-orphan-choices')
+    expect(safe.oclif.exit).toBe(1)
+  })
+
+  it.each([
+    ['confirmation_required', 2, true],
+    ['scope_required', 2, true],
+    // From core this may be a value the instance does not have (an update set, a view): a failed operation.
+    ['invalid_input', 1, undefined],
+    ['column_not_found', 1, undefined],
+  ] as const)('gives a failure core raised as %s exit %i', async (code, exit, usage) => {
+    const parent = jest.spyOn(AuthenticatedCommand.prototype as any, 'catch').mockResolvedValue(undefined)
+    const target = Object.assign(command({}), {executing: true, _logger: {debug: jest.fn()}, jsonEnabled: () => false, metadataAction: 'column remove', metadataTable: 'sys_dictionary'})
+    await target.catch(new MetadataScopeError(code, {table: 'x_acme_ticket', field: 'triage_note'}))
+    const safe = parent.mock.calls[0][0] as any
+    expect(safe.oclif.exit).toBe(exit)
+    // The mark is what survives: the exit code is worked out again from the error when it is printed.
+    expect(safe.nexUsage).toBe(usage)
+  })
+
   it.each([
     [{confirm: 'triage_note'}, '--confirm must name the table and column being removed, as <table>.<column>.'],
     [{confirm: 'x_acme_ticket.other'}, '--confirm must name the table and column'],

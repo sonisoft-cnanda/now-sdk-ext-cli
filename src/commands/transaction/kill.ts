@@ -3,13 +3,15 @@ import {ClusterTransactionManager, isPolicyRefusal, type KillTransactionResult} 
 
 import {AuthenticatedCommand} from '../../common/authenticated-command.js'
 import {type CommandGuide} from '../../common/command-guide.js'
+import {usageError} from '../../common/exit-codes.js'
 
 export default class TransactionKill extends AuthenticatedCommand<typeof TransactionKill> {
   static description =
     'Submits the Kill action of the cluster transactions list for one transaction and reports that it was accepted.\n\n' +
     'Acceptance is not removal: the transaction may take a moment to clear and nothing is read back, so run ' +
     'nex transaction list again to confirm. --confirm is required; without it nothing is sent. The id is the ' +
-    'sys_id that nex transaction list shows, 32 hexadecimal characters. Before sending, nex checks that the ' +
+    'sys_id that nex transaction list shows, 32 hexadecimal characters. A missing --confirm or a malformed id ' +
+    'is a usage error (exit 2), raised before a credential is looked for. Before sending, nex checks that the ' +
     'instance has the Kill action and authorizes it for this transaction, and fails if not.\n\n' +
     'Killing a transaction aborts whatever it was doing, part way. Only pass an identifier you deliberately ' +
     "selected: killing another user's transaction aborts their work. It is a change to the instance, so " +
@@ -19,7 +21,7 @@ export default class TransactionKill extends AuthenticatedCommand<typeof Transac
     '<%= config.bin %> <%= command.id %> --transaction-id 8f9a1234567890abcdef1234567890c1 --confirm --json',
   ]
   static flags = {
-    confirm: Flags.boolean({description: 'Confirm submission of the kill request. Required: without it the command fails and sends nothing.'}),
+    confirm: Flags.boolean({description: 'Confirm submission of the kill request. Required: without it the command is refused (exit 2) and sends nothing.'}),
     'transaction-id': Flags.string({
       char: 't',
       description: 'Exact 32-character hexadecimal sys_id from `nex transaction list`.',
@@ -43,19 +45,29 @@ export default class TransactionKill extends AuthenticatedCommand<typeof Transac
   }
   static summary = 'Ask the platform to stop one running transaction, chosen by its sys_id.'
 
-  public async run(): Promise<KillTransactionResult> {
-    const {flags} = await this.parse(TransactionKill)
+  /** The id's form and the confirmation are checked before a credential is looked for: neither needs the instance. */
+  protected checkInput(): void {
+    const {flags} = this
+    const {bin} = this.config
     const transactionId = flags['transaction-id'].trim()
-
     if (!/^[0-9a-f]{32}$/i.test(transactionId)) {
-      this.error('--transaction-id must be exactly 32 hexadecimal characters.')
+      throw usageError('--transaction-id must be exactly 32 hexadecimal characters.', [
+        `The sys_id of each running transaction: ${bin} transaction list`,
+        `${bin} transaction kill --transaction-id <sys_id> --confirm`,
+      ])
     }
 
     if (!flags.confirm) {
-      this.error('Refusing to submit a transaction kill request without --confirm.', {
-        suggestions: ['Deliberately select an identifier, then rerun this command with --confirm.'],
-      })
+      throw usageError('Refusing to submit a transaction kill request without --confirm. Nothing was sent.', [
+        'Deliberately select an identifier, then rerun this command with --confirm:',
+        `${bin} transaction kill --transaction-id ${transactionId} --confirm`,
+      ])
     }
+  }
+
+  public async run(): Promise<KillTransactionResult> {
+    const {flags} = await this.parse(TransactionKill)
+    const transactionId = flags['transaction-id'].trim()
 
     try {
       const result = await new ClusterTransactionManager(this.instance).killTransaction(transactionId)

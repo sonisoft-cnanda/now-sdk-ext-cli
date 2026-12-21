@@ -4,7 +4,8 @@ import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../../common/authenticated-command.js'
 import { type CommandGuide } from '../../../common/command-guide.js'
-import { resolveActivity, resolveDraftVersion, resolveExit } from '../../../common/workflow-args.js'
+import { usageError } from '../../../common/exit-codes.js'
+import { requireDraftRef, resolveActivity, resolveDraftVersion, resolveExit } from '../../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../../services/workflow-display.service.js'
 
 export class ConditionUpdate extends AuthenticatedCommand<typeof ConditionUpdate> {
@@ -13,8 +14,8 @@ export class ConditionUpdate extends AuthenticatedCommand<typeof ConditionUpdate
   }
   static description = 'Changes one exit of an activity on your checked-out draft of a legacy Workflow Editor workflow.\n\n' +
     '--condition replaces the JavaScript condition, --rename the name and --order the evaluation order; what is ' +
-    'not given is kept. With none of them nothing is written and the command still reports success. The ' +
-    'transitions that leave by the exit are kept. There is no flag here for the else and error marks that nex ' +
+    'not given is kept. At least one of them is required: a command line with none is refused and nothing is ' +
+    'written. The transitions that leave by the exit are kept. There is no flag here for the else and error marks that nex ' +
     'workflow condition add sets.\n\n' +
     'Name the draft with --workflow (the workflow name or sys_id) or --version (the draft version sys_id); it ' +
     'must be checked out to you (nex workflow checkout). The activity is given by its name or sys_id, and the ' +
@@ -55,6 +56,18 @@ static flags = {
     ],
   }
   static summary = 'Change an exit (condition) of an activity on your draft: its name, condition or order.'
+
+  /** The draft must be named and a change given. With no change the command used to report success and write nothing. */
+  protected checkInput(): void {
+    const { flags } = this
+    requireDraftRef(flags.workflow, flags.version)
+    if (flags.condition === undefined && flags.rename === undefined && flags.order === undefined) {
+      throw usageError('Nothing to change: pass at least one of --condition, --rename and --order. Nothing was written.', [
+        `${this.config.bin} workflow condition update --workflow <workflow> --activity <activity> --exit <exit> --rename "<new name>"`,
+        `The exit as it is now: ${this.config.bin} workflow show <workflow>`,
+      ])
+    }
+  }
 
   async run(): Promise<void> {
     const { flags } = await this.parse(ConditionUpdate)

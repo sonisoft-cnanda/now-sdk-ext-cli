@@ -1,6 +1,9 @@
 import {type Choice, type ChoiceList, type ChoiceWriteResult, type ColumnRemoveResult, type ColumnWriteResult, type FormLayout, type FormLayoutWriteResult, isPolicyRefusal, type ListLayout, type ListLayoutWriteResult, type MetadataErrorDetail,
   MetadataScopeError, MetadataVerificationError, type MetadataWriteResult, redactMessage} from '@sonisoft/now-sdk-ext-core'
 
+import {usageError} from '../common/exit-codes.js'
+import {usageLine, type UsageSource} from '../common/usage-errors.js'
+
 /** A ServiceNow sys_id. */
 export const ID = /^[a-f\d]{32}$/i
 /** A table, field or scope name. */
@@ -12,6 +15,24 @@ export class MetadataInputError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'MetadataInputError'
+  }
+}
+
+/**
+ * Run a command's own checks of its command line, from checkInput(): a value they refuse is a usage error
+ * (exit 2) with the command's usage line, raised before a credential is looked for.
+ *
+ * The same checks run again in run(). There a MetadataInputError is projected like any other failure, which
+ * is how one reached the caller before: as invalid_input with exit 1.
+ */
+export function inputAsUsage<T>(command: {config: {bin: string}; id?: string}, check: () => T): T {
+  try {
+    return check()
+  } catch (error) {
+    if (!(error instanceof MetadataInputError)) throw error
+    const {bin} = command.config
+    const id = (command.id ?? '').replaceAll(':', ' ')
+    throw usageError(error.message, [`Usage: ${usageLine(bin, {...(command.constructor as UsageSource), id: command.id})}`, `All flags: ${bin} ${id} --help`])
   }
 }
 
@@ -45,6 +66,12 @@ const REFUSAL_REMEDIATION: Record<string, string> = {
   choice_not_found: 'The list has no choice with that value in this language. Read it with nex metadata choice get.',
   choice_unchanged: 'The choice already has those values; nothing was posted.',
   column_exists: 'The table, or a table it extends, already has a column of that name (detail.table, detail.field). Choose another name; the name includes the platform\'s prefix.',
+  // {count}, {table} and {column} are filled from the detail by remedy().
+  column_has_choices: 'The column has {count} of its own (detail.records: the sys_choice rows of this table and column, in every language). The platform '
+    + 'leaves them behind when it deletes the column, and once the column is gone they cannot be removed with nex: nex metadata choice remove '
+    + 'refuses a column that does not exist. Remove them first, one value and one language at a time (nex metadata choice get {table} {column} '
+    + '--language <language> lists them; nex metadata choice remove --table {table} --column {column} --value <value> removes one), or pass '
+    + '--acknowledge-orphan-choices to leave them behind.',
   column_has_data: 'Rows hold a value in this column (detail.records); removing it deletes those values here and wherever the DELETE is committed. '
     + 'Re-run with --acknowledge-data-loss only if that is intended.',
   column_has_dependents: 'The platform will also delete the onChange client scripts and UI policy actions that name this column (detail.records), '
@@ -118,13 +145,53 @@ function captureProjection(capture: MetadataVerificationError['capture']): Metad
   return result
 }
 
-function remedy(error: MetadataScopeError): string {
+// The same code can need other words for one command.
+const ACTION_REMEDIATION: Record<string, Record<string, string>> = {
+  // Core looks only at the table named (name=<table>^element=<column>), not at the tables it extends.
+  'column remove': {
+    column_not_found: '--table itself defines no column of that name (detail.table, detail.field). A column the table inherits is defined on a table it '
+      + 'extends: name that table (nex schema <table> shows where each column is defined). Check the name, prefix included (u_ in Global).',
+  },
+  // A read names no application, so nothing can mismatch: core raises this code when no section has the sys_id.
+  'layout get': {
+    scope_mismatch: 'No form section (sys_ui_section) has that sys_id, or this user cannot read it. The sections of a table\'s form and their sys_ids: '
+      + 'nex metadata layout get --table <table>.',
+  },
+}
+
+function remedy(error: MetadataScopeError, action: string): string {
   // invalid_input naming an option is a bad value, not a scope or update set problem.
   if (error.code === 'invalid_input' && error.detail?.field && !error.detail.updateSetState) {
     return `The value for ${error.detail.field} is not valid: check its format and limits in the command help.`
   }
 
-  return REFUSAL_REMEDIATION[error.code] ?? 'Check the scope, table, form permissions, and In progress update set.'
+  if (error.code === 'column_has_choices') {
+    const count = error.detail?.records
+    return REFUSAL_REMEDIATION.column_has_choices
+      .replace('{count}', count === undefined ? 'choices' : `${count} choice${count === 1 ? '' : 's'}`)
+      .replaceAll('{table}', error.detail?.table ?? '<table>').replaceAll('{column}', error.detail?.field ?? '<column>')
+  }
+
+  return ACTION_REMEDIATION[action]?.[error.code] ?? REFUSAL_REMEDIATION[error.code] ?? 'Check the scope, table, form permissions, and In progress update set.'
+}
+
+/**
+ * Codes core raises only for a command line that cannot work, whatever the instance holds: a confirmation that
+ * does not repeat the target, a filter or a scope that was not given. They exit 2.
+ *
+ * invalid_input is not among them. Core raises it for a value that failed a check, which is a usage error, and
+ * also after reading the instance: an update set that is not there, a view or a type the instance does not have.
+ * The two cannot be told apart from the code, and the second is a failed operation (exit 1). The commands make
+ * their own checks first, in checkInput(), so a plain bad value is already exit 2 before core is asked.
+ */
+const USAGE_CODES = new Set(['confirmation_required', 'filter_required', 'scope_required'])
+
+/**
+ * Whether a projected failure is a usage error (exit 2) rather than a failed operation (exit 1): one of the codes
+ * above, or the CLI's own input check (MetadataInputError), which is raised before core is asked.
+ */
+export function isUsageFailure(failure: {code: string; type?: string}): boolean {
+  return USAGE_CODES.has(failure.code) || failure.type === 'MetadataInputError'
 }
 
 export function projectMetadataError(error: unknown, context: {action: string; sysId?: unknown; table?: unknown}): MetadataFailure {
@@ -142,7 +209,7 @@ export function projectMetadataError(error: unknown, context: {action: string; s
     // A read (layout get, list-layout get) refuses too, for example an unknown view: do not call it a write.
     const read = context.action.endsWith(' get')
     Object.assign(failure, {code: error.code, message: read ? `Metadata read refused: ${error.code}.` : `Metadata write refused before submission: ${error.code}.`,
-      remediation: [remedy(error)],
+      remediation: [remedy(error, context.action)],
       type: error.name, writeAttempted: false, ...(error.detail === undefined ? {} : {detail: error.detail})})
   } else if (error instanceof MetadataInputError) {
     Object.assign(failure, {code: 'invalid_input', message: error.message, type: error.name, writeAttempted: false})
@@ -250,10 +317,16 @@ export class MetadataDisplayService {
 
   columnRemoveSuccess(result: ColumnRemoveResult): string[] {
     const {deleted, leftovers} = result
-    const left = [
-      ...(leftovers.choices || leftovers.choiceSet ? [`${leftovers.choices} choice(s)${leftovers.choiceSet ? ` and choice set ${leftovers.choiceSet}` : ''}`] : []),
+    const choices = leftovers.choices || leftovers.choiceSet ? [`${leftovers.choices} choice(s)${leftovers.choiceSet ? ` and choice set ${leftovers.choiceSet}` : ''}`] : []
+    const elements = [
       ...leftovers.formElements.map(item => `form element ${item.sysId} in section ${item.section}`),
       ...leftovers.listElements.map(item => `list element ${item.sysId} in list ${item.list}`),
+    ]
+    const left = [...choices, ...elements]
+    // The advice names what was left: layouts are changed with nex, choices of a column that is gone are not.
+    const advice = [
+      ...(elements.length > 0 ? ['Take the form and list elements out of their layouts (nex metadata layout get|set, list-layout get|set; the set must be the working set).'] : []),
+      ...(choices.length > 0 ? ['The choices and the choice set can now only be removed in the platform\'s own UI: nex metadata choice remove refuses a column that no longer exists.'] : []),
     ]
     return [`Verified column removed: ${result.table}.${result.column} (dictionary ${result.sysId}); scope: ${result.scope.scope} (${result.scope.sysId})`,
       `Rows that held a value: ${result.records}${result.records > 0 ? ' (deleted with the column)' : ''}`,
@@ -261,8 +334,7 @@ export class MetadataDisplayService {
       `DELETE captures: ${result.captures.join(', ')}`,
       ...this.captureLines(result.capture),
       left.length > 0
-        ? `Left behind by the platform, naming a column that no longer exists: ${left.join('; ')}. Take the elements out of their layouts `
-          + '(nex metadata layout get|set, list-layout get|set; the set must be the working set).'
+        ? `Left behind by the platform, naming a column that no longer exists: ${left.join('; ')}. ${advice.join(' ')}`
         : 'Left behind by the platform: no choices, choice set, form elements or list elements were found.',
       'Other references to the column (UI policies, ACLs, business rules, scripts) are not checked.',
       result.createdInThisSet
@@ -273,7 +345,8 @@ export class MetadataDisplayService {
         : 'The column\'s capture is in another set, or its history does not show it was created here. Committing this set deletes the column '
           + 'and its data on every instance that has it. If the set that created it never left this instance, that set still creates the column: '
           + 'in both sets, move to the application\'s Default the captures of the column and of everything created with it, keeping any DELETE '
-          + 'of a label or dependent that shipped earlier (update-sets and table-columns skills). Remove such a column with the set that created it.',
+          + 'of a label or dependent that shipped earlier (nex update-set move --target <Default sys_id> --records <capture sys_ids>). '
+          + 'Remove such a column with the set that created it.',
       ...result.messages]
   }
 

@@ -4,6 +4,10 @@ import {type AclUpdateOptions} from '@sonisoft/now-sdk-ext-core'
 import {aclFieldFlags, aclTarget, aclTargetFlags, AclWriteCommand, reject, scriptInput, sysIdArg} from '../../common/acl-command.js'
 import {type CommandGuide} from '../../common/command-guide.js'
 import {type AclWriteSummary} from '../../services/acl-display.service.js'
+import {inputAsUsage} from '../../services/metadata-display.service.js'
+
+const NOTHING_TO_CHANGE = 'Pass at least one change: --active/--no-active, --operation, --condition, --script, --script-file, '
+  + '--admin-overrides/--no-admin-overrides, --decision-type or --description. Roles change with nex acl add-role / remove-role.'
 
 export default class AclUpdate extends AclWriteCommand<typeof AclUpdate> {
   static args = {sys_id: Args.string({description: 'The ACL\'s sys_id (32 hexadecimal characters). nex acl list finds it.', required: true})}
@@ -47,6 +51,17 @@ Pass exactly one of --scope (a scope name, or global) and --scope-id, and it mus
   static summary = 'Change one access control (ACL): active, operation, condition, script, admin overrides.'
   protected aclAction = 'acl update'
 
+  /** The sys_id's form, the application, and that there is something to change: none needs the instance. */
+  protected checkInput(): void {
+    inputAsUsage(this, () => {
+      const flags = this.flags as Record<string, unknown>
+      sysIdArg(this.args.sys_id)
+      aclTarget(flags)
+      const changes = ['active', 'admin-overrides', 'condition', 'decision-type', 'description', 'operation', 'script', 'script-file']
+      if (changes.every(name => flags[name] === undefined)) reject(NOTHING_TO_CHANGE)
+    })
+  }
+
   public async run(): Promise<AclWriteSummary> {
     const {flags} = this
     const script = await scriptInput(flags)
@@ -61,8 +76,7 @@ Pass exactly one of --scope (a scope name, or global) and --scope-id, and it mus
       ...(flags.description === undefined ? {} : {description: flags.description}),
     }
     if (Object.keys(options).every(key => ['scope', 'storeCustomization', 'updateSet'].includes(key))) {
-      reject('Pass at least one change: --active/--no-active, --operation, --condition, --script, --script-file, '
-        + '--admin-overrides/--no-admin-overrides, --decision-type or --description. Roles change with nex acl add-role / remove-role.')
+      reject(NOTHING_TO_CHANGE)
     }
 
     return this.report('updated', await this.manager().update(sysIdArg(this.args.sys_id), options))

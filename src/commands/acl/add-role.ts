@@ -3,6 +3,7 @@ import {Args} from '@oclif/core'
 import {aclTarget, aclTargetFlags, AclWriteCommand, sysIdArg} from '../../common/acl-command.js'
 import {type CommandGuide} from '../../common/command-guide.js'
 import {type AclWriteSummary} from '../../services/acl-display.service.js'
+import {inputAsUsage} from '../../services/metadata-display.service.js'
 
 export default class AclAddRole extends AclWriteCommand<typeof AclAddRole> {
   static args = {
@@ -38,6 +39,13 @@ Pass exactly one of --scope (a scope name, or global) and --scope-id, and it mus
   }
   static summary = 'Add a role to an access control (ACL). Any one of an ACL\'s roles passes it.'
   protected aclAction = 'acl add-role'
+
+  protected checkInput(): void {
+    inputAsUsage(this, () => {
+      sysIdArg(this.args.acl)
+      aclTarget(this.flags)
+    })
+  }
 
   public async run(): Promise<AclWriteSummary> {
     return this.report('role added', await this.manager().addRole(sysIdArg(this.args.acl), this.args.role, aclTarget(this.flags)))

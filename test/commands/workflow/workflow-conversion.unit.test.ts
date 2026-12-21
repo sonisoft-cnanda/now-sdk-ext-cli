@@ -111,7 +111,12 @@ describe('workflow outline / convert - Unit Tests', () => {
     it('refuses files that are not exports, both inputs at once, and no input', async () => {
       expect((await run(Outline, ['--file', exportFile({ result: [] })])).error?.message).toContain('is not a `nex workflow export` document')
       expect((await run(Outline, ['Laptop', '--file', exportFile()])).error?.message).toContain('either a workflow or --file')
-      expect((await run(Outline, [])).error?.message).toContain('Specify the workflow, or --file')
+      const missing = (await run(Outline, [])).error as Error & { oclif?: { exit?: number } }
+      expect(missing.message).toContain('Name the workflow: pass its name or sys_id as the argument, or --file <export.json>')
+      // A command line that cannot work exits 2, and no credential is looked for.
+      expect(missing.oclif?.exit).toBe(2)
+      expect(((await run(Outline, ['Laptop', '--file', exportFile()])).error as Error & { oclif?: { exit?: number } }).oclif?.exit).toBe(2)
+      expect(((await run(Outline, ['--file', exportFile({ result: [] })])).error as Error & { oclif?: { exit?: number } }).oclif?.exit).toBe(2)
       expect(mockGetCredentials).not.toHaveBeenCalled()
     })
   })

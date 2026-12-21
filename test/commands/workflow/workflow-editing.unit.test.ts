@@ -1,6 +1,6 @@
 import { expect, jest, describe, it, beforeEach, afterEach } from '@jest/globals'
 import { captureOutput } from '@oclif/test'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -78,6 +78,8 @@ const { ConditionAdd } = await import('../../../src/commands/workflow/condition/
 const { ConditionUpdate } = await import('../../../src/commands/workflow/condition/update.js')
 const { ConditionRemove } = await import('../../../src/commands/workflow/condition/remove.js')
 
+const { getCredentials } = await import('@servicenow/sdk-cli/dist/auth/index.js') as unknown as { getCredentials: jest.Mock<any> }
+
 const ROOT = process.cwd()
 const AUTH = ['--auth', 'test']
 
@@ -103,6 +105,7 @@ describe('workflow editing commands - Unit Tests', () => {
 
   beforeEach(() => {
     for (const mock of Object.values(mockWm)) mock.mockReset()
+    getCredentials.mockClear()
     consoleSpy = jest.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
       process.stdout.write(args.map(String).join(' ') + '\n')
     })
@@ -340,6 +343,114 @@ describe('workflow editing commands - Unit Tests', () => {
       expect(mockWm.exportWorkflow).toHaveBeenCalledWith('Laptop', { version: 'current' })
       expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(exported)
       expect(stdout).toContain("Exported 'Laptop' version v-1 (1 activities, 0 transitions)")
+    })
+  })
+
+  // Exit 2: the command line cannot work. Each is refused before a credential is looked for.
+  describe('command lines that cannot work', () => {
+    const usage = (error: Error | undefined) => ({ exit: (error as { oclif?: { exit?: number } } | undefined)?.oclif?.exit, message: error?.message ?? '' })
+
+    it('an activity update with no change flags is refused, and writes nothing', async () => {
+      const { error, stdout } = await run(ActivityUpdate, ['-w', 'Laptop', '--activity', 'Approve'])
+      expect(usage(error)).toEqual({ exit: 2, message: expect.stringContaining('Nothing to change: pass at least one of --var, --vars-file, --rename, --stage, --input, --x and --y.') })
+      expect(mockWm.updateActivity).not.toHaveBeenCalled()
+      expect(getCredentials).not.toHaveBeenCalled()
+      expect(stdout).not.toContain('Activity updated')
+    })
+
+    it('an activity update with a --vars-file that holds no variables is refused too', async () => {
+      const file = join(mkdtempSync(join(tmpdir(), 'wf-vars-')), 'vars.json')
+      writeFileSync(file, '{}')
+      const { error } = await run(ActivityUpdate, ['-w', 'Laptop', '--activity', 'Approve', '--vars-file', file])
+      expect(usage(error).exit).toBe(2)
+      expect(mockWm.updateActivity).not.toHaveBeenCalled()
+    })
+
+    it('a condition update with no change flags is refused, and writes nothing; with --json too', async () => {
+      const { error } = await run(ConditionUpdate, ['-w', 'Laptop', '--activity', 'Approve', '--exit', 'Rejected'])
+      expect(usage(error)).toEqual({ exit: 2, message: expect.stringContaining('Nothing to change: pass at least one of --condition, --rename and --order.') })
+      const json = await run(ConditionUpdate, ['-w', 'Laptop', '--activity', 'Approve', '--exit', 'Rejected', '--json'])
+      expect(JSON.parse(json.stdout)).toMatchObject({ error: { message: expect.stringContaining('Nothing to change'), oclif: { exit: 2 } } })
+      expect(process.exitCode).toBe(2)
+      expect(mockWm.updateCondition).not.toHaveBeenCalled()
+      expect(getCredentials).not.toHaveBeenCalled()
+    })
+
+    it('a draft that is not named exits 2, and publish names its own flag, --version-id', async () => {
+      const publish = usage((await run(Publish, [])).error)
+      expect(publish).toEqual({ exit: 2, message: 'Name the draft to work on: pass --workflow <name or sys_id>, or --version-id <draft version sys_id>.' })
+      expect(usage((await run(Discard, [])).error)).toEqual({ exit: 2, message: 'Name the draft to work on: pass the workflow name or sys_id as the argument, or --version <draft version sys_id>.' })
+      for (const [command, argv] of [
+        [ActivityAdd, ['--type', 'Timer', '--name', 'Wait']], [ActivityRemove, ['--activity', 'Approve']], [ActivityUpdate, ['--activity', 'Approve', '--rename', 'x']],
+        [ConditionAdd, ['--activity', 'Approve', '--name', 'Later', '--condition', 'true']], [ConditionRemove, ['--activity', 'Approve', '--exit', 'Approved']],
+        [ConditionUpdate, ['--activity', 'Approve', '--exit', 'Approved', '--rename', 'x']],
+        [TransitionAdd, ['--from', 'Approve', '--to', 'End']], [TransitionRemove, ['--from', 'Approve', '--to', 'End']],
+      ] as const) {
+        expect(usage((await run(command, [...argv])).error)).toEqual({ exit: 2, message: 'Name the draft to work on: pass --workflow <name or sys_id>, or --version <draft version sys_id>.' })
+      }
+
+      expect(usage((await run(TransitionRemove, ['-w', 'Laptop', '--from', 'Approve'])).error)).toEqual({ exit: 2, message: 'Name the transition: pass --transition <sys_id>, or both --from and --to.' })
+      expect(getCredentials).not.toHaveBeenCalled()
+      expect(mockWm.getDraftVersion).not.toHaveBeenCalled()
+    })
+
+    it('a version to read that is not named exits 2', async () => {
+      for (const command of [Show, Validate]) {
+        expect(usage((await run(command, [])).error)).toEqual({ exit: 2, message: expect.stringContaining('Name the workflow: pass its name or sys_id as the argument, or --version') })
+      }
+
+      expect(getCredentials).not.toHaveBeenCalled()
+    })
+
+    it('a malformed --var, --vars-file or --input exits 2', async () => {
+      expect(usage((await run(ActivityUpdate, ['-w', 'Laptop', '--activity', 'Approve', '--var', 'novalue'])).error)).toEqual({ exit: 2, message: "--var must be key=value, got 'novalue'" })
+      expect(usage((await run(ActivityAdd, ['-w', 'Laptop', '--type', 'Timer', '--name', 'Wait', '--input', '[1]'])).error)).toEqual({ exit: 2, message: '--input must be a JSON object' })
+      expect(usage((await run(ActivityAdd, ['-w', 'Laptop', '--type', 'Timer', '--name', 'Wait', '--input', '{'])).error)).toEqual({ exit: 2, message: expect.stringContaining('--input is not valid JSON') })
+      expect(usage((await run(ActivityAdd, ['-w', 'Laptop', '--type', 'Timer', '--name', 'Wait', '--vars-file', join(tmpdir(), 'no-such-vars.json')])).error))
+        .toEqual({ exit: 2, message: expect.stringContaining('Cannot read the --vars-file') })
+      expect(mockWm.addActivity).not.toHaveBeenCalled()
+    })
+
+    it('definitions refuses the list filters when a type is named: they used to be dropped without a word', async () => {
+      const both = usage((await run(Definitions, ['Timer', '--category', 'Timers', '--name', 'Tim'])).error)
+      expect(both).toEqual({ exit: 2, message: '--category, --name filter the list of types; they do not apply when one type ("Timer") is described.' })
+      expect(usage((await run(Definitions, ['Timer', '--core-only'])).error)).toEqual({ exit: 2, message: '--core-only filters the list of types; it does not apply when one type ("Timer") is described.' })
+      expect(usage((await run(Definitions, ['--usage'])).error).exit).toBe(2)
+      expect(usage((await run(Definitions, ['If', '--usage', '--script'])).error).exit).toBe(2)
+      expect(mockWm.getActivityDefinition).not.toHaveBeenCalled()
+      expect(getCredentials).not.toHaveBeenCalled()
+    })
+
+    it('a failure of the operation still exits 1', async () => {
+      mockWm.updateActivity.mockRejectedValue(new Error('Version draft-1 is not checked out'))
+      const { error } = await run(ActivityUpdate, ['-w', 'Laptop', '--activity', 'Approve', '--rename', 'Approval'])
+      expect(usage(error)).toEqual({ exit: 1, message: 'Version draft-1 is not checked out' })
+    })
+  })
+
+  // Core words these for callers of the library. The CLI says what they are in nex.
+  describe('core messages that name things of the library', () => {
+    const suggestions = (error: Error | undefined) => (error as { suggestions?: string[] } | undefined)?.suggestions ?? []
+
+    it('checkout: "Pass force" is the --force flag', async () => {
+      mockWm.checkout.mockRejectedValue(new Error("Workflow 'Laptop Request' is checked out by Abel Tuter (since 2026-12-01 10:00:00). Pass force to take over the checkout."))
+      const { error } = await run(Checkout, ['Laptop Request'])
+      expect(error?.message).toContain('Pass force to take over the checkout.')
+      expect(suggestions(error).join(' ')).toMatch(/With nex, force is the --force flag: \S+ workflow checkout "Laptop Request" --force/)
+      expect((error as { oclif?: { exit?: number } }).oclif?.exit).toBe(1)
+    })
+
+    it('discard: nex has no command that deletes a workflow', async () => {
+      mockWm.discardCheckout.mockRejectedValue(new Error("Version draft-1 is the only version of workflow 'Laptop'; discarding it would delete the workflow. Use deleteWorkflow() to do that."))
+      const { error } = await run(Discard, ['Laptop'])
+      expect(error?.message).toContain('Use deleteWorkflow() to do that.')
+      expect(suggestions(error)[0]).toBe('nex has no command that deletes a workflow: deleteWorkflow() is a function of the core library, not a nex command.')
+      expect((error as { oclif?: { exit?: number } }).oclif?.exit).toBe(1)
+    })
+
+    it('adds nothing to any other failure', async () => {
+      mockWm.checkout.mockRejectedValue(new Error("Workflow 'Laptop' could not be checked out (no draft was returned)"))
+      expect(suggestions((await run(Checkout, ['Laptop'])).error)).toEqual([])
     })
   })
 })

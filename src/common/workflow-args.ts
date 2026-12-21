@@ -2,7 +2,31 @@ import type { WorkflowExport, WorkflowManager } from '@sonisoft/now-sdk-ext-core
 
 import { readFileSync } from 'node:fs'
 
+import { usageError } from './exit-codes.js'
+
 const SYS_ID = /^[0-9a-f]{32}$/i
+
+/** How a command takes the workflow and the version: its own flag or argument, as the user types it. */
+export interface DraftNames {
+  version: string
+  workflow: string
+}
+
+const DRAFT_NAMES: DraftNames = { version: '--version <draft version sys_id>', workflow: '--workflow <name or sys_id>' }
+
+/** A JSON object from a flag value or a file, or a usage error that names the flag. */
+function jsonObject(text: string, flag: string, notObject: string): Record<string, unknown> {
+  const example = `${flag} takes a JSON object, for example {"name":"value"}.`
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    throw usageError(`${flag} is not valid JSON: ${(error as Error).message}`, [example])
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw usageError(notObject, [example])
+  return parsed as Record<string, unknown>
+}
 
 /**
  * Merge `--vars-file` (a JSON object) and repeated `--var key=value` flags into one
@@ -11,17 +35,19 @@ const SYS_ID = /^[0-9a-f]{32}$/i
 export function parseVariables(vars: string[] | undefined, varsFile: string | undefined): Record<string, unknown> | undefined {
   let result: Record<string, unknown> | undefined
   if (varsFile) {
-    const parsed: unknown = JSON.parse(readFileSync(varsFile, 'utf8'))
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error(`--vars-file must contain a JSON object of variable values: ${varsFile}`)
+    let text: string
+    try {
+      text = readFileSync(varsFile, 'utf8')
+    } catch (error) {
+      throw usageError(`Cannot read the --vars-file ${varsFile}: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`, ['--vars-file takes the path of a JSON file with variable values keyed by element.'])
     }
 
-    result = { ...(parsed as Record<string, unknown>) }
+    result = { ...jsonObject(text, '--vars-file', `--vars-file must contain a JSON object of variable values: ${varsFile}`) }
   }
 
   for (const entry of vars ?? []) {
     const at = entry.indexOf('=')
-    if (at <= 0) throw new Error(`--var must be key=value, got '${entry}'`)
+    if (at <= 0) throw usageError(`--var must be key=value, got '${entry}'`, ['For example: --var duration=172800'])
     result = { ...result, [entry.slice(0, at).trim()]: entry.slice(at + 1) }
   }
 
@@ -29,13 +55,44 @@ export function parseVariables(vars: string[] | undefined, varsFile: string | un
 }
 
 /**
- * The draft version to edit: `--version` as given, otherwise the current user's
- * checked-out draft of `--workflow`.
+ * A command that edits a draft needs the workflow or the draft version. Checked before a credential is looked
+ * for (checkInput), with the names the command itself uses: `nex workflow publish` has --version-id, and
+ * `nex workflow discard` takes the workflow as its argument.
  */
-export async function resolveDraftVersion(wm: WorkflowManager, workflow?: string, version?: string): Promise<string> {
+export function requireDraftRef(workflow: string | undefined, version: string | undefined, names: DraftNames = DRAFT_NAMES): void {
+  if (workflow || version) return
+  throw usageError(`Name the draft to work on: pass ${names.workflow}, or ${names.version}.`, [
+    'The draft is the version nex workflow checkout returns; nex workflow list shows which workflows are checked out, and by whom.',
+  ])
+}
+
+/** A command that reads a version needs the workflow or the version. */
+export function requireReadableRef(workflow: string | undefined, version: string | undefined): void {
+  if (workflow || version) return
+  throw usageError('Name the workflow: pass its name or sys_id as the argument, or --version <version sys_id>.', ['nex workflow list shows the workflows and their sys_ids.'])
+}
+
+/** A command that works on an export needs a workflow or a file, and not both. */
+export function requireExportSource(workflow: string | undefined, file: string | undefined): void {
+  if (workflow && file) {
+    throw usageError('Give either a workflow or --file, not both.', ['The workflow argument reads the instance; --file reads a `nex workflow export` document and needs no instance.'])
+  }
+
+  if (!workflow && !file) {
+    throw usageError('Name the workflow: pass its name or sys_id as the argument, or --file <export.json> with a `nex workflow export` document.', [
+      'nex workflow list shows the workflows and their sys_ids.',
+    ])
+  }
+}
+
+/**
+ * The draft version to edit: the version as given, otherwise the current user's
+ * checked-out draft of the workflow.
+ */
+export async function resolveDraftVersion(wm: WorkflowManager, workflow?: string, version?: string, names: DraftNames = DRAFT_NAMES): Promise<string> {
   if (!workflow) {
-    if (!version) throw new Error('Specify the workflow (--workflow) or the draft version (--version).')
-    return version
+    requireDraftRef(workflow, version, names)
+    return version as string
   }
 
   const draft = await wm.getDraftVersion(workflow)
@@ -52,8 +109,8 @@ export async function resolveDraftVersion(wm: WorkflowManager, workflow?: string
  */
 export async function resolveReadableVersion(wm: WorkflowManager, workflow?: string, version?: string): Promise<string> {
   if (version) return version
-  if (!workflow) throw new Error('Specify the workflow or --version.')
-  const summary = await wm.resolveWorkflow(workflow)
+  requireReadableRef(workflow, version)
+  const summary = await wm.resolveWorkflow(workflow as string)
   if (summary.checkedOutVersion?.byCurrentUser) return summary.checkedOutVersion.sysId
   if (summary.publishedVersionSysId) return summary.publishedVersionSysId
   if (summary.checkedOutVersion) return summary.checkedOutVersion.sysId
@@ -84,9 +141,7 @@ export async function resolveActivity(wm: WorkflowManager, versionSysId: string,
  */
 export function parseInput(input: string | undefined): Record<string, unknown> | undefined {
   if (input === undefined) return undefined
-  const parsed: unknown = JSON.parse(input)
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('--input must be a JSON object')
-  return parsed as Record<string, unknown>
+  return jsonObject(input, '--input', '--input must be a JSON object')
 }
 
 /**
@@ -113,16 +168,22 @@ export async function resolveExit(wm: WorkflowManager, versionSysId: string, act
 export async function loadWorkflowExport(
   wm: () => WorkflowManager, workflow: string | undefined, file: string | undefined, version: 'current' | 'draft' | 'published',
 ): Promise<WorkflowExport> {
+  requireExportSource(workflow, file)
   if (file) {
-    if (workflow) throw new Error('Give either a workflow or --file, not both.')
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<WorkflowExport>
+    const hint = ['--file takes a document written by nex workflow export <workflow> --output <file>.']
+    let parsed: Partial<WorkflowExport>
+    try {
+      parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<WorkflowExport>
+    } catch (error) {
+      throw usageError(`Cannot read ${file} as JSON: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`, hint)
+    }
+
     if (parsed?.format !== 'now-sdk-ext/legacy-workflow@1' || !Array.isArray(parsed.activities)) {
-      throw new Error(`${file} is not a \`nex workflow export\` document.`)
+      throw usageError(`${file} is not a \`nex workflow export\` document.`, hint)
     }
 
     return parsed as WorkflowExport
   }
 
-  if (!workflow) throw new Error('Specify the workflow, or --file with a `nex workflow export` document.')
-  return wm().exportWorkflow(workflow, { version })
+  return wm().exportWorkflow(workflow as string, { version })
 }

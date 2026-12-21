@@ -8,6 +8,7 @@ import {
 
 import {AuthenticatedCommand} from '../../common/authenticated-command.js'
 import {type CommandGuide} from '../../common/command-guide.js'
+import {usageError} from '../../common/exit-codes.js'
 import {TransactionDisplayService} from '../../services/transaction-display.service.js'
 
 type TransactionListResult = {count: number; transactions: ClusterTransaction[]}
@@ -30,9 +31,9 @@ export default class TransactionList extends AuthenticatedCommand<typeof Transac
   ]
   static flags = {
     limit: Flags.integer({char: 'l', description: 'Maximum transactions to return; a positive integer. Default: 1000.'}),
-    'poll-interval-ms': Flags.integer({description: 'Milliseconds between polls of the collection. Default: 1000.'}),
+    'poll-interval-ms': Flags.integer({description: 'Milliseconds between polls of the collection; 0 or more. Default: 1000.'}),
     query: Flags.string({char: 'q', description: 'Encoded query on v_cluster_transaction to filter by, e.g. user=admin. Default: none.'}),
-    'timeout-ms': Flags.integer({description: 'Milliseconds to wait for the collection before failing. Default: 60000.'}),
+    'timeout-ms': Flags.integer({description: 'Milliseconds to wait for the collection before failing; 0 or more. Default: 60000.'}),
   }
   static guide: CommandGuide = {
     effect: 'read',
@@ -52,9 +53,25 @@ export default class TransactionList extends AuthenticatedCommand<typeof Transac
   }
   static summary = 'List the transactions running on the cluster nodes: user, age, state, URL.'
 
+  /** Ranges the parser does not check, refused before a credential is looked for. */
+  protected checkInput(): void {
+    const {flags} = this
+    const example = [`${this.config.bin} transaction list --limit 50 --timeout-ms 120000 --poll-interval-ms 2000`]
+    if (flags['poll-interval-ms'] !== undefined && (!Number.isFinite(flags['poll-interval-ms']) || flags['poll-interval-ms'] < 0)) {
+      throw usageError(`--poll-interval-ms must be a non-negative integer; it was ${flags['poll-interval-ms']}.`, example)
+    }
+
+    if (flags['timeout-ms'] !== undefined && (!Number.isFinite(flags['timeout-ms']) || flags['timeout-ms'] < 0)) {
+      throw usageError(`--timeout-ms must be a non-negative integer; it was ${flags['timeout-ms']}.`, example)
+    }
+
+    if (flags.limit !== undefined && (!Number.isInteger(flags.limit) || flags.limit <= 0)) {
+      throw usageError(`--limit must be a positive integer; it was ${flags.limit}.`, example)
+    }
+  }
+
   public async run(): Promise<TransactionListResult> {
     const {flags} = await this.parse(TransactionList)
-    this.validateFlags(flags)
 
     const controller = new AbortController()
     const onSigint = () => controller.abort()
@@ -83,20 +100,6 @@ export default class TransactionList extends AuthenticatedCommand<typeof Transac
       this.error(error as Error, {suggestions: ['Check authentication and collection timeout settings, then try again.']})
     } finally {
       process.off('SIGINT', onSigint)
-    }
-  }
-
-  private validateFlags(flags: {limit?: number; 'poll-interval-ms'?: number; 'timeout-ms'?: number}): void {
-    if (flags['poll-interval-ms'] !== undefined && (!Number.isFinite(flags['poll-interval-ms']) || flags['poll-interval-ms'] < 0)) {
-      this.error('--poll-interval-ms must be a non-negative integer.')
-    }
-
-    if (flags['timeout-ms'] !== undefined && (!Number.isFinite(flags['timeout-ms']) || flags['timeout-ms'] < 0)) {
-      this.error('--timeout-ms must be a non-negative integer.')
-    }
-
-    if (flags.limit !== undefined && (!Number.isInteger(flags.limit) || flags.limit <= 0)) {
-      this.error('--limit must be a positive integer.')
     }
   }
 }

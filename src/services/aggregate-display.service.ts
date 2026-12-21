@@ -1,4 +1,31 @@
- 
+/** A statistic's value as text; a {display_value, value} pair is shown by its display value. Never "[object Object]". */
+function statText(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value !== 'object') return String(value as boolean | number | string)
+  const pair = value as {display_value?: unknown; value?: unknown}
+  const inner = pair.display_value ?? pair.value
+  return inner === null || inner === undefined || typeof inner === 'object' ? JSON.stringify(value) : String(inner as boolean | number | string)
+}
+
+/**
+ * The statistics other than the count, one row each, named <function>.<field>.
+ *
+ * The Stats API nests them by function: {count: '42', avg: {reassignment_count: '2.5'}}. Each object was printed
+ * with String(), so the line read "avg  [object Object]". A flat key (avg.reassignment_count) is kept as it is.
+ */
+export function statRows(stats: Record<string, unknown>): Array<[string, string]> {
+  const rows: Array<[string, string]> = []
+  for (const [key, value] of Object.entries(stats)) {
+    if (key === 'count') continue
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [field, inner] of Object.entries(value)) rows.push([`${key}.${field}`, statText(inner)])
+    } else {
+      rows.push([key, statText(value)])
+    }
+  }
+
+  return rows
+}
 
 export class AggregateDisplayService {
   /**
@@ -20,14 +47,14 @@ export class AggregateDisplayService {
     }
 
     // Display stat fields (avg.field, min.field, max.field, sum.field)
-    const statKeys = Object.keys(stats).filter(k => k !== 'count');
-    if (statKeys.length > 0) {
+    const rows = statRows(stats);
+    if (rows.length > 0) {
       lines.push("");
       lines.push("  " + "Metric".padEnd(35) + "Value");
       lines.push("  " + "\u2500".repeat(50));
 
-      for (const key of statKeys) {
-        lines.push("  " + key.padEnd(35) + String(stats[key] ?? ''));
+      for (const [name, value] of rows) {
+        lines.push("  " + name.padEnd(35) + value);
       }
     }
 
@@ -88,9 +115,8 @@ export class AggregateDisplayService {
         lines.push(`    Count:  ${stats.count}`);
       }
 
-      const statKeys = Object.keys(stats).filter(k => k !== 'count');
-      for (const key of statKeys) {
-        lines.push(`    ${key}:  ${stats[key]}`);
+      for (const [name, value] of statRows(stats)) {
+        lines.push(`    ${name}:  ${value}`);
       }
 
       if (index < groups.length - 1) {

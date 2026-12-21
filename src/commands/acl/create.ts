@@ -1,9 +1,10 @@
 import {Flags} from '@oclif/core'
 import {type AclCreateOptions} from '@sonisoft/now-sdk-ext-core'
 
-import {aclFieldFlags, aclTarget, aclTargetFlags, AclWriteCommand, scriptInput} from '../../common/acl-command.js'
+import {aclFieldFlags, aclTarget, aclTargetFlags, AclWriteCommand, reject, scriptInput} from '../../common/acl-command.js'
 import {type CommandGuide} from '../../common/command-guide.js'
 import {type AclWriteSummary} from '../../services/acl-display.service.js'
+import {inputAsUsage} from '../../services/metadata-display.service.js'
 
 export default class AclCreate extends AclWriteCommand<typeof AclCreate> {
   static description = `Inserts a sys_security_acl record and its role rows through their forms, in the application you name.
@@ -53,6 +54,21 @@ A script or a javascript: condition is code the instance runs at every check, so
   }
   static summary = 'Create an access control (ACL) with its roles, in an application and update set.'
   protected aclAction = 'acl create'
+
+  /** The application, and how the ACL type is named: what core would refuse as invalid_input, without reading the instance. */
+  protected checkInput(): void {
+    inputAsUsage(this, () => {
+      const {flags} = this
+      aclTarget(flags)
+      if (flags.type === 'record') {
+        if (flags.name !== undefined) reject('--type record is named from --table and --field: leave --name out.')
+        if (flags.table === undefined) reject('--type record needs --table.')
+      } else {
+        if (flags.table !== undefined || flags.field !== undefined) reject(`--type ${flags.type} is named with --name: leave --table and --field out.`)
+        if (flags.name === undefined) reject(`--type ${flags.type} needs --name.`)
+      }
+    })
+  }
 
   public async run(): Promise<AclWriteSummary> {
     const {flags} = this
