@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { Command } from '@oclif/core'
 import { captureOutput } from '@oclif/test'
-import type { ServiceNowInstance, TableProfileOptions, TableProfileResult } from '@sonisoft/now-sdk-ext-core'
+import type { ServiceNowInstance, TableProfileOptions, TableProfileResult, TableSearchResult } from '@sonisoft/now-sdk-ext-core'
 
 import { incidentProfile } from '../../fixtures/table-profile.js'
 
 const describeTable = jest.fn<(table: string, options: TableProfileOptions) => Promise<TableProfileResult>>()
+const searchTables = jest.fn<(term: string, options?: {limit?: number}) => Promise<TableSearchResult>>()
 const notFound = Object.assign(new Error('Table nope was not found, or this user cannot read its definition.'), {
   name: 'TableReadError', warning: {code: 'not_found', message: 'Table nope was not found, or this user cannot read its definition.', sourceTable: 'sys_db_object'},
 })
@@ -17,6 +18,7 @@ jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
   TableProfileText: actual.TableProfileText,
   isPolicyRefusal: () => false,
   isTableReadError: (value: unknown) => (value as {name?: string} | undefined)?.name === 'TableReadError',
+  TableHierarchy: jest.fn().mockImplementation(() => ({ search: searchTables })),
   TableProfile: jest.fn().mockImplementation(() => ({ describe: describeTable })),
 }))
 jest.unstable_mockModule('../../../src/common/authenticated-command.js', () => ({
@@ -24,12 +26,16 @@ jest.unstable_mockModule('../../../src/common/authenticated-command.js', () => (
     args: Record<string, unknown> = {}
     flags: Record<string, unknown> = {}
     instance = {} as ServiceNowInstance
+    protected checkInput(): void {}
     async init(): Promise<void> {
       await super.init()
       const ctor = this.constructor as typeof Command
       const parsed = await this.parse({args: ctor.args, enableJsonFlag: true, flags: ctor.flags, strict: true})
       this.flags = parsed.flags
       this.args = parsed.args
+      // As NexCommand does: the table given as the first argument becomes the flag, then the input is checked.
+      if (this.args.table !== undefined && this.flags.table === undefined) this.flags.table = this.args.table
+      this.checkInput()
     }
 
     async run(): Promise<void> {}
@@ -38,6 +44,8 @@ jest.unstable_mockModule('../../../src/common/authenticated-command.js', () => (
 const { default: Table, TABLE_PARTS } = await import('../../../src/commands/table/index.js')
 
 let printed: string[]
+/** Under jest the binary is called oclif; the lines are compared as a user sees them. */
+const nexed = (line: string): string => line.replaceAll('oclif ', 'nex ')
 /** Run the command; `text` is what it printed through this.log, `result` what it returned (the --json document). */
 async function run(argv: string[]): Promise<{error?: Error; result?: TableProfileResult & {next: Array<{command: string; what: string}>}; text: string}> {
   const { error, result } = await captureOutput(async () => Table.run(argv))
@@ -121,7 +129,8 @@ describe('nex table', () => {
     describeTable.mockRejectedValue(notFound)
     const { error } = await captureOutput(async () => Table.run(['--table', 'nope']))
     expect(error?.message).toBe('Table nope was not found, or this user cannot read its definition.')
-    expect((error as unknown as {suggestions: string[]}).suggestions[0]).toContain(' query sys_db_object --query "labelLIKE<text>"')
+    // Nothing mocked for the search here, so it finds nothing: the advice is the search itself.
+    expect((error as unknown as {suggestions: string[]}).suggestions[0]).toContain(' table --search "<text>"')
     expect((error as unknown as {oclif: {exit: number}}).oclif.exit).toBe(1)
   })
 
@@ -132,3 +141,98 @@ describe('nex table', () => {
     expect(error).toBe(boom)
   })
 })
+
+describe('nex table --search', () => {
+  const A = 'a'.repeat(32)
+  const found: TableSearchResult = {
+    tables: [
+      {extends: {label: 'Base Configuration Item', name: 'cmdb'}, label: 'Configuration Item', matched: 'label', name: 'cmdb_ci', scope: 'global', sysId: A},
+      {extends: {label: 'Configuration Item', name: 'cmdb_ci'}, label: 'Configuration Item Service', matched: 'label', name: 'cmdb_ci_service', sysId: 'b'.repeat(32)},
+      {label: 'Configuration Item Relationship', matched: 'label', name: 'cmdb_rel_ci', sysId: 'c'.repeat(32)},
+    ],
+    term: 'Configuration Item', total: 3, truncated: false,
+  }
+  beforeEach(() => { searchTables.mockResolvedValue(found) })
+
+  it('lists each match with the name to use, its label and the table it extends', async () => {
+    const { error, text } = await run(['--search', 'Configuration Item'])
+    const stdout = nexed(text)
+    expect(error).toBeUndefined()
+    expect(searchTables).toHaveBeenCalledWith('Configuration Item', {limit: 25})
+    expect(describeTable).not.toHaveBeenCalled()
+    expect(stdout).toBe([
+      'Tables with "Configuration Item" in the name or label: 3',
+      '  cmdb_ci          Configuration Item               extends cmdb',
+      '  cmdb_ci_service  Configuration Item Service       extends cmdb_ci',
+      '  cmdb_rel_ci      Configuration Item Relationship  extends nothing',
+      '',
+      'Everything configured on one of them: nex table cmdb_ci',
+      'Only its columns: nex schema cmdb_ci',
+    ].join('\n'))
+  })
+
+  it('returns the matches and the next commands as the --json document', async () => {
+    const { result } = await run(['--search', 'Configuration Item', '--json'])
+    expect(JSON.parse(nexed(JSON.stringify(result)))).toEqual({
+      next: [{command: 'nex table cmdb_ci', what: 'Everything configured on one of them'}, {command: 'nex schema cmdb_ci', what: 'Only its columns'}],
+      search: 'Configuration Item', tables: found.tables, total: 3, truncated: false,
+    })
+  })
+
+  it('says how many there are when not all are shown', async () => {
+    searchTables.mockResolvedValue({...found, tables: found.tables.slice(0, 1), total: 40})
+    expect((await run(['--search', 'ci'])).text).toContain('in the name or label: 40, the 1 nearest shown')
+    searchTables.mockResolvedValue({...found, total: 500, truncated: true})
+    expect((await run(['--search', 'ci'])).text).toContain('in the name or label: more than 500, the 3 nearest shown')
+  })
+
+  it('reports no match as a result, with exit 0', async () => {
+    searchTables.mockResolvedValue({tables: [], term: 'zzz', total: 0, truncated: false})
+    const { error, result, text: stdout } = await run(['--search', 'zzz'])
+    expect(error).toBeUndefined()
+    expect(stdout).toContain('No table has "zzz" in its name or label.')
+    expect(result).toEqual({next: [], search: 'zzz', tables: [], total: 0, truncated: false})
+  })
+
+  it.each([
+    [['--search', 'x', '--table', 'incident'], '--search finds tables, so it is given without a table name.'],
+    [['incident', '--search', 'x'], '--search finds tables, so it is given without a table name.'],
+    [['--search', ' '], '--search was given an empty value.'],
+    [[], 'Name a table, or search for one.'],
+  ])('refuses %j as a usage error before the instance is asked', async (argv, message) => {
+    const { error } = await run(argv)
+    expect(error?.message).toBe(message)
+    expect((error as {oclif?: {exit?: number}}).oclif?.exit ?? (error as {nexUsage?: boolean}).nexUsage).toBeTruthy()
+    expect((error as {nexUsage?: boolean}).nexUsage).toBe(true)
+    expect(searchTables).not.toHaveBeenCalled()
+    expect(describeTable).not.toHaveBeenCalled()
+  })
+})
+
+describe('nex table with a name that is not a table', () => {
+  beforeEach(() => { describeTable.mockRejectedValue(notFound) })
+
+  it('suggests the tables whose name or label contains what was typed', async () => {
+    // A label typed where a name belongs is the common case.
+    searchTables.mockResolvedValue({
+      tables: [{label: 'Configuration Item', matched: 'label', name: 'cmdb_ci', sysId: 'a'.repeat(32)}, {label: 'Configuration Item Service', matched: 'label', name: 'cmdb_ci_service', sysId: 'b'.repeat(32)}],
+      term: 'Configuration Item', total: 7, truncated: false,
+    })
+    const { error } = await run(['Configuration Item'])
+    expect(searchTables).toHaveBeenCalledWith('Configuration Item', {limit: 5})
+    expect(((error as {suggestions?: string[]}).suggestions ?? []).map(line => nexed(line))).toEqual([
+      'nex table cmdb_ci   (Configuration Item)',
+      'nex table cmdb_ci_service   (Configuration Item Service)',
+      'All 7 matches: nex table --search "Configuration Item"',
+    ])
+    expect((error as {oclif?: {exit?: number}}).oclif?.exit).toBe(1)
+  })
+
+  it('points at --search when nothing matches or the search itself fails', async () => {
+    searchTables.mockResolvedValue({tables: [], term: 'nope', total: 0, truncated: false})
+    expect((((await run(['nope'])).error as {suggestions?: string[]}).suggestions ?? []).map(line => nexed(line))).toEqual(['Find a table by its label or part of its name: nex table --search "<text>"'])
+    searchTables.mockRejectedValue(new Error('boom'))
+    expect((((await run(['nope'])).error as {suggestions?: string[]}).suggestions ?? []).map(line => nexed(line))).toEqual(['Find a table by its label or part of its name: nex table --search "<text>"'])
+  })
+})
+

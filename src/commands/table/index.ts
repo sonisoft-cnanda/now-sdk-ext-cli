@@ -1,5 +1,5 @@
 import { Flags } from '@oclif/core'
-import { isTableReadError, type TableFacetId, TableProfile, type TableProfileResult } from '@sonisoft/now-sdk-ext-core'
+import { isTableReadError, type TableFacetId, TableHierarchy, type TableMatch, TableProfile, type TableProfileResult, type TableSearchResult } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
@@ -10,6 +10,18 @@ import { DEFAULT_MAX_BYTES, type NextCommand, TableDisplayService } from '../../
 /** The parts of a table, in the order the brief lists them. */
 export const TABLE_PARTS: TableFacetId[] = ['columns', 'business_rules', 'data_policies', 'acls', 'flows', 'workflows', 'ui_policies', 'client_scripts',
   'ui_actions', 'form', 'state_models']
+
+/** How many tables a search lists. Core ranks up to 500 matches and returns the nearest. */
+const SEARCH_LIMIT = 25
+
+/** The --json document of nex table --search. */
+export interface TableSearchDocument {
+  next: NextCommand[]
+  search: string
+  tables: TableMatch[]
+  total: number
+  truncated: boolean
+}
 
 export default class Table extends AuthenticatedCommand<typeof Table> {
   static args = {table: tableArg}
@@ -33,7 +45,10 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
     'columns, business rules, data policies, UI policies, client scripts, flows, form, access controls, UI actions. ' +
     'A part that does not fit falls back to its count, with the command that lists it; no list is cut part-way. ' +
     'With more than 40 access controls the brief lists the table-level ones and counts the rest. ' +
-    '--show returns the named parts in full and ignores the limit.'
+    '--show returns the named parts in full and ignores the limit.\n\n' +
+    'When you have a label and not the name, --search finds the table: nex table --search "Configuration Item" ' +
+    'lists the tables whose name or label contains the text, with the name to use and the table each extends. ' +
+    'A table name that is not found is searched for in the same way, and the nearest tables are suggested.'
   static enableJsonFlag = true
   static examples = [
     {
@@ -52,29 +67,38 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
       command: '<%= config.bin %> <%= command.id %> incident --json',
       description: 'The same as one JSON document',
     },
+    {
+      command: '<%= config.bin %> <%= command.id %> --search "Configuration Item"',
+      description: 'Find a table by its label or part of its name',
+    },
   ]
   static flags = {
     brief: Flags.boolean({default: false, description: 'Print the WHAT EXISTS counts only, without the lists'}),
     'include-global': Flags.boolean({default: false, description: 'Also list the business rules and UI actions defined on the global table, which apply to every table. Counted, not listed, otherwise'}),
     'include-inactive': Flags.boolean({default: false, description: 'Also list inactive rules, policies, scripts, actions and access controls'}),
     'max-bytes': Flags.integer({default: DEFAULT_MAX_BYTES, description: 'Limit of the text output in bytes, 2000 to 1000000. Parts that do not fit are counted, not listed', max: 1_000_000, min: 2000}),
+    search: Flags.string({
+      char: 's',
+      description: 'Find tables by name or label instead of describing one: lists each match with its name, label and the table it extends',
+    }),
     show: Flags.string({
       description: `Parts to return in full, comma-separated: ${TABLE_PARTS.join(', ')}, or all. Only these parts are read and listed`,
       multiple: true,
     }),
-    table: Flags.string({char: 't', description: 'Table name. Also accepted as the first argument: nex table incident', required: true}),
+    table: Flags.string({char: 't', description: 'Table name. Also accepted as the first argument: nex table incident. Required unless --search is given'}),
     view: Flags.string({description: 'Form view by name, for example ess. Default: the Default view'}),
   }
   static guide: CommandGuide = {
     effect: 'read',
     keywords: ['describe', 'discover', 'table', 'schema', 'columns', 'fields', 'business rules', 'policies', 'acl', 'form', 'what runs on a table', 'inspect', 'overview'],
-    output: '{table{name, label, ancestors[], children, displayField, scope, access}, records, facets[{id, title, runs, status, total, byTable[], summary, reason}], columns[], behavior[{category, name, table, inherited, reference, summary}], acls[], form{sections[]}, status, warnings[], next[{command, what}]}',
+    output: 'With --search: {search, tables[{name, label, sysId, extends{name, label}, scope, extendable, matched}], total, truncated, next[]}. Otherwise: {table{name, label, ancestors[], children, displayField, scope, access}, records, facets[{id, title, runs, status, total, byTable[], summary, reason}], columns[], behavior[{category, name, table, inherited, reference, summary}], acls[], form{sections[]}, status, warnings[], next[{command, what}]}',
     seeAlso: ['behavior', 'schema', 'acl list', 'metadata choice get'],
     useFor: [
       'learning a table before changing it or writing code against it',
       'what must be true for a record to save: mandatory columns, data policies, rules that abort',
       'which business rules, policies, flows and access controls act on a table, and where each is defined',
       'the columns of a table including the ones it inherits',
+      'finding a table\'s name from its label (--search)',
     ],
     useInstead: [
       {command: 'behavior', for: 'the script body of a rule, client script or UI action (--details scripts), or more than 200 items of one kind'},
@@ -85,18 +109,37 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
   static positionalFlags = {table: true}
   static summary = 'Describe a table in one call: columns, rules, policies, access controls, flows and form.'
 
-  /** An unknown part is a usage error whether or not there is a credential. */
+  /** An unknown part, or neither a table nor a search, is a usage error whether or not there is a credential. */
   protected checkInput(): void {
     this.parts(this.flags.show)
+    const {bin} = this.config
+    const {search, table} = this.flags as {search?: string; table?: string}
+    if (search !== undefined && table) {
+      throw usageError('--search finds tables, so it is given without a table name.', [
+        `Find tables: ${bin} table --search "${search}"`, `Describe one: ${bin} table ${table}`,
+      ])
+    }
+
+    if (search !== undefined && search.trim() === '') {
+      throw usageError('--search was given an empty value.', [`${bin} table --search "<part of a name or label>"`])
+    }
+
+    if (search === undefined && !table) {
+      throw usageError('Name a table, or search for one.', [
+        `Usage: ${bin} table <table> [flags]`, `Example: ${bin} table incident`, `Find a table by its label: ${bin} table --search "<text>"`,
+      ])
+    }
   }
 
-  public async run(): Promise<TableProfileResult & {next: NextCommand[]}> {
+  public async run(): Promise<(TableProfileResult & {next: NextCommand[]}) | TableSearchDocument> {
     const {flags} = this
     const show = this.parts(flags.show)
     const display = new TableDisplayService()
+    if (flags.search !== undefined) return this.search(flags.search, display)
     let profile: TableProfileResult
     try {
-      profile = await new TableProfile(this.instance).describe(flags.table, {
+      // checkInput() has already refused a missing table.
+      profile = await new TableProfile(this.instance).describe(flags.table as string, {
         ...(show.length > 0 ? {facets: show} : {}),
         // Only said when asked for: core counts what is on global and does not list it otherwise.
         ...(flags['include-global'] ? {includeGlobal: true} : {}),
@@ -110,15 +153,33 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
       this.error(error.warning.message, {
         code: error.warning.code,
         exit: 1,
-        suggestions: error.warning.code === 'not_found'
-          ? [`Find a table by its label: ${this.config.bin} query sys_db_object --query "labelLIKE<text>" --fields name,label,super_class.name`]
-          : [],
+        suggestions: error.warning.code === 'not_found' ? await this.nearest(flags.table as string) : [],
       })
     }
 
     const options = {bin: this.config.bin, brief: flags.brief, maxBytes: flags['max-bytes'], show}
     if (!this.jsonEnabled()) for (const line of display.render(profile, options)) this.log(line)
     return {...profile, next: display.next(profile, options)}
+  }
+
+  /**
+   * What to suggest when the table was not found: the tables whose name or label contains what was typed. A
+   * label typed where a name belongs ("Configuration Item") is the common case. The search is only for the
+   * message, so its own failure is not reported.
+   */
+  private async nearest(given: string): Promise<string[]> {
+    const {bin} = this.config
+    const fallback = [`Find a table by its label or part of its name: ${bin} table --search "<text>"`]
+    try {
+      const found = await new TableHierarchy(this.instance).search(given, {limit: 5})
+      if (found.tables.length === 0) return fallback
+      return [
+        ...found.tables.map(table => `${bin} table ${table.name}   (${table.label})`),
+        ...(found.total > found.tables.length ? [`All ${found.total}${found.truncated ? '+' : ''} matches: ${bin} table --search "${given}"`] : []),
+      ]
+    } catch {
+      return fallback
+    }
   }
 
   /** The parts named with --show, validated: an unknown part is a usage error that lists the valid ones. */
@@ -134,5 +195,20 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
     }
 
     return [...new Set(named)] as TableFacetId[]
+  }
+
+  /** nex table --search: the tables whose name or label contains the text. No match is a result, not a failure. */
+  private async search(term: string, display: TableDisplayService): Promise<TableSearchDocument> {
+    let found: TableSearchResult
+    try {
+      found = await new TableHierarchy(this.instance).search(term, {limit: SEARCH_LIMIT})
+    } catch (error) {
+      if (!isTableReadError(error)) throw error
+      this.error(error.warning.message, {code: error.warning.code, exit: 1})
+    }
+
+    const document: TableSearchDocument = {next: display.searchNext(found, this.config.bin), search: found.term, tables: found.tables, total: found.total, truncated: found.truncated}
+    if (!this.jsonEnabled()) for (const line of display.renderSearch(found, this.config.bin)) this.log(line)
+    return document
   }
 }
