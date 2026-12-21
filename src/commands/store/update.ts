@@ -6,6 +6,7 @@ import { ApplicationManager } from '@sonisoft/now-sdk-ext-core'
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
 import { formatInstallResult } from '../../services/store-app-display.service.js'
+import { StoreAppRepairDisplayService, trackerOf } from '../../services/store-app-repair-display.service.js'
 
 export class Update extends AuthenticatedCommand<typeof Update> {
 
@@ -101,7 +102,7 @@ static summary = 'Update an installed ServiceNow Store application to a given ve
           appId,
           version,
         })
-        this.log('Update initiated. Use progress ID to monitor status.')
+        this.log('Update started; it runs on the instance.')
       } else {
         this.log(`Waiting for update to complete (poll: ${pollInterval}ms, timeout: ${timeout}ms)...`)
         result = await appMgr.updateStoreApplicationAndWait(
@@ -115,6 +116,11 @@ static summary = 'Update an installed ServiceNow Store application to a given ve
       for (const line of lines) {
         jsonOutput ? console.log(line) : this.log(line)
       }
+
+      // A started run is followed through its execution tracker; the command to read it, with the id filled in.
+      // Text mode only: under --json the tracker id is in the document. Nothing when the result has no usable id.
+      const tracker = noWait ? trackerOf(result) : undefined
+      if (tracker && !jsonOutput) this.log(new StoreAppRepairDisplayService().follow(tracker, {auth: flags.auth, credStore: flags['cred-store']}))
 
       // Only a waited update has an outcome: StoreAppFinalResult.success is false when it failed or timed out.
       failed = !noWait && !result?.success
