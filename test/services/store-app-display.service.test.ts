@@ -1,68 +1,60 @@
 import { describe, it, expect } from '@jest/globals'
 import { formatSearchResults, formatInstallResult, formatValidationResult } from '../../src/services/store-app-display.service.js'
+import { A, B, batchValidation, C, storeApp, validatedApp } from './app-store.fixtures.js'
 
 describe('store-app-display.service', () => {
 
   describe('formatSearchResults', () => {
+    // ApplicationManager.searchApplications returns the array of applications itself. The formatter used to read
+    // results.apps, so the text output was always "No results returned from store search."
+    const results = [
+      storeApp(),
+      storeApp({ isInstalled: true, isInstalledAndUpdateAvailable: true, latest_version: '2.0.0', name: 'Asset Tools', scope: 'sn_asset_tools', sys_id: B, vendor: 'Acme', version: '1.4.0' }),
+    ]
 
     describe('JSON output', () => {
-      it('should return JSON string when jsonOutput is true', () => {
-        const results = {
-          apps: [
-            { name: 'Test App', scope: 'x_test', version: '1.0.0', vendor: 'Test Vendor', sys_id: 'app-001' },
-          ],
-          total: 1,
-        }
+      it('is the array core returned, as one JSON string', () => {
         const lines = formatSearchResults(results, true)
         expect(lines).toHaveLength(1)
-
-        const parsed = JSON.parse(lines[0])
-        expect(parsed.total).toBe(1)
-        expect(parsed.apps).toHaveLength(1)
-        expect(parsed.apps[0].name).toBe('Test App')
+        expect(JSON.parse(lines[0])).toEqual(results)
       })
     })
 
     describe('text output', () => {
-      it('should display application count', () => {
-        const results = {
-          apps: [
-            { name: 'App One', scope: 'x_one', version: '1.0.0', vendor: 'Vendor A', sys_id: 'a1' },
-            { name: 'App Two', scope: 'x_two', version: '2.0.0', vendor: 'Vendor B', sys_id: 'a2' },
-          ],
-          total: 2,
-        }
-        const lines = formatSearchResults(results, false)
-        const output = lines.join('\n')
+      it('lists the applications core returned', () => {
+        const output = formatSearchResults(results, false).join('\n')
+        expect(output).not.toContain('No results returned')
         expect(output).toContain('Found 2 application(s)')
+        expect(output).toContain('1. ITSM Virtual Agent')
+        expect(output).toContain('2. Asset Tools')
+        expect(output).toContain('Total: 2 application(s)')
       })
 
-      it('should display application details', () => {
-        const results = {
-          apps: [
-            { name: 'My App', scope: 'x_my_app', version: '3.0.0', vendor: 'Acme Corp', sys_id: 'sys-abc' },
-          ],
-          total: 1,
-        }
-        const lines = formatSearchResults(results, false)
-        const output = lines.join('\n')
-        expect(output).toContain('My App')
-        expect(output).toContain('x_my_app')
-        expect(output).toContain('3.0.0')
-        expect(output).toContain('Acme Corp')
-        expect(output).toContain('sys-abc')
+      it('shows scope, version, install state, vendor and sys_id of each', () => {
+        const output = formatSearchResults([results[0]], false).join('\n')
+        expect(output).toContain('Scope:      sn_itsm_va')
+        expect(output).toContain('Version:    4.2.1')
+        expect(output).toContain('Installed:  No')
+        expect(output).toContain('Vendor:     ServiceNow')
+        expect(output).toContain(`Sys ID:     ${A}`)
       })
 
-      it('should handle empty results', () => {
-        const results = { apps: [], total: 0 }
-        const lines = formatSearchResults(results, false)
-        const output = lines.join('\n')
-        expect(output).toContain('No applications found')
+      it('shows the latest version only when it is not the version', () => {
+        expect(formatSearchResults([results[0]], false).join('\n')).not.toContain('Latest:')
+        const output = formatSearchResults([results[1]], false).join('\n')
+        expect(output).toContain('Version:    1.4.0')
+        expect(output).toContain('Latest:     2.0.0')
+        expect(output).toContain('Installed:  Yes')
       })
 
-      it('should handle null results', () => {
-        const lines = formatSearchResults(null, false)
-        const output = lines.join('\n')
+      it('says so when core returned no applications', () => {
+        const output = formatSearchResults([], false).join('\n')
+        expect(output).toContain('Found 0 application(s)')
+        expect(output).toContain('No applications found matching the search criteria.')
+      })
+
+      it('handles a missing result', () => {
+        const output = formatSearchResults(null as never, false).join('\n')
         expect(output).toContain('No results returned')
       })
     })
@@ -136,58 +128,67 @@ describe('store-app-display.service', () => {
   })
 
   describe('formatValidationResult', () => {
+    // Core's BatchValidationResult has isValid and a number of errors. The formatter used to read valid, errors[]
+    // and warnings[], so the text output was always "Valid: No ... Validation failed".
+    const mixed = batchValidation([
+      validatedApp(),
+      validatedApp({ id: B, installed_version: '1.4.0', isUpdateAvailable: true, isVersionMatch: false, name: 'Asset Tools', needsAction: true, requested_version: '2.0.0', validationStatus: 'update_needed' }),
+      // What core returns when the application is not on the instance: no name, no installed version.
+      { error: 'Application not found on instance', id: C, isInstalled: false, isUpdateAvailable: false, isVersionMatch: false, needsAction: true, requested_version: '1.0.0', validationStatus: 'not_installed' },
+    ])
 
     describe('JSON output', () => {
-      it('should return JSON string when jsonOutput is true', () => {
-        const result = { valid: true, errors: [], warnings: [] }
-        const lines = formatValidationResult(result, true)
+      it('is the result core returned, as one JSON string', () => {
+        const lines = formatValidationResult(mixed, true)
         expect(lines).toHaveLength(1)
-
-        const parsed = JSON.parse(lines[0])
-        expect(parsed.valid).toBe(true)
-        expect(parsed.errors).toHaveLength(0)
+        expect(JSON.parse(lines[0])).toEqual(mixed)
       })
     })
 
     describe('text output', () => {
-      it('should display valid result', () => {
-        const result = { valid: true, errors: [], warnings: [] }
-        const lines = formatValidationResult(result, false)
-        const output = lines.join('\n')
-        expect(output).toContain('Valid:           Yes')
-        expect(output).toContain('Validation passed successfully')
+      it('reports a batch with no errors as valid, with the counts', () => {
+        const output = formatValidationResult(mixed, false).join('\n')
+        expect(output).toContain('Valid:               Yes')
+        expect(output).toContain('Applications:        3')
+        expect(output).toContain('Already valid:       1')
+        expect(output).toContain('Needs installation:  1')
+        expect(output).toContain('Needs upgrade:       1')
+        expect(output).toContain('Errors:              0')
+        expect(output).toContain('Validation passed')
+        expect(output).not.toContain('Validation failed')
       })
 
-      it('should display invalid result with errors', () => {
-        const result = {
-          valid: false,
-          errors: ['Missing required field: name', 'Invalid version format'],
-          warnings: [],
-        }
-        const lines = formatValidationResult(result, false)
-        const output = lines.join('\n')
-        expect(output).toContain('Valid:           No')
-        expect(output).toContain('Errors (2)')
-        expect(output).toContain('Missing required field: name')
-        expect(output).toContain('Invalid version format')
-        expect(output).toContain('Validation failed')
+      it('lists each application with its status and versions', () => {
+        const output = formatValidationResult(mixed, false).join('\n')
+        expect(output).toContain('1. ITSM Virtual Agent')
+        expect(output).toContain(`Sys ID:     ${A}`)
+        expect(output).toContain('Status:     valid')
+        expect(output).toContain('2. Asset Tools')
+        expect(output).toContain('Status:     update_needed')
+        expect(output).toContain('Requested:  2.0.0')
+        expect(output).toContain('Installed:  1.4.0')
+        // No name from core: the sys_id stands in for it.
+        expect(output).toContain(`3. ${C}`)
+        expect(output).toContain('Status:     not_installed')
+        expect(output).toContain('Installed:  No')
+        expect(output).toContain('Error:      Application not found on instance')
       })
 
-      it('should display warnings when present', () => {
-        const result = {
-          valid: true,
-          errors: [],
-          warnings: ['Consider pinning version numbers'],
-        }
-        const lines = formatValidationResult(result, false)
-        const output = lines.join('\n')
-        expect(output).toContain('Warnings (1)')
-        expect(output).toContain('Consider pinning version numbers')
+      it('reports a batch as not valid when an application could not be checked', () => {
+        const failed = batchValidation([
+          validatedApp(),
+          { error: 'Request failed with status code 403', id: B, isInstalled: false, isUpdateAvailable: false, isVersionMatch: false, needsAction: false, requested_version: '2.0.0', validationStatus: 'error' },
+        ])
+        const output = formatValidationResult(failed, false).join('\n')
+        expect(output).toContain('Valid:               No')
+        expect(output).toContain('Errors:              1')
+        expect(output).toContain('Status:     error')
+        expect(output).toContain('Error:      Request failed with status code 403')
+        expect(output).toContain('Validation failed: 1 application(s) could not be checked.')
       })
 
-      it('should handle null result', () => {
-        const lines = formatValidationResult(null, false)
-        const output = lines.join('\n')
+      it('handles a missing result', () => {
+        const output = formatValidationResult(null as never, false).join('\n')
         expect(output).toContain('No result returned')
       })
     })

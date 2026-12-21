@@ -17,10 +17,12 @@ export class Validate extends AuthenticatedCommand<typeof Validate> {
     'is installed or changed. Each application is reported as valid (installed at the requested version), ' +
     'update_needed (the installed version is older), mismatch (the installed version is newer), ' +
     'not_installed, or error, with totals.\n\n' +
-    'Read the result with --json: isValid is true when no application reported an error, and applications ' +
-    'holds the status of each. The text output does not show these at present. The structure of the file is ' +
-    'not checked beyond being JSON with a packages array, whose entries need id (the application sys_id) and ' +
-    'requested_version.'
+    'The text output gives whether the batch is valid, the totals, and for each application its status, the ' +
+    'requested version and the installed version; --json returns the same as one document. Valid means no ' +
+    'application reported an error: an application that still has to be installed or upgraded does not ' +
+    'make the batch invalid. The exit code is 0 whether or not the batch is valid. The structure of the ' +
+    'file is not checked beyond being JSON with a packages array, whose entries need id (the application ' +
+    'sys_id) and requested_version.'
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --file ./batch-definition.json',

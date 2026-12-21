@@ -14,10 +14,10 @@ export class Search extends AuthenticatedCommand<typeof Search> {
   static description = 'Returns up to --limit applications (20 by default) from one tab of the Application Manager: ' +
     'available_for_you (the default), installed, or updates. --term filters the tab by keyword; without it ' +
     'the tab is listed.\n\n' +
-    'Read the result with --json: it is an array of application records with name, scope, sys_id, version, ' +
-    'latest_version, vendor, isInstalled, can_install_or_upgrade and more. The sys_id and a version from it ' +
-    'are what nex store install and nex store update take. The text output does not list the applications at ' +
-    'present.\n\n' +
+    'The text output lists each application with its name, scope, version, latest version when it differs, ' +
+    'whether it is installed, vendor and sys_id. --json returns the full application records as an array, ' +
+    'with can_install_or_upgrade and more. The sys_id and a version are what nex store install and nex store ' +
+    'update take.\n\n' +
     'It changes nothing, but it is sent as a POST, which the permission flags count as a write: --read-only ' +
     'and --deny-write refuse it.'
   static examples = [
@@ -32,6 +32,10 @@ export class Search extends AuthenticatedCommand<typeof Search> {
     {
       command: '<%= config.bin %> <%= command.id %> --tab updates --limit 10',
       description: 'List applications with available updates',
+    },
+    {
+      command: '<%= config.bin %> <%= command.id %> --term "ITSM" --json',
+      description: 'The full application records as a JSON array',
     },
   ]
   static flags = {

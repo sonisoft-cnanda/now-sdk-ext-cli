@@ -1,14 +1,9 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
- 
- 
-import {Args, Command, Flags} from '@oclif/core'
-import {  CompanyApplication, CompanyApplications, CompanyApplicationsResponse, Logger } from '@sonisoft/now-sdk-ext-core';
-import fs from 'node:fs';
-import path from 'node:path';
+import {Flags} from '@oclif/core'
+import { CompanyApplications, type CompanyApplicationsResponse } from '@sonisoft/now-sdk-ext-core';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
-import { isNilOrEmpty } from '../../common/utils.js';
+import { AppDisplayService, type AppListDocument } from '../../services/app-display.service.js';
 
 export class RepoList extends AuthenticatedCommand<typeof RepoList> {
 
@@ -19,7 +14,9 @@ export class RepoList extends AuthenticatedCommand<typeof RepoList> {
     'installed or upgraded, its dependencies and its three most recent versions, followed by counts. There is ' +
     'no limit and no filter by name.\n\n' +
     '--installed keeps the installed applications; --installable keeps those that are not installed and can ' +
-    'be; when both are given --installed is used. Read the text output: --json prints nothing at present.'
+    'be; when both are given --installed is used. --json returns the applications that were kept, with the ' +
+    'number of versions of each in place of the version list, and without the counts by install state.'
+  static enableJsonFlag = true
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %>',
@@ -32,6 +29,10 @@ export class RepoList extends AuthenticatedCommand<typeof RepoList> {
     {
       command: '<%= config.bin %> <%= command.id %> --installable',
       description: 'List only installable (not installed) applications',
+    },
+    {
+      command: '<%= config.bin %> <%= command.id %> --installed --json',
+      description: 'The installed applications as one JSON document',
     },
   ]
   static flags = {
@@ -50,13 +51,14 @@ export class RepoList extends AuthenticatedCommand<typeof RepoList> {
     json: Flags.boolean({
       char: 'j',
       default: false,
-      description: 'Accepted, but prints nothing at present: read the text output',
+      description: 'Print the applications as one JSON document',
       required: false
     }),
   }
 static guide: CommandGuide = {
     effect: 'read',
     keywords: ['company applications', 'app repo', 'internal applications', 'available versions'],
+    output: '{applications[{name, scope, sys_id, vendor, short_description, latest_version, current_version, isInstalled, can_install_or_upgrade, dependencies, available_versions}], total, processingTime}',
     seeAlso: ['app repo-install', 'store search', 'query app'],
     useFor: [
       'what the company repository offers and which versions exist',
@@ -71,102 +73,30 @@ static guide: CommandGuide = {
   }
 static summary = 'List the applications in the company repository, with versions and install state.'
 
-  async run(): Promise<void> {
-    const {args, flags} = await this.parse(RepoList);
-    
+  async run(): Promise<AppListDocument> {
+    const {flags} = await this.parse(RepoList);
+    const display = new AppDisplayService();
+
     try {
       this.log("Fetching company repository applications...\n");
 
       const companyApps = new CompanyApplications(this.instance);
       const response: CompanyApplicationsResponse = await companyApps.getCompanyApplications();
-      
-      let apps = response.data;
-      
-      // Apply filters
-      if (flags.installed) {
-        apps = apps.filter(app => app.isInstalled);
-      } else if (flags.installable) {
-        apps = apps.filter(app => !app.isInstalled && app.can_install_or_upgrade);
-      }
-      
-      // Output results
-      if (flags.json) {
-        // JSON output
-        this.log(JSON.stringify({
-          applications: apps.map(app => ({
-            available_versions: app.versions.length,
-            can_install_or_upgrade: app.can_install_or_upgrade,
-            current_version: app.version || null,
-            dependencies: app.dependencies || null,
-            isInstalled: app.isInstalled,
-            latest_version: app.latest_version,
-            name: app.name,
-            scope: app.scope,
-            short_description: app.short_description,
-            sys_id: app.sys_id,
-            vendor: app.vendor
-          })),
-          processingTime: response.dataProcessingTime,
-          total: apps.length
-        }, null, 2));
-      } else {
-        // Human-readable output
-        this.log(`Found ${apps.length} application(s)`);
-        this.log(`Processing Time: ${response.dataProcessingTime}ms\n`);
-        
-        if (apps.length === 0) {
-          this.log("No applications found matching the specified criteria.");
-          return;
+
+      // --installed wins when both filters are given.
+      const apps = display.filterApps(response.data, {installable: flags.installable, installed: flags.installed});
+
+      // Text lines go through this.log, which prints nothing under --json; oclif prints the returned document.
+      if (!this.jsonEnabled()) {
+        for (const line of display.formatAppList(apps, false, response.dataProcessingTime)) {
+          this.log(line);
         }
-        
-        this.log("─".repeat(100));
-        
-        for (const [index, app] of apps.entries()) {
-          this.log(`${index + 1}. ${app.name}`);
-          this.log(`   Scope:           ${app.scope}`);
-          this.log(`   Sys ID:          ${app.sys_id}`);
-          this.log(`   Vendor:          ${app.vendor}`);
-          this.log(`   Latest Version:  ${app.latest_version}`);
-          this.log(`   Installed:       ${app.isInstalled ? 'Yes (v' + app.version + ')' : 'No'}`);
-          this.log(`   Can Install:     ${app.can_install_or_upgrade ? 'Yes' : 'No'}`);
-          
-          if (app.dependencies) {
-            this.log(`   Dependencies:    ${app.dependencies}`);
-          }
-          
-          if (app.short_description) {
-            this.log(`   Description:     ${app.short_description}`);
-          }
-          
-          this.log(`   Available Versions: ${app.versions.length}`);
-          
-          if (app.versions.length > 0) {
-            const recentVersions = app.versions.slice(-3).reverse();
-            this.log(`   Recent Versions:`);
-            for (const v of recentVersions) {
-              this.log(`     - v${v.version} (${v.publish_date_display})`);
-            }
-          }
-          
-          this.log("─".repeat(100));
-        }
-        
-        this.log(`\nTotal: ${apps.length} application(s)`);
-        
-        // Show summary statistics
-        const installedCount = apps.filter(a => a.isInstalled).length;
-        const installableCount = apps.filter(a => !a.isInstalled && a.can_install_or_upgrade).length;
-        
-        this.log("\nSummary:");
-        this.log(`  Installed:   ${installedCount}`);
-        this.log(`  Installable: ${installableCount}`);
-        this.log(`  Other:       ${apps.length - installedCount - installableCount}`);
       }
-      
+
+      return display.appListDocument(apps, response.dataProcessingTime);
     } catch (error) {
       this._logger.error("Error occurred when fetching company applications.", error as Error);
       this.error(error as Error);
     }
   }
 }
-

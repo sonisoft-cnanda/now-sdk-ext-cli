@@ -1,22 +1,40 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
- 
- 
-import {Args, Command, Flags} from '@oclif/core'
+import {Flags} from '@oclif/core'
 import {  
   AppRepoApplication, 
-  AppRepoInstallRequest,
-  AppRepoOperationResult,
-  CompanyApplication,
+  type AppRepoInstallRequest,
+  type AppRepoOperationResult,
+  type CompanyApplication,
   CompanyApplications,
-  Logger,
   NowStringUtil 
 } from '@sonisoft/now-sdk-ext-core';
-import fs from 'node:fs';
-import path from 'node:path';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
-import { isNilOrEmpty } from '../../common/utils.js';
+
+/**
+ * The --json document of nex app repo-install. `outcome` says which of the three ends was reached:
+ * already_installed (nothing was installed), started (--no-wait) or installed (waited, and it succeeded).
+ */
+export interface RepoInstallDocument {
+  /** The application as the repository described it before the install. */
+  application: {
+    installed_version: null | string;
+    latest_version: string;
+    name: string;
+    scope: string;
+    sys_id: string;
+  };
+  outcome: 'already_installed' | 'installed' | 'started';
+  /** started and installed: the status the instance reported. */
+  percent_complete?: number;
+  /** started: the id of the progress record to follow. */
+  progress_id?: string;
+  status_label?: string;
+  /** installed: the version read back from the repository afterwards; null when it does not show as installed. */
+  verified_version?: null | string;
+  /** started and installed: the version that was asked for. */
+  version?: string;
+}
 
 export class RepoInstall extends AuthenticatedCommand<typeof RepoInstall> {
 
@@ -29,8 +47,11 @@ export class RepoInstall extends AuthenticatedCommand<typeof RepoInstall> {
     'If the application is already installed and no --version is given, nothing is installed and the command ' +
     'exits 0: pass --version to upgrade or reinstall. It stops with an error when the scope is not in the ' +
     'repository, or the repository says the application cannot be installed or upgraded. --no-wait starts the ' +
-    'install and prints its progress id. The output is text only: --json prints nothing.\n\n' +
+    'install and prints its progress id.\n\n' +
+    '--json prints one document whose outcome is already_installed, started (--no-wait) or installed; a ' +
+    'failed or timed-out install is an error.\n\n' +
     'The CI/CD API needs the sn_cicd.sys_ci_automation role.'
+  static enableJsonFlag = true
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --scope x_my_custom_app',
@@ -85,6 +106,7 @@ export class RepoInstall extends AuthenticatedCommand<typeof RepoInstall> {
 static guide: CommandGuide = {
     effect: 'write',
     keywords: ['company applications', 'app repo', 'internal application', 'custom application', 'sn_cicd'],
+    output: '{outcome, application{name, scope, sys_id, latest_version, installed_version}, version, status_label, percent_complete, progress_id, verified_version}',
     seeAlso: ['app repo-list', 'store install', 'app install'],
     useFor: [
       'installing an application your company published to its own repository',
@@ -99,15 +121,14 @@ static guide: CommandGuide = {
   }
 static summary = 'Install an application from the company repository, by scope, and wait for it.'
 
-  async run(): Promise<void> {
-    const {args, flags} = await this.parse(RepoInstall);
+  async run(): Promise<RepoInstallDocument> {
+    const {flags} = await this.parse(RepoInstall);
     
     try {
       this.log("App Repository Install Command Executed.\n");
       
       if (NowStringUtil.isStringEmpty(flags.scope)) {
         this.error("Scope is required to install an application from the company repository");
-        return;
       }
       
       // Step 1: Look up the application in the company repository
@@ -117,8 +138,16 @@ static summary = 'Install an application from the company repository, by scope, 
       
       if (!app) {
         this.error(`Application with scope '${flags.scope}' not found in company repository`);
-        return;
       }
+
+      // What the repository said before anything was installed: the first part of every --json document.
+      const application: RepoInstallDocument['application'] = {
+        installed_version: installedVersion(app),
+        latest_version: app.latest_version,
+        name: app.name,
+        scope: app.scope,
+        sys_id: app.sys_id,
+      };
       
       this.log(`✓ Found application: ${app.name}`);
       this.log(`  Scope:          ${app.scope}`);
@@ -130,13 +159,12 @@ static summary = 'Install an application from the company repository, by scope, 
       if (app.isInstalled && !flags.version) {
         this.log(`\n⚠️  Application is already installed (version ${app.version})`);
         this.log('To upgrade or reinstall, specify a different version with --version');
-        return;
+        return {application, outcome: 'already_installed'};
       }
       
       // Check if installation is allowed
       if (!app.can_install_or_upgrade) {
         this.error(`Application '${app.name}' cannot be installed or upgraded at this time`);
-        return;
       }
       
       // Determine version to install
@@ -170,40 +198,56 @@ static summary = 'Install an application from the company repository, by scope, 
         this.log(`  Progress:        ${response.percent_complete}%`);
         this.log(`\nInstallation is running in the background.`);
         this.log(`Use the progress ID to monitor status if needed.`);
-        
-      } else {
-        // Blocking installation with progress monitoring
-        this.log(`Waiting for installation to complete...`);
-        this.log(`(Poll interval: ${flags['poll-interval']}ms, Timeout: ${flags.timeout}ms)\n`);
-        
-        const result: AppRepoOperationResult = await appRepo.installFromAppRepoAndWait(
-          installRequest,
-          flags['poll-interval'],
-          flags.timeout
-        );
-        
-        if (result.success) {
-          this.log('\n✓ Installation completed successfully!');
-          this.log(`  Application:     ${app.name}`);
-          this.log(`  Scope:           ${app.scope}`);
-          this.log(`  Version:         ${targetVersion}`);
-          this.log(`  Final Status:    ${result.status_label}`);
-          this.log(`  Progress:        ${result.percent_complete}%`);
-          
-          // Verify installation
-          this.log(`\nVerifying installation...`);
-          const verifyApp = await companyApps.getCompanyApplicationByScope(app.scope);
-          if (verifyApp?.isInstalled) {
-            this.log(`✓ Verified: Application is now installed (version ${verifyApp.version})`);
-          }
-          
-        } else {
-          this.log('\n✗ Installation failed');
-          this.log(`  Status:          ${result.status_label}`);
-          this.log(`  Error:           ${result.error || result.status_message}`);
-          this.error(`Installation failed: ${result.error || result.status_label}`);
-        }
+
+        return {
+          application,
+          outcome: 'started',
+          percent_complete: response.percent_complete,
+          progress_id: response.links.progress.id,
+          status_label: response.status_label,
+          version: targetVersion,
+        };
       }
+
+      // Blocking installation with progress monitoring
+      this.log(`Waiting for installation to complete...`);
+      this.log(`(Poll interval: ${flags['poll-interval']}ms, Timeout: ${flags.timeout}ms)\n`);
+      
+      const result: AppRepoOperationResult = await appRepo.installFromAppRepoAndWait(
+        installRequest,
+        flags['poll-interval'],
+        flags.timeout
+      );
+      
+      if (result.success) {
+        this.log('\n✓ Installation completed successfully!');
+        this.log(`  Application:     ${app.name}`);
+        this.log(`  Scope:           ${app.scope}`);
+        this.log(`  Version:         ${targetVersion}`);
+        this.log(`  Final Status:    ${result.status_label}`);
+        this.log(`  Progress:        ${result.percent_complete}%`);
+        
+        // Verify installation
+        this.log(`\nVerifying installation...`);
+        const verifyApp = await companyApps.getCompanyApplicationByScope(app.scope);
+        if (verifyApp?.isInstalled) {
+          this.log(`✓ Verified: Application is now installed (version ${verifyApp.version})`);
+        }
+
+        return {
+          application,
+          outcome: 'installed',
+          percent_complete: result.percent_complete,
+          status_label: result.status_label,
+          verified_version: installedVersion(verifyApp),
+          version: targetVersion,
+        };
+      }
+
+      this.log('\n✗ Installation failed');
+      this.log(`  Status:          ${result.status_label}`);
+      this.log(`  Error:           ${result.error || result.status_message}`);
+      this.error(`Installation failed: ${result.error || result.status_label}`);
       
     } catch (error) {
       this._logger.error("Error occurred when installing application from company repository.", error as Error);
@@ -212,3 +256,7 @@ static summary = 'Install an application from the company repository, by scope, 
   }
 }
 
+/** The version the repository reports as installed, or null when the application is not installed. */
+function installedVersion(app: CompanyApplication | null): null | string {
+  return app?.isInstalled ? app.version || null : null;
+}
