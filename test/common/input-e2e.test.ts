@@ -127,6 +127,16 @@ maybe('the command line, before any credential', () => {
       expect(result.stderr).not.toMatch(/credential/i)
     })
 
+    it('a flag value its parser refuses, in text and in --json mode', async () => {
+      const text = await nex(['query', 'incident', '--limit', 'abc'])
+      expect(text.code).toBe(2)
+      expect(text.stderr).toContain('The value of --limit was not accepted. Expected an integer but received: abc')
+      expect(text.stderr).toContain('Usage: nex query')
+      const json = await nex(['query', 'incident', '--limit', 'abc', '--json'])
+      expect(json.code).toBe(2)
+      expect(JSON.parse(json.stdout).error.message).toContain('The value of --limit was not accepted')
+    })
+
     it.each([['resolve'], ['close']])('nex task %s with empty notes', async verb => {
       const result = await nex(['task', verb, '--number', 'INC0010001', '--notes', ''])
       expect(result.code).toBe(2)

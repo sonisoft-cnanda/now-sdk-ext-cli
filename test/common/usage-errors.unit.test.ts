@@ -1,6 +1,7 @@
 import {describe, expect, it} from '@jest/globals'
 import {Errors} from '@oclif/core'
 
+import {exitCodeFor} from '../../src/common/exit-codes.js'
 import {distance, explainUsageError, firstExample, isUsageError, nearest, usageLine} from '../../src/common/usage-errors.js'
 
 const schema = {
@@ -77,6 +78,20 @@ describe('explainUsageError', () => {
     expect(isUsageError(plain)).toBe(false)
     expect(explainUsageError(plain, 'nex', schema)).toBe(false)
     expect(explainUsageError(new Errors.CLIError('No credential'), 'nex', schema)).toBe(false)
+  })
+
+  it('takes a flag value its parser refused for a usage error, and says it in one sentence', () => {
+    // As oclif rethrows it: no `parse` property, so it used to leave with exit code 1.
+    const refused = new Errors.CLIError('Parsing --limit \n\tExpected an integer but received: abc\nSee more help with --help')
+    expect(isUsageError(refused)).toBe(true)
+    expect(explainUsageError(refused, 'nex', schema)).toBe(true)
+    expect(refused.message).toBe('The value of --limit was not accepted. Expected an integer but received: abc')
+    // Still a usage error after the rewrite, which is when the exit code is worked out.
+    expect(isUsageError(refused) || (refused as {nexUsage?: boolean}).nexUsage === true).toBe(true)
+    expect(exitCodeFor(refused)).toBe(2)
+    expect((refused as {suggestions?: string[]}).suggestions?.[0]).toMatch(/^Usage: nex schema /)
+    // A message that only mentions parsing is not one.
+    expect(isUsageError(new Errors.CLIError('Parsing the response failed'))).toBe(false)
   })
 
   it('suggests the nearest flag for an unknown one', () => {

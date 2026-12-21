@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, jest} from '@jest/globals'
-import {Errors} from '@oclif/core'
+import {Errors, Flags} from '@oclif/core'
 
 import {applyExitCode, EXIT, exitCodeFor, usageError} from '../../src/common/exit-codes.js'
 import {NexCommand} from '../../src/common/nex-command.js'
@@ -100,5 +100,22 @@ describe('exit codes', () => {
     it('still ends with the code in text mode', async () => {
       await expect(Ends.run([])).rejects.toMatchObject({code: 'EEXIT', oclif: {exit: 1}})
     })
+  })
+
+  describe('a flag value its parser refuses, through the command', () => {
+    class Limited extends NexCommand {
+      static flags = {limit: Flags.integer({max: 100, min: 1})}
+      async run(): Promise<void> {
+        await this.parse(Limited)
+      }
+    }
+
+    it.each([['abc', 'Expected an integer but received: abc'], ['500', 'Expected an integer less than or equal to 100 but received: 500']])(
+      'exits 2 for --limit %s, with the message in one sentence', async (value, reason) => {
+        // The message is rewritten before the exit code is worked out; the code used to come out as 1.
+        await expect(Limited.run(['--limit', value])).rejects.toMatchObject({
+          message: `The value of --limit was not accepted. ${reason}`, oclif: {exit: 2},
+        })
+      })
   })
 })
