@@ -6,6 +6,7 @@ import { QueryBatchOperations } from '@sonisoft/now-sdk-ext-core'
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
 import { usageError } from '../../common/exit-codes.js'
+import { schemaReader, validateFields } from '../../common/query-fields.js'
 import { BulkDisplayService } from '../../services/bulk-display.service.js'
 
 /** Core's QueryBatchOperations lowers a larger limit to this without a word, so the command refuses it. */
@@ -19,6 +20,11 @@ static description = 'Finds the records that match --query, up to --limit, and s
     'The match count stops at --limit (200 by default, 10000 at most; a larger value is refused as a usage error), ' +
     'so a count equal to the limit means that more may match. Raise --limit, or count first with nex aggregate ' +
     'count. The dry run gives the count only, not the records: nex query with the same --query shows them.\n\n' +
+    'Before records are matched, every field of --query and every key of --data is looked up among the columns of the table, ' +
+    'inherited ones included. The instance ignores a condition on a field the table does not have, and would update ' +
+    'the records the rest of the query matches. So an unknown field stops the command with exit code 1, before ' +
+    'the dry run as well, and so does a field that cannot be checked (a condition that cannot be read, or columns ' +
+    'that cannot be read): for a bulk change only --no-validate skips the check.\n\n' +
     'A record that fails is listed in errors[] and the rest continue. When any record failed the command exits 1, ' +
     'with the result still printed. A dry run exits 0. ' +
     '--json returns {table, dryRun, matchCount, updatedCount, success, errors[], executionTimeMs}.';
@@ -67,6 +73,13 @@ static flags = {
       required: false,
       default: 200,
     }),
+    'validate': Flags.boolean({
+      allowNo: true,
+      description: 'Check the fields of --query and every key of --data against the columns of the table before anything is changed, and stop ' +
+        'when one is unknown or cannot be checked. Default on; --no-validate skips the check',
+      required: false,
+      default: true,
+    }),
     'json': Flags.boolean({
       char: 'j',
       description: 'Output results as JSON',
@@ -114,6 +127,11 @@ static summary = 'Set the same field values on every record matching a query. Dr
       } catch {
         this.error('Invalid JSON in --data flag. Provide a valid JSON object, e.g. \'{"field":"value"}\'');
         return;
+      }
+
+      // A condition on a field the table does not have is ignored, and the change would reach other records.
+      if (flags.validate) {
+        await validateFields(schemaReader(this.instance), {bin: this.config.bin, fields: data && typeof data === 'object' && !Array.isArray(data) ? Object.keys(data) : [], query: flags.query, strict: {action: 'bulk update'}, table: flags.table});
       }
 
       const ops = new QueryBatchOperations(this.instance);

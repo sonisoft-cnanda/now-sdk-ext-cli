@@ -5,6 +5,7 @@ import { AggregateQuery } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { fieldList, schemaReader, validateFields } from '../../common/query-fields.js'
 import { tableArg } from '../../common/table-arg.js'
 import { AggregateDisplayService } from '../../services/aggregate-display.service.js'
 
@@ -16,7 +17,11 @@ static description = 'Returns one group per distinct combination of the --group-
     'the number of records in the group, and --avg, --min, --max and --sum on named fields.\n\n' +
     'Group values are stored values (a priority code, a group sys_id) unless --display-value is given, which adds ' +
     'their labels. --having is sent to the instance unchanged. nex applies no ordering and no limit to the groups.\n\n' +
-    'Text output prints each group as field=value with its statistics. --json returns {table, groupCount, groups[]}.';
+    'Text output prints each group as field=value with its statistics. --json returns {table, groupCount, groups[]}.\n\n' +
+    'Before the request, every field named in --query, --group-by, --avg, --min, --max and --sum is looked up among the columns of the table, ' +
+    'inherited ones included. The instance ignores a condition on a field the table does not have, so an unknown ' +
+    'field fails with exit code 1 and names the column it most likely meant; what cannot be checked is reported on ' +
+    'stderr. --no-validate skips the check. --having is not checked.';
 static examples = [
     {
       description: 'Count incidents grouped by priority',
@@ -84,6 +89,13 @@ static flags = {
       required: false,
       default: false,
     }),
+    'validate': Flags.boolean({
+      allowNo: true,
+      description: 'Check the fields of --query and of the field flags against the columns of the table first, and ' +
+        'fail on one it does not have. Default on; --no-validate sends them unchecked',
+      required: false,
+      default: true,
+    }),
     'json': Flags.boolean({
       char: 'j',
       description: 'Output results as JSON',
@@ -113,6 +125,11 @@ static summary = 'Count or aggregate records per value of one or more fields (gr
   async run(): Promise<void> {
     const { flags } = await this.parse(AggregateGroup);
     const displayService = new AggregateDisplayService();
+
+    // The Stats API ignores a condition on a field the table does not have, as the Table API does.
+    if (flags.validate) {
+      await validateFields(schemaReader(this.instance), {bin: this.config.bin, fields: fieldList([...flags['group-by'], ...(flags.avg ?? []), ...(flags.min ?? []), ...(flags.max ?? []), ...(flags.sum ?? [])]), query: flags.query, table: flags.table});
+    }
 
     try {
       const aggregateQuery = new AggregateQuery(this.instance);

@@ -6,6 +6,7 @@ import { QueryBatchOperations } from '@sonisoft/now-sdk-ext-core'
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
 import { usageError } from '../../common/exit-codes.js'
+import { schemaReader, validateFields } from '../../common/query-fields.js'
 import { BulkDisplayService } from '../../services/bulk-display.service.js'
 
 /** Core's QueryBatchOperations lowers a larger limit to this without a word, so the command refuses it. */
@@ -21,6 +22,11 @@ static description = 'Finds the records that match --query, up to --limit, and d
     'so a count equal to the limit means that more may match, and one confirmed run deletes at most that many. ' +
     'Count first with nex aggregate count. The dry run gives the count only, not the records: nex query with the ' +
     'same --query shows them.\n\n' +
+    'Before records are matched, every field of --query is looked up among the columns of the table, ' +
+    'inherited ones included. The instance ignores a condition on a field the table does not have, and would delete ' +
+    'the records the rest of the query matches. So an unknown field stops the command with exit code 1, before ' +
+    'the dry run as well, and so does a field that cannot be checked (a condition that cannot be read, or columns ' +
+    'that cannot be read): for a bulk change only --no-validate skips the check.\n\n' +
     'A record that fails is listed in errors[] and the rest continue. When any record failed the command exits 1, ' +
     'with the result still printed. A dry run exits 0. ' +
     '--json returns {table, dryRun, matchCount, deletedCount, success, errors[], executionTimeMs}.';
@@ -74,6 +80,13 @@ static flags = {
       required: false,
       default: 200,
     }),
+    'validate': Flags.boolean({
+      allowNo: true,
+      description: 'Check the fields of --query against the columns of the table before anything is deleted, and stop ' +
+        'when one is unknown or cannot be checked. Default on; --no-validate skips the check',
+      required: false,
+      default: true,
+    }),
     'json': Flags.boolean({
       char: 'j',
       description: 'Output results as JSON',
@@ -115,6 +128,11 @@ static summary = 'Delete every record matching a query. Dry run unless --confirm
     let failed = false;
 
     try {
+      // A condition on a field the table does not have is ignored, and the change would reach other records.
+      if (flags.validate) {
+        await validateFields(schemaReader(this.instance), {bin: this.config.bin, query: flags.query, strict: {action: 'bulk delete'}, table: flags.table});
+      }
+
       const ops = new QueryBatchOperations(this.instance);
 
       if (flags.confirm) {

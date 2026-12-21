@@ -5,7 +5,9 @@ import { AggregateQuery } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { fieldList, schemaReader, validateFields } from '../../common/query-fields.js'
 import { tableArg } from '../../common/table-arg.js'
+import { malformedResponse, shapeOf } from '../../common/table-result.js'
 import { AggregateDisplayService } from '../../services/aggregate-display.service.js'
 
 export class AggregateQueryCmd extends AuthenticatedCommand<typeof AggregateQueryCmd> {
@@ -15,7 +17,11 @@ static description = 'Returns one set of statistics over the records matching --
     'asked for is computed: name fields with --avg, --min, --max and --sum, and add --count for the number of ' +
     'records. Each of those four flags takes several fields, repeated or separated by commas.\n\n' +
     'Nothing is grouped here: nex aggregate group returns the same statistics per value of a field.\n\n' +
-    '--json returns {table, stats}, where stats is the object the instance returned (Stats API), unchanged.';
+    '--json returns {table, stats}, where stats is the object the instance returned (Stats API), unchanged.\n\n' +
+    'Before the request, every field named in --query, --avg, --min, --max and --sum is looked up among the columns of the table, ' +
+    'inherited ones included. The instance ignores a condition on a field the table does not have, so an unknown ' +
+    'field fails with exit code 1 and names the column it most likely meant; what cannot be checked is reported on ' +
+    'stderr. --no-validate skips the check. A response without statistics fails with exit code 1.';
 static examples = [
     {
       description: 'Get average reassignment count for incidents',
@@ -67,6 +73,13 @@ static flags = {
       required: false,
       multiple: true,
     }),
+    'validate': Flags.boolean({
+      allowNo: true,
+      description: 'Check the fields of --query and of the field flags against the columns of the table first, and ' +
+        'fail on one it does not have. Default on; --no-validate sends them unchecked',
+      required: false,
+      default: true,
+    }),
     'json': Flags.boolean({
       char: 'j',
       description: 'Output results as JSON',
@@ -96,6 +109,11 @@ static summary = 'Compute the average, minimum, maximum or sum of fields over re
     const { flags } = await this.parse(AggregateQueryCmd);
     const displayService = new AggregateDisplayService();
 
+    // The Stats API ignores a condition on a field the table does not have, as the Table API does.
+    if (flags.validate) {
+      await validateFields(schemaReader(this.instance), {bin: this.config.bin, fields: fieldList([...(flags.avg ?? []), ...(flags.min ?? []), ...(flags.max ?? []), ...(flags.sum ?? [])]), query: flags.query, table: flags.table});
+    }
+
     try {
       const aggregateQuery = new AggregateQuery(this.instance);
 
@@ -110,6 +128,10 @@ static summary = 'Compute the average, minimum, maximum or sum of fields over re
         maxFields: flags.max,
         sumFields: flags.sum,
       });
+
+      if (!result?.stats || typeof result.stats !== 'object' || Array.isArray(result.stats)) {
+        throw malformedResponse(`The aggregate of ${flags.table} returned no statistics: stats is ${shapeOf(result?.stats)}.`);
+      }
 
       const lines = displayService.formatAggregateResult(result.stats, flags.table, flags.json ?? false);
       for (const line of lines) {

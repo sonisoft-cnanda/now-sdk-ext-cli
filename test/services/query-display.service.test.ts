@@ -120,8 +120,14 @@ describe('QueryDisplayService', () => {
           expect(service.formatTableResults(mockRecords, 'incident', false, {limit: 20}).join('\n')).not.toContain('Stopped at')
         })
 
+        it('says how many matched in all when the instance reported a total', () => {
+          expect(service.formatTableResults(mockRecords, 'incident', false, {limit: 2, total: 1432}).join('\n')).toContain('Query Results: incident (2 of 1432 records)')
+          expect(service.formatTableResults(mockRecords, 'incident', false).join('\n')).toContain('Query Results: incident (2 records)')
+          expect(service.formatAppResults([{name: 'ITSM'}], 'IT', false, {total: 35}).join('\n')).toContain('Application Search: "IT" (1 of 35 results)')
+        })
+
         it('adds none of this to the JSON document', () => {
-          const parsed = JSON.parse(service.formatTableResults(wide, 'incident', true, {fields: 'a', limit: 1})[0])
+          const parsed = JSON.parse(service.formatTableResults(wide, 'incident', true, {fields: 'a', limit: 1, total: 50})[0])
           expect(Object.keys(parsed).sort()).toEqual(['count', 'records', 'table'])
         })
       })

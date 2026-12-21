@@ -7,7 +7,9 @@ import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
 import { DURATION_FORMS, parseDuration } from '../../common/duration.js'
 import { usageError } from '../../common/exit-codes.js'
+import { schemaReader, validateFields } from '../../common/query-fields.js'
 import { SYSLOG_LEVEL_LIST, syslogLevel, syslogQuery } from '../../common/syslog-query.js'
+import { checkedRecords } from '../../common/table-result.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
 
 /** The most entries one read returns. The read is a single request, with no paging. */
@@ -26,7 +28,12 @@ static description = `Returns up to --limit entries of the syslog table (100 by 
     `--level takes a name and filters on the value the level column stores: ${SYSLOG_LEVEL_LIST}. The output ` +
     'shows the stored value. For several levels, or a level with another value, filter with --query: "levelIN1,2".\n\n' +
     'Columns to filter on with --query: level, source, message, sys_created_on (UTC). Text output is a table of ' +
-    'time, level, source and the first 60 characters of the message. --json returns the complete records.';
+    'time, level, source and the first 60 characters of the message. --json returns the complete records.\n\n' +
+    'Before the read, every field of the query that is sent (the one --since and --level build, with --query in ' +
+    'it) is looked up among the columns of syslog. The instance ignores a condition on a field the table does not ' +
+    'have, so an unknown field fails with exit code 1 and names the column it most likely meant. What cannot be ' +
+    'checked is reported on stderr, and the read goes ahead. --no-validate skips the check. A response without a ' +
+    'list of entries fails with exit code 1; it is never shown as no entries.';
 static examples = [
     {
       description: 'Errors from the last 15 minutes, newest first',
@@ -67,6 +74,13 @@ static flags = {
       default: 100,
       min: 1,
       max: MAX_LIMIT,
+    }),
+    'validate': Flags.boolean({
+      allowNo: true,
+      description: 'Check the fields of the query against the columns of syslog before the read, and fail on one it ' +
+        'does not have. Default on; --no-validate sends the query unchecked',
+      required: false,
+      default: true,
     }),
     'json': Flags.boolean({
       char: 'j',
@@ -113,20 +127,26 @@ static summary = 'Read system log entries once and return. To follow the log liv
   async run(): Promise<void> {
     const { flags } = await this.parse(QuerySyslog);
     const displayService = new QueryDisplayService();
+    // checkInput() has accepted both values.
+    const window = flags.since === undefined ? undefined : parseDuration(flags.since);
+    const query = syslogQuery({
+      level: flags.level === undefined ? undefined : syslogLevel(flags.level)?.value,
+      query: flags.query,
+      since: window === undefined ? undefined : new Date(Date.now() - window),
+    });
+
+    // The query that is sent, not only --query: the window and the level name columns too.
+    if (flags.validate) {
+      await validateFields(schemaReader(this.instance), {bin: this.config.bin, query, table: 'syslog'});
+    }
 
     try {
       const syslogReader = new SyslogReader(this.instance);
-      // checkInput() has accepted both values.
-      const window = flags.since === undefined ? undefined : parseDuration(flags.since);
-      const query = syslogQuery({
-        level: flags.level === undefined ? undefined : syslogLevel(flags.level)?.value,
-        query: flags.query,
-        since: window === undefined ? undefined : new Date(Date.now() - window),
-      });
 
       this.log(`Querying syslog records: ${query}`);
 
-      const records = await syslogReader.querySyslog(query, flags.limit);
+      // Core refuses a failed status and a missing result; anything else that is not a list of entries is refused here.
+      const records = checkedRecords(await syslogReader.querySyslog(query, flags.limit), 'syslog');
 
       const lines = displayService.formatSyslogResults(records, flags.json ?? false, {limit: flags.limit, query});
       for (const line of lines) {

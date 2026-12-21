@@ -10,15 +10,17 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { captureOutput } from '@oclif/test'
-import type { IHttpResponse, ServiceNowInstance, SyslogRecord } from '@sonisoft/now-sdk-ext-core'
+import type { EffectiveColumn, EffectiveSchemaResult, IHttpResponse, ServiceNowInstance, SyslogRecord } from '@sonisoft/now-sdk-ext-core'
 
 type Row = Record<string, unknown>
 const get = jest.fn<(table: string, query: Record<string, unknown>) => Promise<IHttpResponse<{result: Row[]}>>>()
 const querySyslog = jest.fn<(encodedQuery?: string, limit?: number) => Promise<SyslogRecord[]>>()
 const credential = jest.fn()
+const schemaRead = jest.fn<(table: string) => Promise<EffectiveSchemaResult>>()
 
 // unstable_mockModule, not jest.mock: this suite is ESM, and jest.mock does not intercept ESM imports.
 jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
+  EffectiveSchema: jest.fn().mockImplementation(() => ({ read: schemaRead })),
   isPolicyRefusal: () => false,
   SyslogReader: jest.fn().mockImplementation(() => ({ querySyslog })),
   TableAPIRequest: jest.fn().mockImplementation(() => ({ get })),
@@ -51,6 +53,7 @@ jest.unstable_mockModule('../../../src/common/authenticated-command.js', () => (
 }))
 const { Query } = await import('../../../src/commands/query/index.js')
 const { QuerySyslog } = await import('../../../src/commands/query/syslog.js')
+const { QueryApp } = await import('../../../src/commands/query/app.js')
 const { queryHint } = await import('../../../src/common/hints.js')
 
 const A = '9c573169c611228700193229fff72400'
@@ -77,6 +80,35 @@ function instanceRows(rows: Row[]): void {
       .slice(0, Number(query.sysparm_limit))
       .map(row => (fields ? Object.fromEntries(fields.filter(field => field in row).map(field => [field, row[field]])) : row))
     return { bodyObject: { result }, config: {}, data: { result }, headers: {}, status: 200, statusText: 'OK' }
+  })
+}
+
+/** Core's EffectiveSchemaResult for a table with these columns; `name>table` is a reference to that table. */
+function schemaOf(table: string, names: string[]): EffectiveSchemaResult {
+  const columns: EffectiveColumn[] = names.map(spec => {
+    const [name, reference] = spec.split('>')
+    return { active: true, definedOn: table, inherited: false, label: name, mandatory: false, name, readOnly: false, ...(reference ? { reference } : {}), system: name.startsWith('sys_'), type: reference ? 'reference' : 'string' }
+  })
+  return {
+    ancestors: [], columns,
+    counts: { byTable: [{ count: columns.length, inherited: false, table }], mandatory: 0, reference: 0, system: 0, total: columns.length, withChoices: 0 },
+    status: 'complete', table: { label: table, name: table, sysId: 'f'.repeat(32) }, warnings: [],
+  }
+}
+
+const SCHEMAS: Record<string, string[]> = {
+  incident: ['active', 'caller_id>sys_user', 'description', 'number', 'priority', 'short_description', 'state', 'sys_created_on', 'sys_id'],
+  sys_db_object: ['label', 'name', 'super_class>sys_db_object', 'sys_id'],
+  sys_decision_question: ['decision_table>sys_decision', 'sys_id'],
+  sys_scope: ['active', 'name', 'scope', 'sys_id', 'version'],
+  sys_user: ['email', 'name', 'sys_id'],
+  syslog: ['level', 'message', 'source', 'sys_created_by', 'sys_created_on', 'sys_id'],
+}
+
+function instanceSchemas(schemas: Record<string, string[]>): void {
+  schemaRead.mockImplementation(async table => {
+    if (!schemas[table]) throw new Error(`Table ${table} was not found, or this user cannot read its definition.`)
+    return schemaOf(table, schemas[table])
   })
 }
 
@@ -110,6 +142,7 @@ beforeEach(() => {
   // 2026-12-21 03:00:00 UTC, which is the evening of the 20th in Chicago: the window must not use the local date.
   jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 21, 3, 0, 0))
   instanceRows([incident, other])
+  instanceSchemas(SCHEMAS)
   querySyslog.mockResolvedValue(entries)
 })
 
@@ -410,5 +443,164 @@ describe('help examples and hints', () => {
   it('prints no hint when the record was not found', async () => {
     const { stderr } = await run(Query, ['syslog', '--sys-id', 'c'.repeat(32)])
     expect(stderr).not.toContain('hint:')
+  })
+})
+
+describe('nex query: the fields of the query are checked against the columns of the table (NSE-6)', () => {
+  it('refuses a field the table does not have, with exit 1, before the read', async () => {
+    const { error, exit } = await run(Query, ['-t', 'sys_decision_question', '-q', 'decision=abc'])
+    expect(error?.message).toBe("unknown field 'decision' on sys_decision_question (did you mean decision_table?)")
+    expect(exit).toBe(1)
+    expect(error?.nexUsage).toBeUndefined()
+    expect(error?.code).toBe('unknown_field')
+    expect(nexed(error?.suggestions)).toContain('nex schema sys_decision_question')
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('under --json the refusal is the one error document, with exit 1', async () => {
+    const logJson = jest.spyOn(Query.prototype, 'logJson').mockImplementation(() => {})
+    const { text } = await run(Query, ['sys_decision_question', '-q', 'decision=abc', '--json'])
+    expect(process.exitCode).toBe(1)
+    expect(text).toBe('')
+    expect(logJson.mock.calls[0][0]).toMatchObject({ error: { code: 'unknown_field', oclif: { exit: 1 } } })
+  })
+
+  it('checks --fields, dot-walks along the reference, and --sys-id with --fields', async () => {
+    const walked = await run(Query, ['incident', '--fields', 'number,caller_id.emial'])
+    expect(walked.error?.message).toBe("unknown field 'emial' on sys_user, in 'caller_id.emial' (did you mean email?)")
+    expect(schemaRead.mock.calls.map(call => call[0])).toEqual(['incident', 'sys_user'])
+    const one = await run(Query, ['incident', '--sys-id', A, '--fields', 'nmber'])
+    expect(one.error?.message).toBe("unknown field 'nmber' on incident (did you mean number?)")
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('accepts what the table has, sort and sys_ columns included, with one schema read', async () => {
+    const { error } = await run(Query, ['incident', '-q', 'active=true^ORpriority=1^NQcaller_id.email=a@b.c^ORDERBYDESCsys_created_on', '--fields', 'number,sys_id'])
+    expect(error).toBeUndefined()
+    expect(schemaRead.mock.calls.map(call => call[0])).toEqual(['incident', 'sys_user'])
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads no schema when no field is named', async () => {
+    await run(Query, ['incident'])
+    expect(schemaRead).not.toHaveBeenCalled()
+  })
+
+  it('--no-validate sends the query unchecked', async () => {
+    const { error } = await run(Query, ['-t', 'sys_decision_question', '-q', 'decision=abc', '--no-validate'])
+    expect(error).toBeUndefined()
+    expect(schemaRead).not.toHaveBeenCalled()
+    expect(get).toHaveBeenCalledWith('sys_decision_question', expect.objectContaining({ sysparm_query: 'decision=abc' }))
+  })
+
+  it('runs the query when the columns cannot be read, and says on stderr that they were not checked', async () => {
+    schemaRead.mockRejectedValue(new Error('Reading sys_dictionary failed (HTTP 403).'))
+    const { error, stderr } = await run(Query, ['incident', '-q', 'active=true', '--json'])
+    expect(error).toBeUndefined()
+    expect(stderr).toContain('Fields not checked: the columns of incident could not be read (Reading sys_dictionary failed (HTTP 403)). The query was sent as given.')
+    expect(stdout).toHaveLength(1)
+    expect(JSON.parse(stdout[0]).count).toBe(2)
+  })
+
+  it('says which condition it could not read, and does not refuse it', async () => {
+    const { error, stderr } = await run(Query, ['incident', '-q', '123TEXTQUERY321=email^active=true'])
+    expect(error).toBeUndefined()
+    expect(stderr).toContain("Not checked: condition '123TEXTQUERY321=email': its field could not be read from it.")
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('says in its help what is checked and how to skip it', () => {
+    expect(Query.description).toContain('--no-validate')
+    expect(Query.flags.validate.description).toContain('--no-validate')
+    expect(QuerySyslog.flags.validate.description).toContain('--no-validate')
+  })
+})
+
+describe('nex query syslog: the query that is sent is checked', () => {
+  it('refuses an unknown field of --query, before the read', async () => {
+    const { error, exit } = await run(QuerySyslog, ['--since', '15m', '--query', 'sorceLIKEincident'])
+    expect(error?.message).toBe("unknown field 'sorce' on syslog (did you mean source?)")
+    expect(exit).toBe(1)
+    expect(querySyslog).not.toHaveBeenCalled()
+  })
+
+  it('checks the columns --since, --level and the order name, not only --query', async () => {
+    instanceSchemas({ ...SCHEMAS, syslog: ['message', 'source', 'sys_id'] })
+    const { error } = await run(QuerySyslog, ['--level', 'error'])
+    expect(error?.message).toBe("unknown field 'level' on syslog; unknown field 'sys_created_on' on syslog")
+    expect(querySyslog).not.toHaveBeenCalled()
+  })
+
+  it('sends the query when every field is a column, after one schema read', async () => {
+    const { error } = await run(QuerySyslog, ['--since', '15m', '--level', 'error', '--query', 'sourceLIKEincident'])
+    expect(error).toBeUndefined()
+    expect(schemaRead).toHaveBeenCalledTimes(1)
+    expect(schemaRead).toHaveBeenCalledWith('syslog', { includeInactive: true, inlineChoices: 0 })
+  })
+})
+
+describe('a response without a list of records is a failure, not "no records" (NSE-32)', () => {
+  const respond = (response: Partial<IHttpResponse<unknown>>): void => {
+    get.mockResolvedValue({ config: {}, headers: {}, statusText: 'OK', ...response } as IHttpResponse<{ result: Row[] }>)
+  }
+
+  it.each([
+    ['no result', { bodyObject: {}, data: {}, status: 200 }, 'Reading incident returned no list of records: HTTP 200 with result missing.'],
+    ['a null result', { bodyObject: { result: null }, data: { result: null }, status: 200 }, 'Reading incident returned no list of records: HTTP 200 with result null.'],
+    ['an object', { bodyObject: { result: { number: 'INC1' } }, data: { result: { number: 'INC1' } }, status: 200 }, 'Reading incident returned no list of records: HTTP 200 with result an object.'],
+    ['a failed status', { bodyObject: { result: [] }, data: { result: [] }, status: 500 }, 'Reading incident failed: HTTP 500.'],
+  ])('nex query exits 1 for %s, and does not say "No records found"', async (_what, response, message) => {
+    respond(response as Partial<IHttpResponse<unknown>>)
+    const { error, exit, text } = await run(Query, ['incident', '-q', 'active=true'])
+    expect(error?.message).toBe(message)
+    expect(exit).toBe(1)
+    expect(text).not.toContain('No records found')
+  })
+
+  it('under --json the failure is the one error document', async () => {
+    respond({ bodyObject: {}, data: {}, status: 200 })
+    const logJson = jest.spyOn(Query.prototype, 'logJson').mockImplementation(() => {})
+    const { text } = await run(Query, ['incident', '--json'])
+    expect(process.exitCode).toBe(1)
+    expect(text).toBe('')
+    expect(logJson.mock.calls[0][0]).toMatchObject({ error: { code: 'malformed_response', oclif: { exit: 1 } } })
+  })
+
+  it('--sys-id fails the same way, not as "no record with that sys_id"', async () => {
+    respond({ bodyObject: { result: null }, data: { result: null }, status: 200 })
+    const { error, exit } = await run(Query, ['incident', '--sys-id', A])
+    expect(error?.message).toBe('Reading incident returned no list of records: HTTP 200 with result null.')
+    expect(exit).toBe(1)
+  })
+
+  it('an empty list is still no records', async () => {
+    respond({ bodyObject: { result: [] }, data: { result: [] }, status: 200 })
+    const { error, text } = await run(Query, ['incident'])
+    expect(error).toBeUndefined()
+    expect(text).toContain('No records found in table "incident".')
+  })
+
+  it('says "N of M" in text when the instance reports a total, and keeps the --json document', async () => {
+    respond({ bodyObject: { result: [incident, other] }, data: { result: [incident, other] }, headers: { 'x-total-count': '57' }, status: 200 })
+    const { text } = await run(Query, ['incident', '--limit', '2'])
+    expect(text).toContain('Query Results: incident (2 of 57 records)')
+    const json = await run(Query, ['incident', '--limit', '2', '--json'])
+    expect(Object.keys(JSON.parse(json.text)).sort()).toEqual(['count', 'records', 'table'])
+  })
+
+  it('nex query app exits 1 for a response without a list, and says "N of M" with a total', async () => {
+    respond({ bodyObject: {}, data: {}, status: 200 })
+    const failed = await run(QueryApp, ['--search', 'IT'])
+    expect(failed.error?.message).toBe('Reading sys_scope returned no list of records: HTTP 200 with result missing.')
+    expect(failed.exit).toBe(1)
+    respond({ bodyObject: { result: [{ name: 'ITSM' }] }, data: { result: [{ name: 'ITSM' }] }, headers: { 'x-total-count': '35' }, status: 200 })
+    expect((await run(QueryApp, ['--search', 'IT'])).text).toContain('Application Search: "IT" (1 of 35 results)')
+  })
+
+  it('nex query syslog exits 1 when the entries are not a list', async () => {
+    querySyslog.mockResolvedValue({ level: '2' } as unknown as SyslogRecord[])
+    const { error, exit } = await run(QuerySyslog, ['--limit', '5'])
+    expect(error?.message).toBe('Reading syslog returned no list of records: HTTP 200 with result an object.')
+    expect(exit).toBe(1)
   })
 })
