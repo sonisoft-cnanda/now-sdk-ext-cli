@@ -433,8 +433,8 @@ nex query --table incident --query "active=true^priority=1" --fields number,shor
 # Search applications by name
 nex query app --name "ITSM" --auth dev
 
-# List columns for a table
-nex query columns --table incident --search "description" --auth dev
+# Find a column of a table by part of its name or label (inherited columns included)
+nex schema incident --search "description" --auth dev
 
 # Query system logs
 nex query syslog --query "level=error" --limit 50 --auth dev

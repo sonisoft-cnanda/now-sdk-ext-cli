@@ -97,6 +97,9 @@ Every command at a glance:
 
 | Command | Description |
 |---------|-------------|
+| **Start here** | |
+| `nex instance` | Where you are: instance, user and roles, current application and update set, what this run may change |
+| `nex table` | Everything configured on a table in one call: columns (inherited too), rules, policies, access controls, flows, form |
 | **ACL** (see [docs/acl.md](../acl.md)) | |
 | `nex acl list` | List ACLs with their roles (by table, name or scope) |
 | `nex acl show` | One ACL with its roles; `--json` includes the script |
@@ -177,10 +180,9 @@ Every command at a glance:
 | **Query** | |
 | `nex query` | Query any ServiceNow table |
 | `nex query app` | Search for applications by name |
-| `nex query columns` | List columns on a table |
 | `nex query syslog` | Query system logs (one-shot) |
 | **Schema** | |
-| `nex schema` | Discover a table's full schema |
+| `nex schema` | List a table's columns, inherited ones included; `--search` finds one by name or label |
 | `nex schema field` | Explain a specific field on a table |
 | `nex schema validate-catalog` | Validate a catalog item configuration |
 | **Scope** | |
