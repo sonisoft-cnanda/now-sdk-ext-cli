@@ -15,7 +15,8 @@ export class Resolve extends AuthenticatedCommand<typeof Resolve> {
 static description = 'Looks the incident up by --number, then sets state to 6 (Resolved), close_notes to --notes and, when given, ' +
     'close_code to --close-code. Incidents only: the table is always incident. It fails when no incident has that ' +
     'number.\n\n' +
-    'The current state is not checked first, and whether the change is accepted is decided by the rules of the ' +
+    'The state is read first: an incident that is already Resolved (6), Closed (7) or Canceled (8) is refused and ' +
+    'not changed, with exit code 1. Whether the change is otherwise accepted is decided by the rules of the ' +
     'instance. --close-code is checked against the instance\'s own list for incident.close_code before anything is written: a value or a label on the list is accepted, anything else is refused with the values named (nex metadata choice get incident close_code lists them). The values differ between releases. To set the ' +
     'final Closed state, use nex task close.\n\n' +
     '--json returns the updated record with stored values, not labels; text output shows its number, sys_id and ' +
