@@ -5,43 +5,68 @@ import { SyslogReader } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { DURATION_FORMS, parseDuration } from '../../common/duration.js'
+import { usageError } from '../../common/exit-codes.js'
+import { SYSLOG_LEVEL_LIST, syslogLevel, syslogQuery } from '../../common/syslog-query.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
+
+/** The most entries one read returns. The read is a single request, with no paging. */
+const MAX_LIMIT = 10_000
 
 export class QuerySyslog extends AuthenticatedCommand<typeof QuerySyslog> {
 
   static args = {}
-static description = 'Returns up to --limit syslog records (100 by default) that match --query, an encoded query on the syslog ' +
-    'table. No ordering is applied: add ^ORDERBYDESCsys_created_on for newest first. Nothing in the output says ' +
-    'whether more records matched, so raise --limit if you receive exactly that many.\n\n' +
-    'Useful columns: level (2 error, 1 warning, 0 information, -1 debug), source, message, sys_created_on. ' +
-    'There is no time-window flag; filter on sys_created_on in the query.\n\n' +
-    'Text output is a table of time, level, source and the first 60 characters of the message. --json returns ' +
-    'the complete records.';
+static description = `Returns up to --limit entries of the syslog table (100 by default, ${MAX_LIMIT} at most), newest first. ` +
+    '--since, --level and --query narrow the read, and every one that is given applies. A --query with its own ' +
+    '^ORDERBY replaces the newest-first order. A result that reaches --limit says so, in a line under the table ' +
+    'and as limitReached in --json, since more entries may match.\n\n' +
+    '--since takes a whole number and a unit: s, m, h or d, as in 90s, 15m, 2h, 1d. The window is measured back ' +
+    'from this machine\'s clock and sent as a UTC timestamp on sys_created_on, so a clock that differs from the ' +
+    'instance\'s moves the window by the difference. --json returns the query that was sent.\n\n' +
+    `--level takes a name and filters on the value the level column stores: ${SYSLOG_LEVEL_LIST}. The output ` +
+    'shows the stored value. For several levels, or a level with another value, filter with --query: "levelIN1,2".\n\n' +
+    'Columns to filter on with --query: level, source, message, sys_created_on (UTC). Text output is a table of ' +
+    'time, level, source and the first 60 characters of the message. --json returns the complete records.';
 static examples = [
     {
       description: 'Errors from the last 15 minutes, newest first',
-      command: '<%= config.bin %> <%= command.id %> --query "level=2^sys_created_onRELATIVEGT@minute@ago@15^ORDERBYDESCsys_created_on"',
+      command: '<%= config.bin %> <%= command.id %> --since 15m --level error',
     },
     {
-      description: 'Query all recent syslog entries',
+      description: 'Warnings from one source in the last two hours, as JSON',
+      command: '<%= config.bin %> <%= command.id %> --since 2h --level warning --query "sourceLIKEincident" --json',
+    },
+    {
+      description: 'Errors and warnings from the last day',
+      command: '<%= config.bin %> <%= command.id %> --since 1d --query "levelIN1,2" --limit 500',
+    },
+    {
+      description: 'The 50 newest entries of any level',
       command: '<%= config.bin %> <%= command.id %> --limit 50',
-    },
-    {
-      description: 'Query syslog as JSON',
-      command: '<%= config.bin %> <%= command.id %> --query "sourceLIKEincident" --json',
     },
   ]
 static flags = {
     'query': Flags.string({
       char: 'q',
-      description: 'ServiceNow encoded query string for filtering syslog records',
+      description: 'ServiceNow encoded query on the syslog table. Applies together with --since and --level',
+      required: false,
+    }),
+    'since': Flags.string({
+      description: 'Only entries created within this long before now: a whole number and a unit, s, m, h or d ' +
+        '(90s, 15m, 2h, 1d). Measured back from this machine\'s clock',
+      required: false,
+    }),
+    'level': Flags.string({
+      description: `Only entries of one level, by name: ${SYSLOG_LEVEL_LIST}. Case does not matter`,
       required: false,
     }),
     'limit': Flags.integer({
       char: 'l',
-      description: 'Maximum number of syslog records to return',
+      description: `Maximum number of entries to return, from 1 to ${MAX_LIMIT}. Default 100`,
       required: false,
       default: 100,
+      min: 1,
+      max: MAX_LIMIT,
     }),
     'json': Flags.boolean({
       char: 'j',
@@ -52,8 +77,8 @@ static flags = {
   }
 static guide: CommandGuide = {
     effect: 'read',
-    keywords: ['logs', 'errors', 'warnings', 'system log', 'syslog'],
-    output: '{count, records[]}',
+    keywords: ['logs', 'errors', 'warnings', 'system log', 'syslog', 'last 15 minutes', 'time window', 'since'],
+    output: '{count, limit, limitReached, query, records[]}',
     seeAlso: ['log', 'flow logs'],
     useFor: [
       'recent errors or warnings in the system log',
@@ -66,18 +91,44 @@ static guide: CommandGuide = {
   }
 static summary = 'Read system log entries once and return. To follow the log live, use nex log.'
 
+  /** A duration or a level name that is not one: said before a credential is looked for, with what is accepted. */
+  protected checkInput(): void {
+    const {level, since} = this.flags
+    const command = `${this.config.bin} query syslog`
+    if (since !== undefined && parseDuration(since) === undefined) {
+      throw usageError(`"${since}" is not a duration that --since accepts.`, [
+        `Give ${DURATION_FORMS}.`,
+        `Example: ${command} --since 15m`,
+      ])
+    }
+
+    if (level !== undefined && syslogLevel(level) === undefined) {
+      throw usageError(`"${level}" is not a level that --level accepts.`, [
+        `Levels: ${SYSLOG_LEVEL_LIST}.`,
+        `For a level with another stored value: ${command} --query "level=<value>"`,
+      ])
+    }
+  }
+
   async run(): Promise<void> {
     const { flags } = await this.parse(QuerySyslog);
     const displayService = new QueryDisplayService();
 
     try {
       const syslogReader = new SyslogReader(this.instance);
+      // checkInput() has accepted both values.
+      const window = flags.since === undefined ? undefined : parseDuration(flags.since);
+      const query = syslogQuery({
+        level: flags.level === undefined ? undefined : syslogLevel(flags.level)?.value,
+        query: flags.query,
+        since: window === undefined ? undefined : new Date(Date.now() - window),
+      });
 
-      this.log('Querying syslog records...');
+      this.log(`Querying syslog records: ${query}`);
 
-      const records = await syslogReader.querySyslog(flags.query, flags.limit);
+      const records = await syslogReader.querySyslog(query, flags.limit);
 
-      const lines = displayService.formatSyslogResults(records, flags.json ?? false);
+      const lines = displayService.formatSyslogResults(records, flags.json ?? false, {limit: flags.limit, query});
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
