@@ -154,6 +154,16 @@ protected instance!:ServiceNowInstance;
     return super.catch(err)
   }
 
+  /**
+   * Whether this invocation talks to an instance. Commands that can also work from a
+   * file override this (reading `this.flags`), so they run without credentials there.
+   */
+  /**
+   * Checks of the command line that the parser cannot make: flags that exclude each other, a value from a list.
+   * Throw usageError(...) here. Runs after parsing and before a credential is resolved or an instance contacted.
+   */
+  protected checkInput(): void {}
+
   protected async finally(_: Error | undefined): Promise<any> {
     // called after run and catch regardless of whether or not the command errored.
     // Covers the success path; the failure path already flushed in catch().
@@ -174,6 +184,9 @@ protected instance!:ServiceNowInstance;
    
     this.flags = flags as Flags<T>
     this.args = args as Args<T>
+    // What is wrong with the command line is said before a credential is looked for: a caller with a typo and
+    // no credential is told about the typo.
+    this.checkInput()
 
     // The flag is declared as 'log-level' in baseFlags, so oclif keys the parsed
     // value under that exact name. Reading `flags.logLevel` always yielded
@@ -261,10 +274,6 @@ protected instance!:ServiceNowInstance;
     }
   }
 
-  /**
-   * Whether this invocation talks to an instance. Commands that can also work from a
-   * file override this (reading `this.flags`), so they run without credentials there.
-   */
   protected needsInstance(): boolean {
     return true;
   }

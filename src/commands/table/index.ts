@@ -85,6 +85,11 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
   static positionalFlags = {table: true}
   static summary = 'Describe a table in one call: columns, rules, policies, access controls, flows and form.'
 
+  /** An unknown part is a usage error whether or not there is a credential. */
+  protected checkInput(): void {
+    this.parts(this.flags.show)
+  }
+
   public async run(): Promise<TableProfileResult & {next: NextCommand[]}> {
     const {flags} = this
     const show = this.parts(flags.show)

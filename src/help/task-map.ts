@@ -63,7 +63,7 @@ export const TASK_MAP: MapSection[] = [
       {ids: ['behavior:details'], label: 'behavior details', text: 'Scripts and definitions of the items behavior listed.'},
       {ids: ['acl:list', 'acl:show'], label: 'acl list|show', text: 'Access controls on a table or field, and the roles that pass them.'},
       {ids: ['metadata:choice:get'], label: 'metadata choice get', text: "A column's choice list in order, also for an inherited column (incident state)."},
-      {ids: ['metadata:layout:get', 'metadata:list-layout:get'], label: 'metadata layout get, list-layout get', text: "A form section's layout; a list view's columns."},
+      {ids: ['metadata:layout:get', 'metadata:list-layout:get'], label: 'metadata layout get, list-layout get', text: "A form's sections (--table) or one section's layout; a list view's columns."},
     ],
     tag: 'read-only',
     title: 'UNDERSTAND A TABLE',

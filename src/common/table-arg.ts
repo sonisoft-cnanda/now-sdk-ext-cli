@@ -6,5 +6,8 @@ import {Args} from '@oclif/core'
  */
 export const tableArg = Args.string({description: 'Table name, for example incident. The same as --table.', required: false})
 
+/** The column as a second positional argument, on commands that take `--column`. */
+export const columnArg = Args.string({description: 'Column name, for example state. The same as --column.', required: false})
+
 /** The column as a second positional argument, on commands that take `--field`. */
 export const fieldArg = Args.string({description: 'Column name, for example state. The same as --field.', required: false})

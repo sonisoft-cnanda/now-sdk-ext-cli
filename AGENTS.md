@@ -185,3 +185,15 @@ Commands that read a table take it as `--table` and as the first argument
 (`nex schema incident`). Declare the argument with `tableArg` and
 `static positionalFlags = {table: true}`; `NexCommand.positionalsToFlags` turns the
 argument into the flag before the parse, so the flag stays required and typed.
+
+A command that reads one column takes it the same way, as the second argument: `nex schema field incident
+state`, `nex metadata choice get incident state` (`fieldArg`, `columnArg`). The arguments are in command-line
+order, table first, so `static args` there carries `eslint-disable-next-line perfectionist/sort-objects`. The
+column flag answers to both spellings: `--field` and `--column`.
+
+### Checks of the command line come before the credential
+
+Override `checkInput()` for what the parser cannot check: flags that exclude each other, a value from a list.
+Throw `usageError(...)` there. It runs after parsing and before a credential is resolved, so a caller with a
+typo and no credential is told about the typo (exit 2, not 3). `test/common/input-e2e.test.ts` runs the binary
+against an empty credential store: exit 3 means the command line was accepted.

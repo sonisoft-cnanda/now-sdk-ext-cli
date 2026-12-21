@@ -1,0 +1,90 @@
+/**
+ * What the command line accepts, through the real binary, with no credential anywhere.
+ *
+ * Every case runs against an empty, throwaway credential store, so the furthest a command gets is "no
+ * credential" (exit 3). That is the point: exit 3 means the command line was accepted, and exit 2 means it was
+ * refused before a credential was looked for.
+ */
+
+import {afterAll, beforeAll, describe, expect, it} from '@jest/globals'
+import {execFile} from 'node:child_process'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import {promisify} from 'node:util'
+
+const execFileAsync = promisify(execFile)
+const REPO = process.cwd()
+const RUN = path.join(REPO, 'bin', 'run.js')
+const BUILT = fs.existsSync(path.join(REPO, 'dist', 'commands'))
+let home: string
+
+async function nex(args: string[]): Promise<{code: number; stderr: string; stdout: string}> {
+  const env: NodeJS.ProcessEnv = {...process.env, SN_CRED_STORE: 'file', SN_CRED_STORE_PATH: path.join(home, 'credentials.json'), SN_SDK_CREDENTIALS_DIR: path.join(home, 'sdk'), XDG_CONFIG_HOME: home}
+  delete env.NODE_ENV
+  for (const key of Object.keys(env)) if (key.startsWith('JEST_') || key === 'SN_INSTANCE_ALIAS') delete env[key]
+  try {
+    const {stderr, stdout} = await execFileAsync(process.execPath, [RUN, ...args], {env, timeout: 60_000})
+    return {code: 0, stderr, stdout}
+  } catch (error) {
+    const failure = error as {code?: number; stderr?: string; stdout?: string}
+    return {code: failure.code ?? -1, stderr: failure.stderr ?? '', stdout: failure.stdout ?? ''}
+  }
+}
+
+const maybe = BUILT ? describe : describe.skip
+
+maybe('the command line, before any credential', () => {
+  beforeAll(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'nex-input-')) })
+  afterAll(() => { fs.rmSync(home, {force: true, recursive: true}) })
+
+  describe('accepted (reaches the credential step, exit 3)', () => {
+    // Each of these was typed by a model in an eval and refused, at the cost of a failed call and a --help.
+    it.each([
+      ['metadata choice get incident state'],
+      ['metadata choice get --table incident --column state'],
+      ['metadata choice get --table incident --field state'],
+      ['schema field incident state'],
+      ['schema field --table incident --column state'],
+      ['schema field --table incident --field state'],
+      ['metadata layout get --table incident'],
+      ['metadata layout get --table incident --view ess'],
+      ['metadata layout get --section 0123456789abcdef0123456789abcdef'],
+      ['table incident --show acls,form'],
+      ['instance'],
+    ])('nex %s', async line => {
+      const result = await nex(line.split(' '))
+      expect(result.stderr).toMatch(/credential/i)
+      expect(result.code).toBe(3)
+    })
+  })
+
+  describe('refused as a usage error (exit 2), without asking for a credential', () => {
+    it('nex metadata layout get with neither a section nor a table', async () => {
+      const result = await nex(['metadata', 'layout', 'get'])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('Name a form section with --section <sys_id>, or a table with')
+      expect(result.stderr).toContain('nex metadata layout get --table incident')
+      expect(result.stderr).not.toMatch(/credential/i)
+    })
+
+    it('nex metadata layout get with both a section and a table', async () => {
+      const result = await nex(['metadata', 'layout', 'get', '--section', '0123456789abcdef0123456789abcdef', '--table', 'incident'])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('Use one or the other')
+    })
+
+    it('nex table with a part that does not exist', async () => {
+      const result = await nex(['table', 'incident', '--show', 'rules'])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('"rules" is not a part of a table')
+      expect(result.stderr).not.toMatch(/credential/i)
+    })
+
+    it('nex metadata choice get with the table and no column', async () => {
+      const result = await nex(['metadata', 'choice', 'get', 'incident'])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toMatch(/column/)
+    })
+  })
+})

@@ -37,8 +37,9 @@ static flags = {
       required: true,
     }),
     'field': Flags.string({
+      aliases: ['column'],
       char: 'f',
-      description: 'Column name to explain. Also accepted as the second argument: nex schema field incident state',
+      description: 'Column name to explain. Also accepted as the second argument (nex schema field incident state), and as --column',
       required: true,
     }),
     'json': Flags.boolean({
