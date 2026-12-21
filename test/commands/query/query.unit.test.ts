@@ -290,7 +290,8 @@ describe('nex query --sys-id', () => {
   it('without --sys-id reads as before: the query, the limit, and the table of results', async () => {
     const { error, text } = await run(Query, ['incident', '--query', 'active=true', '--fields', 'number,state'])
     expect(error).toBeUndefined()
-    expect(get).toHaveBeenCalledWith('incident', { sysparm_display_value: 'false', sysparm_fields: 'number,state', sysparm_limit: 20, sysparm_query: 'active=true' })
+    // Sorted by sys_id when the query has no order of its own, so that pages do not overlap.
+    expect(get).toHaveBeenCalledWith('incident', { sysparm_display_value: 'false', sysparm_fields: 'number,state', sysparm_limit: 20, sysparm_offset: 0, sysparm_query: 'active=true^ORDERBYsys_id' })
     expect(text).toContain('Query Results: incident (2 records)')
     expect(text).toContain('INC0010002')
   })
@@ -498,7 +499,7 @@ describe('nex query: the fields of the query are checked against the columns of 
     const { error } = await run(Query, ['-t', 'sys_decision_question', '-q', 'decision=abc', '--no-validate'])
     expect(error).toBeUndefined()
     expect(schemaRead).not.toHaveBeenCalled()
-    expect(get).toHaveBeenCalledWith('sys_decision_question', expect.objectContaining({ sysparm_query: 'decision=abc' }))
+    expect(get).toHaveBeenCalledWith('sys_decision_question', expect.objectContaining({ sysparm_query: 'decision=abc^ORDERBYsys_id' }))
   })
 
   it('runs the query when the columns cannot be read, and says on stderr that they were not checked', async () => {
@@ -591,9 +592,62 @@ describe('a response without a list of records is a failure, not "no records" (N
   it('says "N of M" in text when the instance reports a total, and keeps the --json document', async () => {
     respond({ bodyObject: { result: [incident, other] }, data: { result: [incident, other] }, headers: { 'x-total-count': '57' }, status: 200 })
     const { text } = await run(Query, ['incident', '--limit', '2'])
-    expect(text).toContain('Query Results: incident (2 of 57 records)')
+    expect(text).toContain('Query Results: incident (records 1-2 of 57)')
     const json = await run(Query, ['incident', '--limit', '2', '--json'])
-    expect(Object.keys(JSON.parse(json.text)).sort()).toEqual(['count', 'records', 'table'])
+    // The three keys it always had, and where the page sits: more, next, offset, limit, total.
+    expect(Object.keys(JSON.parse(json.text)).sort()).toEqual(['count', 'limit', 'more', 'next', 'offset', 'records', 'table', 'total'])
+  })
+
+  describe('pages (more records than one read returns)', () => {
+    const rows = (n: number) => Array.from({ length: n }, (_unused, index) => ({ number: `INC${index}` }))
+    const page = (n: number, total: string) => respond({ bodyObject: { result: rows(n) }, data: { result: rows(n) }, headers: { 'x-total-count': total }, status: 200 })
+
+    it('says how many more match and gives the command for the next page, with --offset filled in', async () => {
+      page(20, '59')
+      const { text } = await run(Query, ['incident', '--query', 'active=true^short_descriptionSTARTSWITHB', '--fields', 'number'])
+      expect(text).toContain('Query Results: incident (records 1-20 of 59)')
+      expect(text.replaceAll('oclif ', 'nex ')).toContain("39 more of 59 matching records are not on this page. Next page: nex query incident --query 'active=true^short_descriptionSTARTSWITHB' --fields number --limit 20 --offset 20")
+    })
+
+    it('reads the page asked for, and says when it is the last one', async () => {
+      page(19, '59')
+      const { text } = await run(Query, ['incident', '--query', 'active=true', '--offset', '40'])
+      expect(get).toHaveBeenCalledWith('incident', expect.objectContaining({ sysparm_offset: 40, sysparm_query: 'active=true^ORDERBYsys_id' }))
+      expect(text).toContain('Query Results: incident (records 41-59 of 59)')
+      expect(text).toContain('This is the last page: no records after 59 of 59.')
+    })
+
+    it('gives more, total and the next command as data under --json', async () => {
+      page(20, '59')
+      const document = JSON.parse((await run(Query, ['incident', '--query', 'active=true', '--json'])).text)
+      expect(document).toMatchObject({ count: 20, limit: 20, more: true, offset: 0, total: 59 })
+      expect(document.next.command.replaceAll('oclif ', 'nex ')).toBe('nex query incident --query active=true --limit 20 --offset 20 --json')
+      expect(document.next.offset).toBe(20)
+      page(19, '59')
+      const last = JSON.parse((await run(Query, ['incident', '--query', 'active=true', '--offset', '40', '--json'])).text)
+      expect(last).toMatchObject({ count: 19, more: false, offset: 40, total: 59 })
+      expect(last).not.toHaveProperty('next')
+    })
+
+    it('goes by the total, not by a short page: rows the user may not read are left out after counting', async () => {
+      page(15, '40')
+      const document = JSON.parse((await run(Query, ['incident', '--json'])).text)
+      expect(document).toMatchObject({ count: 15, more: true, total: 40 })
+      expect(document.next.offset).toBe(15)
+    })
+
+    it('keeps a sort order the query has, and says nothing about pages when everything fits', async () => {
+      page(3, '3')
+      const { text } = await run(Query, ['incident', '--query', 'active=true^ORDERBYDESCnumber'])
+      expect(get).toHaveBeenCalledWith('incident', expect.objectContaining({ sysparm_query: 'active=true^ORDERBYDESCnumber' }))
+      expect(text).toContain('Query Results: incident (3 of 3 records)')
+      expect(text).not.toContain('Next page')
+    })
+
+    it('refuses a negative --offset as a usage error', async () => {
+      const { exit } = await run(Query, ['incident', '--offset', '-1'])
+      expect(exit).toBe(2)
+    })
   })
 
   it('nex query app exits 1 for a response without a list, and says "N of M" with a total', async () => {

@@ -1,3 +1,5 @@
+import {type Page} from '../common/paging.js'
+
  
 
 /** Pads to a column width, and keeps one space when the value is as wide as the column or wider. */
@@ -221,19 +223,38 @@ export class QueryDisplayService {
    * Format generic table query results for display.
    * Returns lines for console output, or JSON string if jsonOutput is true.
    */
-  formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {fields?: string; limit?: number; total?: number} = {}): string[] {
+  formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {fields?: string; limit?: number; next?: string; page?: Page; total?: number} = {}): string[] {
+    const {page} = options
     if (jsonOutput) {
-      return [JSON.stringify({ count: records.length, records, table: tableName }, null, 2)];
+      // Where the page sits and whether more match, as data: `more` and `next` say whether to read again, and how.
+      return [JSON.stringify({
+        count: records.length, records, table: tableName,
+        ...(page ? {
+          limit: page.limit, more: page.more, offset: page.offset, ...(page.total === undefined ? {} : {total: page.total}),
+          ...(page.more && options.next ? {next: {command: options.next, offset: page.nextOffset}} : {}),
+        } : {}),
+      }, null, 2)];
     }
 
     const lines: string[] = [];
 
     if (records.length === 0) {
+      // Past the end, or a page whose records this user may not read: the total says which.
+      if (page && page.total !== undefined && page.total > 0) {
+        lines.push(`\nNo records on this page of "${tableName}" (--offset ${page.offset}); the query matches ${page.total} in all.`)
+        if (page.more && options.next) lines.push(`  Next page: ${options.next}`)
+        return lines
+      }
+
       lines.push(`\nNo records found in table "${tableName}".`);
       return lines;
     }
 
-    lines.push(`\nQuery Results: ${tableName} (${counted(records.length, options.total, 'record')})`);
+    // "records 21-40 of 59" when this is not the first page or not the whole result; "59 records" when it is.
+    const span = page && page.total !== undefined && (page.offset > 0 || page.more)
+      ? `records ${page.offset + 1}-${page.offset + records.length} of ${page.total}`
+      : counted(records.length, options.total, 'record')
+    lines.push(`\nQuery Results: ${tableName} (${span})`);
     lines.push("  " + "\u2500".repeat(90));
 
     // The columns the caller named with --fields are shown as named: all of them, in that order, sys_id included.
@@ -282,7 +303,13 @@ export class QueryDisplayService {
     }
 
     if (cut) notes.push('Values ending in ... are cut to fit. --json returns them whole.');
-    if (options.limit !== undefined && records.length >= options.limit) {
+    if (page?.more) {
+      // Said as a count when the instance gave one: "may match" left a reader to guess whether to read again.
+      const rest = page.total === undefined ? 'More records may match' : `${page.total - page.offset - records.length} more of ${page.total} matching records are not on this page`
+      notes.push(`${rest}. Next page: ${options.next ?? `--offset ${page.nextOffset}`}`)
+    } else if (page && page.offset > 0) {
+      notes.push(`This is the last page: no records after ${page.offset + records.length}${page.total === undefined ? '' : ` of ${page.total}`}.`)
+    } else if (!page && options.limit !== undefined && records.length >= options.limit) {
       notes.push(`Stopped at --limit ${options.limit}; more records may match. Raise --limit, or count them with nex aggregate count.`);
     }
 
