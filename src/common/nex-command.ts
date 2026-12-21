@@ -1,6 +1,7 @@
 import {Command} from '@oclif/core'
 
 import {applyExitCode, usageError} from './exit-codes.js'
+import {explainHttpError} from './http-error.js'
 import {explainUsageError, firstExample, nearest, usageLine, type UsageSource} from './usage-errors.js'
 
 /** Properties of an error that are for oclif and nex, not for the caller. */
@@ -106,6 +107,7 @@ export abstract class NexCommand extends Command {
   protected prepareError(error: unknown): void {
     try {
       explainUsageError(error, this.config.bin, this.ctor as unknown as UsageSource)
+      explainHttpError(error)
       applyExitCode(error, this.jsonEnabled())
     } catch {
       applyExitCode(error, false)
