@@ -23,8 +23,16 @@ export class SchemaDisplayService {
 
     if (result.issues && result.issues.length > 0) {
       lines.push(`\n  Issues (${result.issues.length}):`);
+      // An issue is {severity, component, sys_id, issue, fix}. It was interpolated whole, as [object Object].
       for (const [index, issue] of result.issues.entries()) {
-        lines.push(`    ${index + 1}. ${issue}`);
+        if (issue === null || typeof issue !== 'object') {
+          lines.push(`    ${index + 1}. ${String(issue)}`);
+          continue;
+        }
+
+        const where = [issue.component, issue.sys_id].filter(Boolean).join(' ');
+        lines.push(`    ${index + 1}. ${issue.severity ?? 'issue'}: ${issue.issue ?? ''}${where ? ` (${where})` : ''}`);
+        if (issue.fix) lines.push(`       Fix: ${issue.fix}`);
       }
     } else {
       lines.push("\n  No issues found.");

@@ -297,6 +297,22 @@ describe('SchemaDisplayService', () => {
         expect(output).toContain('Invalid workflow reference')
       })
 
+      it('prints an issue as core returns it: an object, which used to come out as [object Object]', () => {
+        // Core's ValidationIssue. The tests above pass strings, which core never returns.
+        const result = {
+          errors: 1, valid: false, warnings: 1,
+          issues: [
+            {component: 'variable', fix: 'Rename the variable to be unique within the catalog item', issue: 'Duplicate variable name: dup', severity: 'error', sys_id: 'var3'},
+            {component: 'ui_policy', issue: 'UI policy has no short description', severity: 'warning', sys_id: 'pol1'},
+          ],
+        }
+        const output = service.formatCatalogValidation(result, false).join('\n')
+
+        expect(output).not.toContain('[object Object]')
+        expect(output).toContain('    1. error: Duplicate variable name: dup (variable var3)\n       Fix: Rename the variable to be unique within the catalog item')
+        expect(output).toContain('    2. warning: UI policy has no short description (ui_policy pol1)')
+      })
+
       it('should display warning and error counts', () => {
         const result = { valid: false, issues: ['Issue 1'], warnings: 3, errors: 2 }
         const lines = service.formatCatalogValidation(result, false)

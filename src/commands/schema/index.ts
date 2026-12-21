@@ -2,7 +2,7 @@
 /* eslint-disable perfectionist/sort-objects */
  
 import {Args, Command, Flags} from '@oclif/core'
-import { EffectiveSchema, Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
+import { EffectiveSchema, isTableReadError, Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
@@ -101,7 +101,7 @@ static guide: CommandGuide = {
       {command: 'schema field', for: 'one column in depth, with its choice values'},
       {command: 'behavior', for: 'business rules, client scripts, policies and flows on the table'},
       {command: 'query', for: 'the records in the table'},
-      {command: 'query', for: 'finding a table by its label: --table sys_db_object --query "labelLIKE<text>" --fields name,label,super_class.name'},
+      {command: 'table', for: 'finding a table\'s name from its label: nex table --search "<text>"'},
     ],
   }
   static positionalFlags = {table: true}
@@ -138,6 +138,11 @@ static summary = 'List the columns (fields) of a table, inherited ones included,
       if (Object.values(options).some(Boolean)) {
         const extra = await schemaDiscovery.discoverTableSchema(flags.table, options) as unknown as Record<string, unknown>;
         for (const key of ['choiceTables', 'relationships', 'uiPolicies', 'businessRules']) if (extra?.[key] !== undefined) schema[key] = extra[key];
+        // A section the older reader could not read, or cut short: said with the other warnings, so that an
+        // empty list is not read as "none".
+        if (Array.isArray(extra?.warnings) && extra.warnings.length > 0) {
+          schema.warnings = [...(Array.isArray(schema.warnings) ? schema.warnings : []), ...(extra.warnings as string[]).map(message => ({code: 'request_failed', message}))];
+        }
       }
 
       const lines = displayService.formatTableSchema(schema, (flags.json ?? false) ?? false);
@@ -148,6 +153,15 @@ static summary = 'List the columns (fields) of a table, inherited ones included,
       writeHints([...tableHints('columns', flags.table)]);
 
     } catch (error) {
+      // A label typed where a name belongs is the usual cause: say how to find the name.
+      if (isTableReadError(error) && error.warning.code === 'not_found') {
+        this.error(error.warning.message, {
+          code: error.warning.code,
+          exit: 1,
+          suggestions: [`Find a table by its label or part of its name: ${this.config.bin} table --search "<text>"`],
+        });
+      }
+
       this._logger.error("Error occurred when discovering table schema.", error as Error);
       this.error(error as Error);
     }
