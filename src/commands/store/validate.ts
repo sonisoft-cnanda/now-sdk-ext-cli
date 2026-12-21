@@ -20,9 +20,9 @@ export class Validate extends AuthenticatedCommand<typeof Validate> {
     'The text output gives whether the batch is valid, the totals, and for each application its status, the ' +
     'requested version and the installed version; --json returns the same as one document. Valid means no ' +
     'application reported an error: an application that still has to be installed or upgraded does not ' +
-    'make the batch invalid. The exit code is 0 whether or not the batch is valid. The structure of the ' +
-    'file is not checked beyond being JSON with a packages array, whose entries need id (the application ' +
-    'sys_id) and requested_version.'
+    'make the batch invalid. A batch that is not valid exits 1, with the result still printed. The structure ' +
+    'of the file is not checked beyond being JSON with a packages array, whose entries need id (the ' +
+    'application sys_id) and requested_version.'
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --file ./batch-definition.json',
@@ -54,6 +54,7 @@ static summary = 'Check a batch definition file against the instance: what is in
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Validate)
+    let failed = false
 
     try {
       const filePath = flags.file as string
@@ -71,9 +72,15 @@ static summary = 'Check a batch definition file against the instance: what is in
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line)
       }
+
+      // errors is the number of applications that could not be checked; isValid is false when it is above zero.
+      failed = !result?.isValid || (result.errors ?? 0) > 0
     } catch (error) {
       this._logger.error("Error occurred when validating batch definition.", error as Error)
       this.error(error as Error)
     }
+
+    // A batch that is not valid is a failure of the command: it used to exit 0 with isValid: false in the output.
+    if (failed) this.exit(1)
   }
 }

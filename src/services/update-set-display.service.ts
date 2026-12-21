@@ -141,8 +141,9 @@ export class UpdateSetDisplayService {
     if (result.errors && result.errors.length > 0) {
       lines.push('')
       lines.push('Errors:')
+      // Core's errors are {sys_id, error}; interpolated whole they printed as [object Object].
       for (const err of result.errors) {
-        lines.push(`  - ${err}`)
+        lines.push(typeof err === 'object' && err !== null ? `  - ${err.sys_id}: ${err.error}` : `  - ${err}`)
       }
     }
 

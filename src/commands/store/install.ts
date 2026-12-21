@@ -16,8 +16,9 @@ export class Install extends AuthenticatedCommand<typeof Install> {
     'sys_id of the application in the Store listing and --version the version to install; nex store search ' +
     '--json returns both. --demo-data loads the demo data of the application as well.\n\n' +
     'The result has success, the final status and any error. A failed or timed-out install is reported there ' +
-    'with success false, and the command still exits 0: check success. --no-wait returns as soon as the ' +
-    'install is started, with the tracker details the instance returned and no success field.'
+    'with success false, and the command exits 1, with the result still printed. --no-wait returns as soon ' +
+    'as the install is started, with the tracker details the instance returned and no success field: the ' +
+    'exit code then says only whether the install was started.'
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --app-id abc123 --version 1.0.0',
@@ -84,6 +85,7 @@ static summary = 'Install a ServiceNow Store application by its sys_id and versi
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Install)
+    let failed = false
 
     try {
       const appId = flags['app-id'] as string
@@ -121,9 +123,15 @@ static summary = 'Install a ServiceNow Store application by its sys_id and versi
       for (const line of lines) {
         jsonOutput ? console.log(line) : this.log(line)
       }
+
+      // Only a waited install has an outcome: StoreAppFinalResult.success is false when it failed or timed out.
+      failed = !noWait && !result?.success
     } catch (error) {
       this._logger.error("Error occurred when installing store application.", error as Error)
       this.error(error as Error)
     }
+
+    // A failed or timed-out install is a failure of the command: it used to exit 0 with success: false.
+    if (failed) this.exit(1)
   }
 }

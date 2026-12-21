@@ -5,17 +5,22 @@ import { QueryBatchOperations } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { usageError } from '../../common/exit-codes.js'
 import { BulkDisplayService } from '../../services/bulk-display.service.js'
+
+/** Core's QueryBatchOperations lowers a larger limit to this without a word, so the command refuses it. */
+const MAX_LIMIT = 10_000;
 
 export class BulkUpdate extends AuthenticatedCommand<typeof BulkUpdate> {
 
   static args = {}
 static description = 'Finds the records that match --query, up to --limit, and sets the --data fields on each one, one request per ' +
     'record. Without --confirm nothing is changed: the run reports how many records matched and stops.\n\n' +
-    'The match count stops at --limit (200 by default; a value above 10000 is lowered to 10000), so a count equal ' +
-    'to the limit means that more may match. Raise --limit, or count first with nex aggregate count. The dry run ' +
-    'gives the count only, not the records: nex query with the same --query shows them.\n\n' +
-    'A record that fails is listed in errors[] and the rest continue. The command still exits 0, so check success. ' +
+    'The match count stops at --limit (200 by default, 10000 at most; a larger value is refused as a usage error), ' +
+    'so a count equal to the limit means that more may match. Raise --limit, or count first with nex aggregate ' +
+    'count. The dry run gives the count only, not the records: nex query with the same --query shows them.\n\n' +
+    'A record that fails is listed in errors[] and the rest continue. When any record failed the command exits 1, ' +
+    'with the result still printed. A dry run exits 0. ' +
     '--json returns {table, dryRun, matchCount, updatedCount, success, errors[], executionTimeMs}.';
 static examples = [
     {
@@ -58,7 +63,7 @@ static flags = {
     }),
     'limit': Flags.integer({
       char: 'l',
-      description: 'Maximum number of records to update (default 200, max 10000)',
+      description: 'Maximum number of records to update, from 1 to 10000 (default 200). A value outside that range is refused.',
       required: false,
       default: 200,
     }),
@@ -87,9 +92,20 @@ static guide: CommandGuide = {
   }
 static summary = 'Set the same field values on every record matching a query. Dry run unless --confirm.'
 
+  /** A --limit that core would lower without saying so, or that selects nothing, is refused before a credential is looked for. */
+  protected checkInput(): void {
+    const limit = this.flags.limit as number
+    if (limit < 1 || limit > MAX_LIMIT) {
+      throw usageError(`--limit must be from 1 to ${MAX_LIMIT}: ${limit} was given.`, [
+        `One run updates at most ${MAX_LIMIT} records. For more, narrow --query and run once for each part.`,
+      ])
+    }
+  }
+
   async run(): Promise<void> {
     const { flags } = await this.parse(BulkUpdate);
     const displayService = new BulkDisplayService();
+    let failed = false;
 
     try {
       let data: Record<string, unknown>;
@@ -124,9 +140,14 @@ static summary = 'Set the same field values on every record matching a query. Dr
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
 
+      // A record in errors[] is a failure whatever success says. A dry run has neither.
+      failed = !result.success || result.errors.length > 0;
     } catch (error) {
       this._logger.error("Error occurred during bulk update.", error as Error);
       this.error(error as Error);
     }
+
+    // A record that was not updated is a failure of the command: it used to exit 0 with success: false.
+    if (failed) this.exit(1);
   }
 }

@@ -13,8 +13,8 @@ export class FlowCancel extends AuthenticatedCommand<typeof FlowCancel> {
   static description = 'Calls sn_fd.FlowAPI.cancel for the run, with --reason as the cancellation reason ("Cancelled via ' +
     'FlowManager" when omitted). It is meant for a run in the QUEUED, IN_PROGRESS or WAITING state.\n\n' +
     'The result says whether the instance accepted the cancel. A cancel the instance rejects is reported with ' +
-    'success false, and the command still exits 0: confirm with nex flow status. The cancel is sent by a ' +
-    'background script, so --read-only and --deny-execute refuse it. A debug run is ended with nex flow debug ' +
+    'success false, and the command exits 1, with the result still printed. nex flow status shows the state ' +
+    'of the run afterwards. The cancel is sent by a background script, so --read-only and --deny-execute refuse it. A debug run is ended with nex flow debug ' +
     'cancel, which --deny-execute does not refuse.'
   static examples = [
     {
@@ -68,6 +68,7 @@ static summary = 'Cancel one queued, running or waiting flow run by its context 
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowCancel);
     const displayService = new FlowDisplayService();
+    let failed = false;
 
     try {
       const flowManager = new FlowManager(this.instance, flags.scope);
@@ -81,9 +82,13 @@ static summary = 'Cancel one queued, running or waiting flow run by its context 
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
 
+      failed = !result.success;
     } catch (error) {
       this._logger.error("Error cancelling flow.", error as Error);
       this.error(error as Error);
     }
+
+    // A cancel the instance rejected is a failure of the command: it used to exit 0 with success: false.
+    if (failed) this.exit(1);
   }
 }

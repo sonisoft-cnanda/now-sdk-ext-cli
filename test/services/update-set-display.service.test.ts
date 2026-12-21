@@ -1,4 +1,5 @@
 import { describe, it, expect } from '@jest/globals'
+import type { MoveRecordsResult } from '@sonisoft/now-sdk-ext-core'
 import { UpdateSetDisplayService } from '../../src/services/update-set-display.service.js'
 
 describe('UpdateSetDisplayService', () => {
@@ -179,6 +180,21 @@ describe('UpdateSetDisplayService', () => {
         const lines = service.formatMoveResult(mockResult, false)
         const output = lines.join('\n')
         expect(output).not.toContain('Errors:')
+      })
+
+      it('prints the sys_id and reason of each error core returned; it used to print [object Object]', () => {
+        // MoveRecordsResult, as core's UpdateSetManager.moveRecordsToUpdateSet returns it.
+        const partly: MoveRecordsResult = {
+          errors: [{ error: 'Unexpected status: 403', sys_id: 'b'.repeat(32) }],
+          failed: 1,
+          moved: 1,
+          records: [
+            { name: 'sys_script_include_1', status: 'moved', sys_id: 'a'.repeat(32), type: 'Script Include' },
+            { name: 'sys_script_2', status: 'failed', sys_id: 'b'.repeat(32), type: 'Business Rule' },
+          ],
+        }
+        const lines = service.formatMoveResult(partly, false)
+        expect(lines).toEqual(['Move Records Result:', '  Moved:   1', '  Failed:  1', '', 'Errors:', `  - ${'b'.repeat(32)}: Unexpected status: 403`])
       })
     })
   })

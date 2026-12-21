@@ -129,12 +129,60 @@ export class AtfResultFormatterService {
 
     lines.push('\n=== Execution Complete ===');
 
-    if (failureCount === 0 && errorCount === 0) {
-      lines.push('\n✓ All tests passed!');
-    } else {
+    if (failureCount > 0 || errorCount > 0) {
       lines.push(`\n✗ ${failureCount} test(s) failed, ${errorCount} error(s)`);
+    } else if (this.suiteFailed(result)) {
+      // No test failed or errored, and the suite still reports success false: a cancelled run, for example.
+      lines.push(`\n✗ The suite did not succeed (status: ${result.status})`);
+    } else {
+      lines.push('\n✓ All tests passed!');
     }
 
     return lines;
+  }
+
+  /**
+   * Format what the instance returned when a suite was started and not waited for (--no-wait): the progress id of
+   * the run and its status at that moment. Returns lines to output, or a JSON string if jsonOutput is true.
+   */
+  formatTestSuiteStart(started: TestSuiteExecutionResponse, jsonOutput: boolean): string[] {
+    if (jsonOutput) {
+      return [JSON.stringify(started, null, 2)];
+    }
+
+    const lines: string[] = [];
+    lines.push('\n=== Test Suite Started ===');
+    lines.push(`Progress ID: ${started.links?.progress?.id ?? ''}`);
+    if (started.links?.progress?.url) lines.push(`Progress URL: ${started.links.progress.url}`);
+    lines.push(`Status: ${started.status_label || started.status}`);
+    lines.push(`Percent Complete: ${started.percent_complete ?? 0}`);
+    if (started.status_message) lines.push(`Message: ${started.status_message}`);
+    if (started.error) lines.push(`Error: ${started.error}`);
+
+    if (this.suiteStartFailed(started)) {
+      lines.push('\n✗ The suite was not started');
+    } else {
+      lines.push('\nNot waited for: the result is the sys_atf_test_suite_result record written when the run ends.');
+    }
+
+    return lines;
+  }
+
+  /**
+   * Whether a finished suite failed: a test failed or errored, or the suite itself reports success false. The
+   * Table API returns success as the string 'true' or 'false'.
+   */
+  suiteFailed(result: TestSuiteExecutionResult): boolean {
+    return Number.parseInt(result.failure_count || '0', 10) > 0
+      || Number.parseInt(result.error_count || '0', 10) > 0
+      || String(result.success) === 'false';
+  }
+
+  /**
+   * Whether the start of a suite failed: the instance returned an error, or a progress status of 3 (failed) or 4
+   * (cancelled), the two that core's own wait treats as final without a result.
+   */
+  suiteStartFailed(started: TestSuiteExecutionResponse): boolean {
+    return Boolean(started.error) || started.status === '3' || started.status === '4';
   }
 }

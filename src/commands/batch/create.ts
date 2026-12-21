@@ -19,8 +19,8 @@ static description = 'Reads a JSON file that holds an array of operations, or an
     'and later operations can write ${key} in their data to stand for the sys_id it created: that is how a parent ' +
     'and its children are created from one file.\n\n' +
     'By default the run stops at the first failure (--transaction). This is not a database transaction: records ' +
-    'created before the failure stay. --no-transaction carries on past failures. Either way the command exits 0 ' +
-    'and lists failures in errors[], so check success.\n\n' +
+    'created before the failure stay. --no-transaction carries on past failures. Either way the failures are ' +
+    'listed in errors[] and, when there is one, the command exits 1 with the result still printed.\n\n' +
     '--json returns {success, createdCount, sysIds, errors[], executionTimeMs}. sysIds holds only the operations ' +
     'that have saveAs; other created records are counted and their sys_ids are not reported.'
 static examples = [
@@ -67,6 +67,7 @@ static summary = 'Create records, in order, from a JSON file of {table, data} op
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Create)
+    let failed = false
 
     try {
       const fileContent = readFileSync(flags.file as string, 'utf-8')
@@ -87,9 +88,15 @@ static summary = 'Create records, in order, from a JSON file of {table, data} op
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line)
       }
+
+      // An operation in errors[] is a failure whatever success says.
+      failed = !result.success || result.errors.length > 0
     } catch (error) {
       this._logger.error("Error occurred during batch create.", error as Error)
       this.error(error as Error)
     }
+
+    // An operation that failed is a failure of the command: it used to exit 0 with success: false in the output.
+    if (failed) this.exit(1)
   }
 }

@@ -7,6 +7,7 @@ import {  ATFTestExecutor, Logger, NowStringUtil, ReferenceLink, TestResult } fr
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { usageError } from '../../common/exit-codes.js'
 import { isNilOrEmpty } from '../../common/utils.js';
 import {
   AtfResultFormatterService,
@@ -31,10 +32,15 @@ export class Atf extends AuthenticatedCommand<typeof Atf> {
     'one of the three is required. A single test returns its sys_atf_test_result record: status, run time and ' +
     'output. A suite returns its sys_atf_test_suite_result record, with counts of tests that passed, failed, ' +
     'were skipped or had errors, and not the result of each test.\n\n' +
-    'The exit code is 1 when a suite has failures or errors, and when a single test did not succeed in text ' +
-    'mode; with --json a failed single test still exits 0, so read status. There is no timeout: the command ' +
-    'waits until the instance reports the run complete, polling a suite every --poll-interval (5000 ms by ' +
-    'default). The browser, OS, --performance and --cloud flags apply to suites only.\n\n' +
+    'The exit code is 1 when a single test did not succeed, and when a suite has failures or errors or reports ' +
+    'success false; the result is still printed, and the code is the same in text and --json mode. There is ' +
+    'no timeout: the command waits until the instance reports the run complete, polling a suite every ' +
+    '--poll-interval (5000 ms by default). The browser, OS, --performance and --cloud flags apply to suites ' +
+    'only.\n\n' +
+    '--no-wait starts a suite and returns at once with the progress id of the run and its status at that ' +
+    'moment, without the result: the exit code then says only whether the suite was started. The result is ' +
+    'the sys_atf_test_suite_result record the instance writes when the run ends, which nex query reads. A ' +
+    'single test is always waited for, so --no-wait with --test-id is refused.\n\n' +
     'Tests run for real on the instance and can create and change records. A run needs write permission, and ' +
     'a single test also execute, so --read-only refuses it.'
   static examples = [
@@ -49,6 +55,10 @@ export class Atf extends AuthenticatedCommand<typeof Atf> {
     {
       description: 'Execute a test suite by name',
       command: '<%= config.bin %> <%= command.id %> --suite-name "Smoke Tests"',
+    },
+    {
+      description: 'Start a test suite and return its progress id without waiting',
+      command: '<%= config.bin %> <%= command.id %> --suite-id e077e00b83103210621e78c6feaad383 --no-wait --json',
     },
     {
       description: 'Execute with specific browser configuration',
@@ -84,9 +94,10 @@ export class Atf extends AuthenticatedCommand<typeof Atf> {
     }),
     'wait': Flags.boolean({
       char: 'w',
-      description: 'Wait for the suite to complete and return its results (default: true; there is no flag to turn it off)',
+      description: 'Wait for the run to complete and return its result (default: true). --no-wait starts a suite and returns its progress id; it is refused with --test-id.',
       required: false,
-      default: true
+      default: true,
+      allowNo: true
     }),
     'poll-interval': Flags.integer({
       char: 'p',
@@ -131,7 +142,7 @@ export class Atf extends AuthenticatedCommand<typeof Atf> {
 static guide: CommandGuide = {
     effect: 'execute',
     keywords: ['automated test framework', 'tests', 'test suite', 'regression', 'ci'],
-    output: 'test: the sys_atf_test_result record {sys_id, test_name, status, run_time, output, test, ...}; suite: the sys_atf_test_suite_result record {sys_id, status, success, success_count, failure_count, skip_count, error_count, run_time, start_time, end_time, test_suite, ...}',
+    output: 'test: the sys_atf_test_result record {sys_id, test_name, status, run_time, output, test, ...}; suite: the sys_atf_test_suite_result record {sys_id, status, success, success_count, failure_count, skip_count, error_count, run_time, start_time, end_time, test_suite, ...}; suite with --no-wait: {links{progress{id, url}}, status, status_label, status_message, status_detail, error, percent_complete}',
     seeAlso: ['flow test', 'query', 'exec'],
     useFor: [
       'running one ATF test and getting pass or fail',
@@ -146,6 +157,17 @@ static guide: CommandGuide = {
   }
 static summary = 'Run an ATF test or test suite on the instance, wait for it, and report the result.'
 
+  /** A single test has no call in core that starts it without waiting, so --no-wait cannot apply to one. */
+  protected checkInput(): void {
+    const flags = this.flags as {'test-id'?: string; wait?: boolean}
+    if (flags.wait === false && !isNilOrEmpty(flags['test-id'])) {
+      throw usageError('--no-wait applies to a suite (--suite-id or --suite-name). A single test is always waited for.', [
+        `${this.config.bin} atf --test-id ${flags['test-id']}`,
+        `${this.config.bin} atf --suite-id <sys_id> --no-wait`,
+      ])
+    }
+  }
+
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Atf);
     const resultFormatter = new AtfResultFormatterService();
@@ -156,11 +178,50 @@ static summary = 'Run an ATF test or test suite on the instance, wait for it, an
       return;
     }
 
+    let failed = false;
+
     try {
       const executor: ExtendedATFTestExecutor = new ATFTestExecutor(this.instance) as ExtendedATFTestExecutor;
 
+      // Execute test suite, by sys_id or by name
+      if (isNilOrEmpty(flags['test-id'])) {
+        const byName = isNilOrEmpty(flags['suite-id']);
+        const suite = (byName ? flags['suite-name'] : flags['suite-id']) as string;
+        this.log(`Executing ATF test suite by ${byName ? 'name' : 'sys_id'}: ${suite}`);
+        const options = resultFormatter.buildExecutionOptions(flags);
+
+        if (flags.wait) {
+          const result: TestSuiteExecutionResult = byName
+            ? await executor.executeTestSuiteByNameAndWait(suite, options, flags['poll-interval'])
+            : await executor.executeTestSuiteAndWait(suite, options, flags['poll-interval']);
+
+          if (!result) {
+            this.error('Failed to execute test suite or retrieve results.');
+            return;
+          }
+
+          const lines = resultFormatter.formatTestSuiteResult(result, flags.json);
+          for (const line of lines) {
+            flags.json ? console.log(line) : this.log(line);
+          }
+
+          failed = resultFormatter.suiteFailed(result);
+        } else {
+          // Started and not waited for: only a start the instance reports as failed is a failure.
+          const started: TestSuiteExecutionResponse = byName
+            ? await executor.executeTestSuiteByName(suite, options)
+            : await executor.executeTestSuite(suite, options);
+
+          const lines = resultFormatter.formatTestSuiteStart(started, flags.json);
+          for (const line of lines) {
+            flags.json ? console.log(line) : this.log(line);
+          }
+
+          failed = resultFormatter.suiteStartFailed(started);
+        }
+      }
       // Execute single test
-      if (!isNilOrEmpty(flags['test-id'])) {
+      else {
         this.log(`Executing ATF test: ${flags['test-id']}`);
         const result: TestResult = await executor.executeTest(flags['test-id'] as string);
 
@@ -174,64 +235,16 @@ static summary = 'Run an ATF test or test suite on the instance, wait for it, an
           flags.json ? console.log(line) : this.log(line);
         }
 
-        if (!flags.json && result.status !== 'success') {
-          this.exit(1);
-        }
-      }
-      // Execute test suite by sys_id
-      else if (!isNilOrEmpty(flags['suite-id'])) {
-        this.log(`Executing ATF test suite by sys_id: ${flags['suite-id']}`);
-        const options = resultFormatter.buildExecutionOptions(flags);
-
-        if (flags.wait) {
-          const result: TestSuiteExecutionResult = await executor.executeTestSuiteAndWait(
-            flags['suite-id'] as string, options, flags['poll-interval']
-          );
-
-          if (!result) {
-            this.error('Failed to execute test suite or retrieve results.');
-            return;
-          }
-
-          const lines = resultFormatter.formatTestSuiteResult(result, flags.json);
-          for (const line of lines) {
-            flags.json ? console.log(line) : this.log(line);
-          }
-
-          if (Number.parseInt(result.failure_count || '0', 10) > 0 || Number.parseInt(result.error_count || '0', 10) > 0) {
-            this.exit(1);
-          }
-        }
-      }
-      // Execute test suite by name
-      else if (!isNilOrEmpty(flags['suite-name'])) {
-        this.log(`Executing ATF test suite by name: ${flags['suite-name']}`);
-        const options = resultFormatter.buildExecutionOptions(flags);
-
-        if (flags.wait) {
-          const result: TestSuiteExecutionResult = await executor.executeTestSuiteByNameAndWait(
-            flags['suite-name'] as string, options, flags['poll-interval']
-          );
-
-          if (!result) {
-            this.error('Failed to execute test suite or retrieve results.');
-            return;
-          }
-
-          const lines = resultFormatter.formatTestSuiteResult(result, flags.json);
-          for (const line of lines) {
-            flags.json ? console.log(line) : this.log(line);
-          }
-
-          if (Number.parseInt(result.failure_count || '0', 10) > 0 || Number.parseInt(result.error_count || '0', 10) > 0) {
-            this.exit(1);
-          }
-        }
+        failed = result.status !== 'success';
       }
 
     } catch (error) {
       this._logger.error("Error occurred when executing ATF test/suite.", error as Error);
       this.error(error as Error);
     }
+
+    // A test or suite that did not pass is a failure of the command, in text and --json mode alike: with --json a
+    // failed single test used to exit 0. Outside the try, so that the exit is not logged as an error.
+    if (failed) this.exit(1);
   }
 }
