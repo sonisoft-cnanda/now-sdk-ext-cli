@@ -7,16 +7,17 @@
  */
 
 /**
- * The value the syslog table stores in `level` for each name. The column is a choice of integers; the Table API
- * returns the stored value because core reads syslog with sysparm_display_value=false.
+ * The value the syslog table stores in `level` for each name, as the choice list of syslog.level has them on a
+ * real instance: Error 2, Warning 1, Information 0, Debug -1, Trace -2. The Table API returns the stored value
+ * because core reads syslog with sysparm_display_value=false.
  */
-export const SYSLOG_LEVELS: Record<string, string> = {debug: '-1', error: '2', info: '0', warning: '1'}
+export const SYSLOG_LEVELS: Record<string, string> = {debug: '-1', error: '2', info: '0', trace: '-2', warning: '1'}
 
 /** Other spellings of the same levels: the label the instance shows, and the short form loggers use. */
 const ALIASES: Record<string, string> = {information: 'info', warn: 'warning'}
 
 /** "error (stored as 2), warning (1), info (0), debug (-1)": for help and for the error that refuses a name. */
-export const SYSLOG_LEVEL_LIST = ['error', 'warning', 'info', 'debug']
+export const SYSLOG_LEVEL_LIST = ['error', 'warning', 'info', 'debug', 'trace']
   .map((name, index) => (index === 0 ? `${name} (stored as ${SYSLOG_LEVELS[name]})` : `${name} (${SYSLOG_LEVELS[name]})`)).join(', ')
 
 /** The level a name stands for, in any case, or undefined when it is not a level. */

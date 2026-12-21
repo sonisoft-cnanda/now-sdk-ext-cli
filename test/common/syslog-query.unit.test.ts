@@ -21,13 +21,13 @@ describe('syslogLevel', () => {
     expect(syslogLevel(typed)).toEqual({name, value})
   })
 
-  it.each(['', 'fatal', 'trace', 'err', '2', 'errors', 'toString', 'constructor'])('%j is not a level', typed => {
+  it.each(['', 'fatal', 'err', '2', 'errors', 'toString', 'constructor'])('%j is not a level', typed => {
     expect(syslogLevel(typed)).toBeUndefined()
   })
 
   it('lists each name with the value it stands for', () => {
-    expect(SYSLOG_LEVEL_LIST).toBe('error (stored as 2), warning (1), info (0), debug (-1)')
-    expect(Object.keys(SYSLOG_LEVELS).sort()).toEqual(['debug', 'error', 'info', 'warning'])
+    expect(SYSLOG_LEVEL_LIST).toBe('error (stored as 2), warning (1), info (0), debug (-1), trace (-2)')
+    expect(Object.keys(SYSLOG_LEVELS).sort()).toEqual(['debug', 'error', 'info', 'trace', 'warning'])
   })
 })
 

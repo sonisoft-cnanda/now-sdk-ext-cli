@@ -319,7 +319,7 @@ describe('nex query syslog', () => {
     expect(error?.message).toBe(`"${level}" is not a level that --level accepts.`)
     expect(exit).toBe(2)
     expect(error?.nexUsage).toBe(true)
-    expect(nexed(error?.suggestions)).toContain('Levels: error (stored as 2), warning (1), info (0), debug (-1).')
+    expect(nexed(error?.suggestions)).toContain('Levels: error (stored as 2), warning (1), info (0), debug (-1), trace (-2).')
     expect(credential).not.toHaveBeenCalled()
     expect(querySyslog).not.toHaveBeenCalled()
   })
@@ -365,9 +365,9 @@ describe('nex query syslog', () => {
     const { description } = QuerySyslog
     expect(description).toContain('100 by default, 10000 at most')
     expect(description).toContain('newest first')
-    expect(description).toContain('error (stored as 2), warning (1), info (0), debug (-1)')
+    expect(description).toContain('error (stored as 2), warning (1), info (0), debug (-1), trace (-2)')
     expect(description).toContain("this machine's clock")
-    expect(QuerySyslog.flags.level.description).toContain('error (stored as 2), warning (1), info (0), debug (-1)')
+    expect(QuerySyslog.flags.level.description).toContain('error (stored as 2), warning (1), info (0), debug (-1), trace (-2)')
     expect(QuerySyslog.flags.limit.description).toContain('from 1 to 10000')
     expect(QuerySyslog.flags.since.description).toContain("this machine's clock")
     // No sentence left that describes the command without these flags.
