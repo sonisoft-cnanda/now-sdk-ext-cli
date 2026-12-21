@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sonisoft-cnanda/now-sdk-ext-cli/schemas/help.schema.json",
+  "title": "nex help document",
+  "description": "What `nex --help --json`, `nex <topic> --help --json`, `nex <command> --help --json`, `nex help <command> --json` and `nex help flags --json` print: one document, the same data as the text page. `kind` says which page it is.",
+  "oneOf": [
+    {"$ref": "#/$defs/root"},
+    {"$ref": "#/$defs/topic"},
+    {"$ref": "#/$defs/command"},
+    {"$ref": "#/$defs/flags"}
+  ],
+  "$defs": {
+    "effect": {
+      "description": "What the command can do to the instance (CommandGuide.effect).",
+      "enum": ["execute", "local", "mixed", "read", "write"]
+    },
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "child": {
+      "description": "A command or topic one level below the page's subject. Ids are as typed, with spaces.",
+      "type": "object",
+      "required": ["id", "kind", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "effect": {"oneOf": [{"$ref": "#/$defs/effect"}, {"type": "null"}]},
+        "id": {"type": "string"},
+        "kind": {"enum": ["command", "topic"]},
+        "summary": {"type": "string"}
+      }
+    },
+    "flag": {
+      "type": "object",
+      "required": ["name", "required", "shared", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "char": {"type": "string"},
+        "default": {"description": "The default value, when it is not computed at run time."},
+        "description": {"type": "string"},
+        "multiple": {"type": "boolean"},
+        "name": {"type": "string"},
+        "options": {"$ref": "#/$defs/strings"},
+        "required": {"type": "boolean"},
+        "shared": {"description": "A flag every command shares; `nex help flags` describes these.", "type": "boolean"},
+        "type": {"enum": ["boolean", "option"]}
+      }
+    },
+    "argument": {
+      "type": "object",
+      "required": ["name", "required"],
+      "additionalProperties": false,
+      "properties": {
+        "description": {"type": "string"},
+        "name": {"type": "string"},
+        "options": {"$ref": "#/$defs/strings"},
+        "required": {"type": "boolean"}
+      }
+    },
+    "example": {
+      "type": "object",
+      "required": ["command"],
+      "additionalProperties": false,
+      "properties": {
+        "command": {"type": "string"},
+        "description": {"type": "string"}
+      }
+    },
+    "guide": {
+      "type": "object",
+      "required": ["effect", "effectLine", "keywords", "seeAlso", "useFor", "useInstead"],
+      "additionalProperties": false,
+      "properties": {
+        "effect": {"$ref": "#/$defs/effect"},
+        "effectLine": {"description": "The line the text page starts with.", "type": "string"},
+        "keywords": {"$ref": "#/$defs/strings"},
+        "output": {"description": "The shape of the command's --json document.", "type": "string"},
+        "seeAlso": {"$ref": "#/$defs/strings"},
+        "useFor": {"$ref": "#/$defs/strings"},
+        "useInstead": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["command", "for"],
+            "additionalProperties": false,
+            "properties": {"command": {"type": "string"}, "for": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "root": {
+      "type": "object",
+      "required": ["also", "bin", "catalogue", "intro", "kind", "more", "notes", "sections", "subcommands", "summary", "usage", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "also": {"description": "Top-level commands that plugins add.", "$ref": "#/$defs/strings"},
+        "bin": {"type": "string"},
+        "catalogue": {"description": "The command that prints every command with its flags and examples.", "type": "string"},
+        "intro": {"type": "string"},
+        "kind": {"const": "root"},
+        "more": {
+          "description": "Commands no section covers. Empty when the task map is complete.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "summary"],
+            "additionalProperties": false,
+            "properties": {"id": {"type": "string"}, "summary": {"type": "string"}}
+          }
+        },
+        "notes": {"$ref": "#/$defs/strings"},
+        "sections": {
+          "description": "The root page's task map, in order.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["rows", "title"],
+            "additionalProperties": false,
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["commands", "label", "text"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "commands": {"description": "The commands the row covers, as typed.", "$ref": "#/$defs/strings"},
+                    "label": {"type": "string"},
+                    "text": {"type": "string"}
+                  }
+                }
+              },
+              "tag": {"type": "string"},
+              "title": {"type": "string"}
+            }
+          }
+        },
+        "subcommands": {"type": "array", "items": {"$ref": "#/$defs/child"}},
+        "summary": {"type": "string"},
+        "usage": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["command"],
+            "additionalProperties": false,
+            "properties": {"command": {"type": "string"}, "text": {"type": "string"}}
+          }
+        },
+        "version": {"type": "string"}
+      }
+    },
+    "topic": {
+      "type": "object",
+      "required": ["id", "kind", "subcommands", "summary", "usage"],
+      "additionalProperties": false,
+      "properties": {
+        "description": {"type": "string"},
+        "id": {"type": "string"},
+        "kind": {"const": "topic"},
+        "subcommands": {"type": "array", "items": {"$ref": "#/$defs/child"}},
+        "summary": {"type": "string"},
+        "usage": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": ["arguments", "effect", "examples", "flags", "guide", "hidden", "id", "kind", "subcommands", "summary", "usage"],
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {"type": "array", "items": {"$ref": "#/$defs/argument"}},
+        "deprecated": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"to": {"description": "What to use instead.", "type": "string"}}
+        },
+        "description": {"type": "string"},
+        "effect": {"oneOf": [{"$ref": "#/$defs/effect"}, {"type": "null"}]},
+        "examples": {"type": "array", "items": {"$ref": "#/$defs/example"}},
+        "flags": {"type": "array", "items": {"$ref": "#/$defs/flag"}},
+        "guide": {"oneOf": [{"$ref": "#/$defs/guide"}, {"type": "null"}]},
+        "hidden": {"type": "boolean"},
+        "id": {"description": "As typed, with spaces.", "type": "string"},
+        "kind": {"const": "command"},
+        "subcommands": {"type": "array", "items": {"$ref": "#/$defs/child"}},
+        "summary": {"type": "string"},
+        "usage": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "flags": {
+      "type": "object",
+      "required": ["exitCodes", "groups", "kind", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "exitCodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "meaning"],
+            "additionalProperties": false,
+            "properties": {"code": {"type": "integer"}, "meaning": {"type": "string"}}
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["flags", "title"],
+            "additionalProperties": false,
+            "properties": {"flags": {"type": "array", "items": {"$ref": "#/$defs/flag"}}, "title": {"type": "string"}}
+          }
+        },
+        "kind": {"const": "flags"},
+        "summary": {"type": "string"}
+      }
+    }
+  }
+}
