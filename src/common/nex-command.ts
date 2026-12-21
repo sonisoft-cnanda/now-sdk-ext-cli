@@ -2,7 +2,7 @@ import {Command} from '@oclif/core'
 
 import {applyExitCode, usageError} from './exit-codes.js'
 import {explainHttpError} from './http-error.js'
-import {explainUsageError, firstExample, nearest, usageLine, type UsageSource} from './usage-errors.js'
+import {distance, explainUsageError, firstExample, nearest, usageLine, type UsageSource} from './usage-errors.js'
 
 /** Properties of an error that are for oclif and nex, not for the caller. */
 const INTERNAL = new Set(['nexUsage', 'parse', 'showHelp'])
@@ -88,7 +88,9 @@ export abstract class NexCommand extends Command {
       if (index === 0 && flag === undefined) {
         // A misspelt subcommand arrives here as the first argument: `nex schema fiedl`.
         const children = [...new Set(this.config.commandIDs.filter(other => other.startsWith(`${this.id}:`)).map(other => other.slice((this.id ?? '').length + 1).split(':')[0]))]
-        const close = nearest(arg, children, 1, 2)
+        // By spelling only. nearest() also counts a name inside another as close, so `nex query sys_app` was
+        // taken for a misspelling of `nex query app` and refused: a table name often contains a subcommand's.
+        const close = nearest(arg, children, 1, 2).filter(child => distance(arg.toLowerCase(), child.toLowerCase()) <= 2)
         if (close.length > 0) {
           throw usageError(`"${arg}" is not a subcommand of ${bin} ${id}.`, [`Did you mean: ${bin} ${id} ${close[0]}`, `If "${arg}" is a ${name} name, pass it as --${name} ${arg}`])
         }
