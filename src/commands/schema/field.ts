@@ -2,7 +2,7 @@
 /* eslint-disable perfectionist/sort-objects */
  
 import {Args, Command, Errors, Flags} from '@oclif/core'
-import { EffectiveSchema, Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core'
+import { EffectiveSchema, isTableReadError, Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
@@ -117,6 +117,15 @@ static summary = 'Show one column of a table: type, length, mandatory, read-only
     } catch (error) {
       // An error this command raised on purpose is printed once, by oclif: it is not also logged at error.
       if (error instanceof Errors.CLIError) throw error;
+      // A name that is not a table, often a label typed where the name belongs: say how to find the name.
+      if (isTableReadError(error) && error.warning.code === 'not_found') {
+        this.error(error.warning.message, {
+          code: error.warning.code,
+          exit: 1,
+          suggestions: [`Find a table by its label or part of its name: ${this.config.bin} table --search "<text>"`],
+        });
+      }
+
       this._logger.error("Error occurred when explaining field.", error as Error);
       this.error(error as Error);
     }
