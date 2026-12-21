@@ -2,9 +2,11 @@
 /* eslint-disable perfectionist/sort-objects */
 import {Args, Command, Flags} from '@oclif/core'
 import { Logger, NowStringUtil, SCRIPT_TYPES, ScriptSync, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
+import { existsSync, statSync } from 'node:fs'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { usageError } from '../../common/exit-codes.js'
 import { ScriptSyncDisplayService } from '../../services/script-sync-display.service.js'
 
 export class Sync extends AuthenticatedCommand<typeof Sync> {
@@ -17,8 +19,9 @@ static description = 'Pushes each file in --directory named <name>.<type>.js to 
     'run to some of them. Files with any other name are skipped without a message, subdirectories are not ' +
     'read, and records are never created.\n\n' +
     'The result counts the files pushed and failed and lists each; text output marks each file as pushed or ' +
-    'failed, and the reason for a failure is in --json. A file whose record is not found counts as failed, and ' +
-    'the command still exits 0. A directory that cannot be read is reported as 0 files, also with exit code 0. ' +
+    'failed, and the reason for a failure is in --json. A file whose record is not found, or whose name ' +
+    'matches more than one record, counts as failed, and one failed file makes the exit code 1. A --directory ' +
+    'that does not exist or is not a directory is a usage error. ' +
     'It needs write and execute: --read-only, --deny-write and --deny-execute each refuse the run before any ' +
     'file is sent.';
 static examples = [
@@ -66,11 +69,20 @@ static guide: CommandGuide = {
   }
 static summary = 'Push every <name>.<type>.js file in a directory to its script record. One way only.'
 
+  /** A directory that is not there used to be reported as 0 files, with exit code 0. */
+  protected checkInput(): void {
+    const directory = this.flags.directory as string
+    if (!existsSync(directory) || !statSync(directory).isDirectory()) {
+      throw usageError(`"${directory}" is not a directory.`, [`${this.config.bin} script-sync sync --directory <a directory of <name>.<type>.js files>`])
+    }
+  }
+
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Sync);
     const displayService = new ScriptSyncDisplayService();
 
     const { directory, types } = flags;
+    let failed = false;
 
     try {
       this.log(`Synchronizing scripts in '${directory}' with instance...`);
@@ -89,9 +101,14 @@ static summary = 'Push every <name>.<type>.js file in a directory to its script 
       for (const line of lines) {
         flags.json ? console.log(line) : this.log(line);
       }
+
+      failed = (result.failed ?? 0) > 0;
     } catch (error) {
       this._logger.error("Error occurred while synchronizing scripts.", error as Error);
       this.error(error as Error);
     }
+
+    // One file that was not pushed is a failure of the run: it used to exit 0.
+    if (failed) this.exit(1);
   }
 }

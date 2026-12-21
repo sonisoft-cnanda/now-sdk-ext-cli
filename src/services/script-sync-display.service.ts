@@ -79,6 +79,17 @@ export class ScriptSyncDisplayService {
       lines.push(`   Message:   ${result.message}`);
     }
 
+    // More than one record has the name: nothing was done, and these are the ones it could have been.
+    if (Array.isArray(result.matches) && result.matches.length > 0) {
+      lines.push(`   Records with this name:`);
+      for (const match of result.matches) {
+        const notes = [match.table ? `on ${match.table}` : '', match.scope ? `scope ${match.scope}` : '', match.active === false ? 'inactive' : '', match.updatedOn ? `updated ${match.updatedOn}` : ''].filter(Boolean);
+        lines.push(`     ${match.sysId}${notes.length > 0 ? `   ${notes.join(' · ')}` : ''}`);
+      }
+
+      lines.push(`   Run again with --sys-id <one of these>.`);
+    }
+
     if (result.timestamp) {
       lines.push(`   Timestamp: ${result.timestamp}`);
     }
