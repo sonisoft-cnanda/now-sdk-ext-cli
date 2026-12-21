@@ -223,19 +223,29 @@ describe('auth commands', () => {
       expect(aliases[0].isDefault).toBe(true)
     })
 
-    it('requires an alias or --all rather than silently removing everything', async () => {
+    it('requires an alias rather than silently removing everything', async () => {
       const { error } = await runCommand(['auth', 'delete'])
-      expect(error?.message).toContain('--all')
+      expect(error?.message).toContain('Name the alias to remove')
 
       const { result } = await runCommand(['auth', 'list', '--json'])
       expect((result as { aliases: unknown[] }).aliases).toHaveLength(2)
     })
 
-    it('removes everything with --all', async () => {
-      await runCommand(['auth', 'delete', '--all'])
+    it('removes everything with --all --confirm', async () => {
+      await runCommand(['auth', 'delete', '--all', '--confirm'])
       const { result } = await runCommand(['auth', 'list', '--json'])
 
       expect((result as { aliases: unknown[] }).aliases).toHaveLength(0)
+    })
+
+    it('removes nothing with --all alone, or with --all and an alias', async () => {
+      const unconfirmed = await runCommand(['auth', 'delete', '--all'])
+      expect(unconfirmed.error?.message).toContain('--confirm')
+      const both = await runCommand(['auth', 'delete', 'sandbox', '--all', '--confirm'])
+      expect(both.error?.message).toContain('Both an alias')
+
+      const { result } = await runCommand(['auth', 'list', '--json'])
+      expect((result as { aliases: unknown[] }).aliases).toHaveLength(2)
     })
 
     it('fails on an unknown alias instead of reporting success', async () => {
