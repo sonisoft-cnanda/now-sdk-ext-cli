@@ -55,8 +55,9 @@ static description = 'Runs the script in Scripts - Background, in the scope give
     'code is 1 when the script fails, does not compile, or is stopped.\n\n' +
     'Warning: the script runs with the rights of the calling user and can read, change and delete whatever that ' +
     'user can. --deny-execute and --read-only refuse it.\n\n' +
-    'Output is text; there is no JSON document. Progress lines are printed on stdout before the output of the ' +
-    'script, and --json leaves them out.';
+    'With a file, stdout carries the output lines of the script and nothing else, so it can be redirected or ' +
+    'piped. The progress lines (the file, the scope, and the parameters when --params is given) go to stderr, and ' +
+    '--json leaves them out. Output is text; there is no JSON document.';
 static examples = [
     {
       description: 'Execute a script file in global scope',
@@ -201,9 +202,14 @@ static summary = 'Run a JavaScript file on the instance in Scripts - Background.
   }
 
   private async executeFromFile(filePath: string, scope: string, params?: string): Promise<void> {
-    this.log(`Executing script from file: ${filePath}`);
-    this.log(`Scope: ${scope}`);
-    this.log(`Params: ${params}`);
+    // Progress goes to stderr: stdout is the output of the script, which callers redirect and pipe. These lines
+    // used to be on stdout ahead of it, with "Params: undefined" when there were none.
+    this.logToStderr(`Executing script from file: ${filePath}`);
+    this.logToStderr(`Scope: ${scope}`);
+    if (params !== undefined) {
+      this.logToStderr(`Params: ${params}`);
+    }
+
     try {
       const resolvedPath: string = path.resolve(filePath);
       let script: string = fs.readFileSync(resolvedPath).toString('utf8');
@@ -229,9 +235,8 @@ static summary = 'Run a JavaScript file on the instance in Scripts - Background.
   }
 
   private async executeScript(script: string, scope: string, repl = false): Promise<void> {
-    this.log('Executing script...');
-    this.log(`Scope: ${scope}`);
-    
+    // No progress line here: both callers have said what is being run and in which scope, and with a file
+    // stdout is for the output of the script alone.
     try {
       const executor: BackgroundScriptExecutor = new BackgroundScriptExecutor(this.instance, scope);
       const {flags} = this;

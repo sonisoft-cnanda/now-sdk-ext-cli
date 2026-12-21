@@ -1,10 +1,10 @@
  
 import { Flags } from '@oclif/core'
-import { CodeSearch } from '@sonisoft/now-sdk-ext-core'
+import { CodeSearch, type CodeSearchOptions } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
-import { isNilOrEmpty } from '../../common/utils.js'
+import { usageError } from '../../common/exit-codes.js'
 import { CodeSearchDisplayService } from '../../services/code-search-display.service.js'
 
 export class Search extends AuthenticatedCommand<typeof Search> {
@@ -15,16 +15,18 @@ static description = 'Searches the code fields of the tables in the instance\'s 
     'pages and so on) for --term, and returns one result for each record field that matched: the table, the name of ' +
     'the record, the field, and the matching lines with their line numbers. A result has no sys_id; find the record ' +
     'with nex query on that table and name.\n\n' +
-    'The flags select one of three searches:\n' +
-    '  neither --scope nor --table    every application scope; the instance chooses the search group\n' +
-    '  --scope                        only the files of that application\n' +
-    '  --table with --search-group    only that table, in that search group; --scope is then ignored\n' +
-    '--table and --search-group work only together: either one alone is ignored, with no error. --search-group takes ' +
-    'the name of a group, as nex search groups lists them.\n\n' +
-    '--limit has no default: when omitted, no limit is sent and the instance applies its own. It is sent only in ' +
-    'the first search above, and is ignored with --scope or --table.\n\n' +
-    'Text output shows the name, table and field of each result, not the matching lines. --json has the lines, as ' +
-    'an array of results.'
+    'The flags narrow the search and can be combined, with one exception:\n' +
+    '  --scope          only the files of that application\n' +
+    '  --search-group   only the tables of that group\n' +
+    '  --table          only that table of the group\n' +
+    '--table needs --search-group and is refused without it. --search-group takes the name of a group, as nex ' +
+    'search groups lists them. With no --scope every application scope is searched; with no --search-group the ' +
+    'instance chooses the group.\n\n' +
+    '--limit is the maximum number of results and is sent with every search. It has no default: when omitted, no ' +
+    'limit is sent and the instance applies its own.\n\n' +
+    'Text output shows, for each result, the name, the table, the field, the number of matching lines and the first ' +
+    'matching line with its line number, cut at 200 characters. --json has every matching line, as an array of ' +
+    'results.'
 static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --term "GlideRecord"',
@@ -39,14 +41,14 @@ static examples = [
       description: 'Search within a specific table and search group',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --term "GlideRecord" --limit 10 --json',
-      description: 'Search with a result limit and JSON output',
+      command: '<%= config.bin %> <%= command.id %> --term "GlideRecord" --scope x_my_app --limit 10 --json',
+      description: 'Search one application with a result limit and JSON output',
     },
   ]
 static flags = {
     'limit': Flags.integer({
       char: 'l',
-      description: 'Maximum number of results. No default: none is sent when omitted. Ignored with --scope or --table',
+      description: 'Maximum number of results, 1 or more. No default: when omitted the instance applies its own limit',
       required: false,
     }),
     'scope': Flags.string({
@@ -56,11 +58,11 @@ static flags = {
     }),
     'search-group': Flags.string({
       char: 'g',
-      description: 'Name of the search group to search within. Used only together with --table',
+      description: 'Name of the search group to search within, as nex search groups lists them. Omitted: the instance chooses',
       required: false,
     }),
     'table': Flags.string({
-      description: 'Table name to search within. Used only together with --search-group',
+      description: 'Table name to search within, such as sys_script_include. Needs --search-group',
       required: false,
     }),
     'term': Flags.string({
@@ -88,48 +90,87 @@ static guide: CommandGuide = {
   }
 static summary = 'Search the text of scripts on the instance (code search). It does not search data records.'
 
+  /**
+   * Core's search takes the term with any of a scope, a group, a table and a limit, and refuses one thing: a table
+   * without a group. That is refused here, before a credential is looked for, and so are a flag given an empty
+   * value and a limit below 1. A table without a group and an empty value used to be dropped without a word, and
+   * the search ran over everything.
+   */
+  protected checkInput(): void {
+    const flags = this.flags as {limit?: number; scope?: string; 'search-group'?: string; table?: string; term?: string}
+    const bin = `${this.config.bin} search`
+    // Checked here and not with the flag's `min`: a value the parser refuses leaves with exit code 1.
+    if (flags.limit !== undefined && flags.limit < 1) {
+      throw usageError(`--limit must be 1 or more; it was ${flags.limit}.`, ['Leave --limit out to have the instance apply its own limit.'])
+    }
+
+    for (const name of ['term', 'scope', 'search-group', 'table'] as const) {
+      const value = flags[name]
+      if (typeof value === 'string' && value.trim() === '') {
+        throw usageError(`--${name} was given an empty value.`, [
+          name === 'term' ? `Pass the text to look for: ${bin} --term "GlideRecord"` : `Pass a value for --${name}, or leave the flag out.`,
+        ])
+      }
+    }
+
+    if (flags.table && !flags['search-group']) {
+      throw usageError(`--table needs --search-group: code search reads one table only as part of a search group.`, [
+        `Pass both: ${bin} --term ${quoted(flags.term ?? '')} --table ${flags.table} --search-group "<group name>"`,
+        `${bin} groups lists the group names; ${bin} tables --search-group "<group name>" lists the tables of one.`,
+        'To search every table, leave --table out.',
+      ])
+    }
+  }
+
   async run(): Promise<void> {
     const { flags } = await this.parse(Search)
     const displayService = new CodeSearchDisplayService()
+    const jsonOutput = flags.json ?? false
 
     try {
       const codeSearch = new CodeSearch(this.instance)
 
-      let results: any
+      // One call for every combination: each flag given becomes a parameter of the search, --limit included.
+      // The scope and table searches used to go through core's searchInApp and searchInTable without the limit,
+      // and --scope was dropped when a table was named.
+      const options: CodeSearchOptions = { term: flags.term }
+      const where: string[] = []
+      if (flags['search-group']) {
+        options.search_group = flags['search-group']
+        where.push(`group "${flags['search-group']}"`)
+      }
 
-      const jsonOutput = flags.json ?? false
+      if (flags.table) {
+        options.table = flags.table
+        where.unshift(`table "${flags.table}"`)
+      }
 
-      if (!isNilOrEmpty(flags.table) && !isNilOrEmpty(flags['search-group'])) {
-        // Search within a specific table and search group
-        this.log(`Searching for "${flags.term}" in table "${flags.table}" (group: ${flags['search-group']})...`)
-        results = await codeSearch.searchInTable(flags.term, flags.table as string, flags['search-group'] as string)
+      if (flags.scope) {
+        options.current_app = flags.scope
+        options.search_all_scopes = false
+        where.push(`scope "${flags.scope}"`)
+      }
 
-        const lines = displayService.formatSearchResults(Array.isArray(results) ? results : [results], jsonOutput)
-        for (const line of lines) {
-          jsonOutput ? console.log(line) : this.log(line)
-        }
-      } else if (isNilOrEmpty(flags.scope)) {
-        // Global search
-        this.log(`Searching for "${flags.term}"...`)
-        results = await codeSearch.search({ limit: flags.limit, term: flags.term })
+      if (flags.limit !== undefined) {
+        options.limit = flags.limit
+        where.push(`limit ${flags.limit}`)
+      }
 
-        const lines = displayService.formatSearchResults(results, jsonOutput)
-        for (const line of lines) {
-          jsonOutput ? console.log(line) : this.log(line)
-        }
-      } else {
-        // Search within an application scope
-        this.log(`Searching for "${flags.term}" in scope "${flags.scope}"...`)
-        results = await codeSearch.searchInApp(flags.term, flags.scope as string)
+      this.log(`Searching for "${flags.term}"${where.length > 0 ? ` (${where.join(', ')})` : ''}...`)
+      const results = await codeSearch.search(options)
 
-        const lines = displayService.formatSearchResults(results, jsonOutput)
-        for (const line of lines) {
-          jsonOutput ? console.log(line) : this.log(line)
-        }
+      const lines = displayService.formatSearchResults(results, jsonOutput)
+      for (const line of lines) {
+        jsonOutput ? console.log(line) : this.log(line)
       }
     } catch (error) {
       this._logger.error("Error occurred when executing code search.", error as Error)
       this.error(error as Error)
     }
   }
+}
+
+/** A value as it would be typed in a shell, for a suggested command line. */
+function quoted(value: string): string {
+  return `"${value.replaceAll('"', String.raw`\"`)}"`
 }

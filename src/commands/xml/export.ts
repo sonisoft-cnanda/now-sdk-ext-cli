@@ -14,14 +14,14 @@ export class XmlExport extends AuthenticatedCommand<typeof XmlExport> {
   static args = {}
 static description = 'Fetches the unload XML of one record, named by --table and --sys-id: the format that nex xml import reads. ' +
     'One record per run.\n\n' +
-    'With --output the XML is written to that file, replacing it if it exists, and a short summary is printed. ' +
-    'Without --output the XML is printed after a progress line and the summary, so stdout is not a clean XML ' +
-    'document: use --output for a file, or --json and read its xml field.\n\n' +
+    'Without --output, stdout is the XML document and nothing else, so it can be redirected to a file or piped; ' +
+    'the progress line and a short summary (table, sys_id, unload date) go to stderr. With --output the XML is ' +
+    'written to that file, replacing it if it exists, and the summary is printed on stdout.\n\n' +
     '--json returns {table, sysId, unloadDate, outputFile, xml}; outputFile is present only with --output.'
 static examples = [
     {
-      description: 'Export a record to stdout',
-      command: '<%= config.bin %> <%= command.id %> --table sys_script_include --sys-id abc123def456',
+      description: 'Export a record to stdout, redirected to a file',
+      command: '<%= config.bin %> <%= command.id %> --table sys_script_include --sys-id abc123def456 > record.xml',
     },
     {
       description: 'Export and save to a file',
@@ -45,7 +45,7 @@ static flags = {
     }),
     'output': Flags.string({
       char: 'o',
-      description: 'File path to write the exported XML to, replacing an existing file. If omitted, XML is printed to stdout.',
+      description: 'File path to write the exported XML to, replacing an existing file. If omitted, the XML alone is printed to stdout.',
       required: false,
     }),
     'json': Flags.boolean({
@@ -74,11 +74,14 @@ static summary = 'Export one record as ServiceNow unload XML, to stdout or to a 
   async run(): Promise<void> {
     const { flags } = await this.parse(XmlExport)
     const displayService = new XmlDisplayService()
+    const jsonOutput = flags.json ?? false
 
     try {
       const xmlManager = new XMLRecordManager(this.instance)
 
-      this.log(`Exporting record ${flags['sys-id']} from table '${flags.table}'...`)
+      // Progress goes to stderr: without --output, stdout is the XML document and has to parse as one. Both this
+      // and this.log() are silent under --json.
+      this.logToStderr(`Exporting record ${flags['sys-id']} from table '${flags.table}'...`)
 
       const result = await xmlManager.exportRecord({
         table: flags.table,
@@ -91,14 +94,16 @@ static summary = 'Export one record as ServiceNow unload XML, to stdout or to a 
         this.log(`XML written to ${resolvedPath}`)
       }
 
-      const lines = displayService.formatExportResult(result, flags.output, flags.json ?? false)
-      for (const line of lines) {
-        (flags.json ?? false) ? console.log(line) : this.log(line)
-      }
-
-      // If no output file and not JSON mode, print the raw XML to stdout
-      if (!flags.output && !(flags.json ?? false)) {
-        this.log('')
+      const lines = displayService.formatExportResult(result, flags.output, jsonOutput)
+      if (jsonOutput) {
+        for (const line of lines) console.log(line)
+      } else if (flags.output) {
+        // The XML is in the file: the summary is the result.
+        for (const line of lines) this.log(line)
+      } else {
+        // The XML is the result. The summary used to be printed ahead of it on stdout, with a blank line before
+        // the XML declaration, and `> record.xml` wrote a file no XML parser would read.
+        for (const line of lines) this.logToStderr(line)
         console.log(result.xml)
       }
     } catch (error) {
