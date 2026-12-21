@@ -8,11 +8,22 @@ const details = jest.fn<(refs: BehaviorReference[], options: BehaviorDetailOptio
 const empty: TableBehaviorResult = { table: 'incident', ancestors: [], categories: [], dependencies: [], requestedDetails: [], warnings: [], visibility: 'accessible_configuration' }
 jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
   BEHAVIOR_CATEGORIES: ['business_rules', 'ui_actions', 'client_scripts', 'ui_policies', 'data_policies', 'workflows', 'flows', 'state_models'],
+  isPolicyRefusal: () => false,
   TableBehaviorDiscovery: jest.fn().mockImplementation(() => ({ discoverTableBehavior: discover, getBehaviorDetails: details })),
 }))
 jest.unstable_mockModule('../../../src/common/authenticated-command.js', () => ({
   AuthenticatedCommand: class extends Command {
+    flags: Record<string, unknown> = {}
     instance = {} as ServiceNowInstance
+    protected checkInput(): void {}
+    // As AuthenticatedCommand does: parse, then check the input before a credential is looked for.
+    async init(): Promise<void> {
+      await super.init()
+      const ctor = this.constructor as typeof Command
+      this.flags = (await this.parse({ args: ctor.args, enableJsonFlag: true, flags: ctor.flags, strict: true })).flags
+      this.checkInput()
+    }
+
     async run(): Promise<void> {}
   },
 }))
@@ -57,8 +68,19 @@ describe('behavior commands', () => {
   })
   it('requires one category for cursor continuation', async () => {
     const { error } = await captureOutput(async () => Behavior.run(['--table', 'incident', '--cursor', 'cursor'], process.cwd()))
-    expect(error).toBeDefined()
+    expect(error?.message).toContain('--cursor continues one category')
+    expect((error as { nexUsage?: boolean }).nexUsage).toBe(true)
     expect(discover).not.toHaveBeenCalled()
+  })
+
+  it('passes --when to core as the values sys_script.when stores', async () => {
+    // On a real instance display rules are stored as before_display, and async as async_always or the older async.
+    await captureOutput(async () => Behavior.run(['--table', 'incident', '--category', 'business_rules', '--when', 'before', '--when', 'async', '--when', 'display', '--json']))
+    expect(discover.mock.calls[0][1]).toMatchObject({ when: ['before', 'async_always', 'async', 'before_display'] })
+    await captureOutput(async () => Behavior.run(['--table', 'incident', '--json']))
+    expect(discover.mock.calls[1][1]).not.toHaveProperty('when')
+    const { error } = await captureOutput(async () => Behavior.run(['--table', 'incident', '--when', 'sometimes'], process.cwd()))
+    expect(error?.message).toContain('Expected --when=sometimes to be one of')
   })
   it('rejects invalid categories through the parser', async () => {
     const { error } = await captureOutput(async () => Behavior.run(['--table', 'incident', '--category', 'invalid'], process.cwd()))

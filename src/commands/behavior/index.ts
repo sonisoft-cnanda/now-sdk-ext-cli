@@ -4,11 +4,15 @@ import { BEHAVIOR_CATEGORIES, TableBehaviorDiscovery } from '@sonisoft/now-sdk-e
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { behaviorFlags, behaviorOptions } from '../../common/behavior-flags.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { usageError } from '../../common/exit-codes.js'
 import { tableHints, writeHints } from '../../common/hints.js'
 import { tableArg } from '../../common/table-arg.js'
 import { BehaviorDisplayService } from '../../services/behavior-display.service.js'
 
 /** Discover configuration that can affect a table, including optional detail immediately. */
+/** What each point of --when is stored as in sys_script.when. */
+const WHEN_STORED: Record<string, string[]> = {after: ['after'], async: ['async_always', 'async'], before: ['before'], display: ['before_display']}
+
 export class Behavior extends AuthenticatedCommand<typeof Behavior> {
   static args = {table: tableArg}
   static description = 'Returns the configuration that can act on a table, by category: business_rules, client_scripts, ui_actions, ' +
@@ -38,6 +42,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
     name: Flags.string({ description: 'Metadata name contains this text' }),
     'sys-id': Flags.string({ description: 'Metadata source sys_id to include; repeat for multiple records, 50 at most', multiple: true }),
     table: Flags.string({ char: 't', description: 'Table name. Also accepted as the first argument: nex behavior incident', required: true }),
+    when: Flags.option({ description: 'Only business rules that run at this point: before, after, async or display. Repeat for several. Other kinds are not filtered', multiple: true, options: ['before', 'after', 'async', 'display'] as const })(),
   }
   static guide: CommandGuide = {
     effect: 'read',
@@ -62,14 +67,26 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
   static positionalFlags = {table: true}
   static summary = 'List what acts on a table: business rules, client scripts, UI actions, policies, flows.'
 
+  /** --cursor continues one category: said before a credential is looked for. It used to exit 1 after it. */
+  protected checkInput(): void {
+    const {category, cursor} = this.flags as {category?: string[]; cursor?: string}
+    if (cursor && category?.length !== 1) {
+      throw usageError('--cursor continues one category: give exactly one --category with it, and the same filters as the call that returned it.', [
+        `${this.config.bin} behavior <table> --category business_rules --cursor <token>`,
+      ])
+    }
+  }
+
   async run(): Promise<void> {
     const { flags } = await this.parse(Behavior)
-    if (flags.cursor && flags.category?.length !== 1) this.error('--cursor requires exactly one --category')
     const result = await new TableBehaviorDiscovery(this.instance).discoverTableBehavior(flags.table, {
       ...behaviorOptions(flags), categories: flags.category, cursors: flags.cursor && flags.category ? { [flags.category[0]]: flags.cursor } : undefined,
       ...(flags['include-global'] === undefined ? {} : { includeGlobal: flags['include-global'] }),
       includeInactive: flags['include-inactive'], includeInherited: flags['include-inherited'], limit: flags.limit, name: flags.name,
       sysIds: flags['sys-id'],
+      // The stored values of sys_script.when, as the choice list has them: display is before_display, and async is
+      // async_always, with the older, deprecated async kept because rules still carry it.
+      ...(flags.when?.length ? { when: flags.when.flatMap(point => WHEN_STORED[point]) } : {}),
     })
     for (const line of new BehaviorDisplayService().format(result, flags.json)) {
       if (flags.json) process.stdout.write(`${line}\n`)
