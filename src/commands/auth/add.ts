@@ -1,4 +1,4 @@
-import {Args, Flags} from '@oclif/core'
+import {Args, Errors, Flags} from '@oclif/core'
 
 import {credStoreFlag} from '../../common/cred-store-flag.js'
 import {CredentialStoreCommand} from '../../common/credential-store-cli.js'
@@ -19,7 +19,17 @@ export default class AuthAdd extends CredentialStoreCommand {
   }
 
   async run(): Promise<void> {
-    const {args, flags} = await this.parse(AuthAdd)
+    const usesPasswordStdin = this.argv.some(arg => arg === '--password-stdin' || arg.startsWith('--password-stdin='))
+    const {args, flags} = await this.parse(AuthAdd).catch((error: unknown) => {
+      if (!usesPasswordStdin) throw error
+      // Parse errors can quote an argument or flag that was meant to be a password.
+      if (error instanceof Errors.CLIError && error.constructor.name === 'RequiredArgsError') {
+        this.error('Missing required instance argument. Pass the instance name or HTTPS origin and pipe the password to --password-stdin.')
+      }
+
+      this.error('Invalid arguments for nex auth add. Pipe the password to --password-stdin. ' +
+        'If you passed a password on the command line, treat it as compromised and rotate it. See nex auth add --help.')
+    })
     const options = [`--add=${args.instance}`]
     if (flags.alias !== undefined) options.push(`--alias=${flags.alias}`)
     if (flags.type !== undefined) options.push(`--type=${flags.type}`)

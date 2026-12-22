@@ -226,7 +226,7 @@ describe('credential-store tooling eval', () => {
     expect(stdout + stderr).not.toContain(SECRET)
   })
 
-  it('adds and verifies a basic credential from stdin without printing the password', async () => {
+  it.each(['before', 'after'] as const)('accepts a piped password with the instance %s the flags', async (position) => {
     const env = isolatedEnv()
     env.NODE_OPTIONS = mockFetch(`
       globalThis.fetch = async (url, {body}) => {
@@ -240,8 +240,10 @@ describe('credential-store tooling eval', () => {
         return new Response(null, {status: 403});
       };
     `)
-    const result = await nex(['auth', 'add', 'https://example.invalid', '--type', 'basic', '--alias', 'fixture',
-      '--username', 'fixture-user', '--password-stdin'], env, `${SECRET}\n`)
+    const instanceUrl = 'https://example.invalid'
+    const flags = ['--type', 'basic', '--alias', 'fixture', '--username', 'fixture-user', '--password-stdin']
+    const args = position === 'before' ? [instanceUrl, ...flags] : [...flags, instanceUrl]
+    const result = await nex(['auth', 'add', ...args], env, `${SECRET}\n`)
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toContain('Saved "fixture"')
     expect(result.stdout + result.stderr).not.toMatch(/fabricated-password-never-print|fixture-cookie/)

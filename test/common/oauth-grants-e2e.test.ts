@@ -220,8 +220,42 @@ describe('nex OAuth grants in a headless process', () => {
     const result = await invoke([bin, 'auth', 'add', '--alias', alias, '--type', 'basic',
       '--username', 'fixture', '--password-stdin'], {}, 'fabricated-password-stdin\n')
     expect(result.exitCode).not.toBe(0)
-    expect(result.stderr).toMatch(/missing 1 required arg[\s\S]*instance/i)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toMatch(/missing required instance argument/i)
     expect(result.stdout + result.stderr).not.toContain('fabricated-password-stdin')
+    expect(instance!.requests).toEqual([])
+    await expect(readFile(store)).rejects.toMatchObject({code: 'ENOENT'})
+  })
+
+  const argvPassword = 'fabricated-password-argv'
+  const instanceFirst = [origin, '--type', 'basic', '--password-stdin']
+  it.each([
+    ['an extra positional', [...instanceFirst, argvPassword]],
+    ['an unknown long flag', [...instanceFirst, `--${argvPassword}`]],
+    ['an unknown short flag', [...instanceFirst, `-${argvPassword}`]],
+    ['an invalid separate option value', [origin, '--password-stdin', '--type', argvPassword]],
+    ['an invalid inline option value', [origin, '--password-stdin', `--type=${argvPassword}`]],
+    ['an extra positional after the flag and instance', ['--type', 'basic', '--password-stdin', origin, argvPassword]],
+  ])('sanitizes a password-stdin parse error involving %s', async (_description, args) => {
+    const result = await nex(['auth', 'add', '--alias', alias, '--username', 'fixture', ...args])
+
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('Invalid arguments for nex auth add')
+    expect(result.stderr).toContain('compromised')
+    expect(result.stderr).toContain('rotate')
+    expect(result.stderr).not.toContain(argvPassword)
+    expect(instance!.requests).toEqual([])
+    await expect(readFile(store)).rejects.toMatchObject({code: 'ENOENT'})
+  })
+
+  it('rejects empty password stdin when the only positional looks like an instance', async () => {
+    const result = await invoke([bin, 'auth', 'add', '--alias', alias, '--type', 'basic',
+      '--username', 'fixture', '--password-stdin', argvPassword], {}, '')
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('Username and password are required')
+    expect(result.stderr).not.toContain(argvPassword)
     expect(instance!.requests).toEqual([])
     await expect(readFile(store)).rejects.toMatchObject({code: 'ENOENT'})
   })
