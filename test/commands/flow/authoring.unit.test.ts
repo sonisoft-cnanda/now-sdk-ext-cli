@@ -436,11 +436,11 @@ describe('nex flow test-record', () => {
   })
 
   describe('a flag error never shows the --inputs value', () => {
-    const SECRET = 'sentinel-argv-91c2'
-    const INPUTS = `--inputs={"token":"${SECRET}"}`
+    const SENTINEL = 'sentinel-argv-91c2'
+    const INPUTS = `--inputs={"token":"${SENTINEL}"}`
     const cases: Array<[string, string[], RegExp]> = [
       ['a --record/--inputs conflict', ['-f', FLOW, '-r', OTHER, INPUTS], /--record and --inputs cannot be used together/],
-      ['a conflict with -i first', ['-f', FLOW, '-i', `{"token":"${SECRET}"}`, '-r', OTHER], /--record and --inputs cannot be used together/],
+      ['a conflict with -i first', ['-f', FLOW, '-i', `{"token":"${SENTINEL}"}`, '-r', OTHER], /--record and --inputs cannot be used together/],
       ['an unknown flag', ['-f', FLOW, INPUTS, '--bogus'], /could not be parsed/],
     ]
 
@@ -449,7 +449,7 @@ describe('nex flow test-record', () => {
         const test = jest.spyOn(FlowRecordTester.prototype, 'testSubflow')
         const {error, stderr, stdout} = await cli(FlowTestRecord, argv)
         expect(error?.message).toMatch(message)
-        expect(`${error?.message}${stdout}${stderr}${JSON.stringify(error)}`).not.toContain(SECRET)
+        expect(`${error?.message}${stdout}${stderr}${JSON.stringify(error)}`).not.toContain(SENTINEL)
         expect(error).not.toHaveProperty('parse')
         expect(error?.cause).toBeUndefined()
         expect((error as {oclif?: {exit?: number}}).oclif?.exit).toBe(2)
@@ -458,7 +458,7 @@ describe('nex flow test-record', () => {
 
       it(`${name}, under --json`, async () => {
         const {stderr, stdout} = await cli(FlowTestRecord, [...argv, '--json'])
-        expect(stdout + stderr).not.toContain(SECRET)
+        expect(stdout + stderr).not.toContain(SENTINEL)
         const document = JSON.parse(stdout) as {error: Record<string, unknown>}
         expect(document.error.message).toMatch(message)
         expect(document.error).not.toHaveProperty('parse')
@@ -480,17 +480,17 @@ describe('nex flow test-record', () => {
   })
 
   it('masks input values the instance echoes back, in outputs and error text, and keeps unrelated outputs', async () => {
-    const SECRET = 'sentinel-echo-5d1e'
-    const inputs = await file('inputs.json', {api_key: SECRET, nested: {pin: 4321, tag: 'x'}})
-    jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({contextId: CTX, contextReadError: `read of ${SECRET} failed`,
-      dispatched: true, errorMessage: `Subflow test dispatch failed: bad key ${SECRET} (and "${SECRET}")`,
-      execution: {errorMessage: `step said ${SECRET}`, runTimeMs: 3, state: 'ERROR', sysId: CTX},
-      inputs: {api_key: SECRET, nested: {pin: 4321, tag: 'x'}},
-      outputs: {api_key: SECRET, echoed: {pin: 4321, tag: 'x'}, embedded: `Bearer ${SECRET}`, json: JSON.stringify({api_key: SECRET}),
+    const SENTINEL = 'sentinel-echo-5d1e'
+    const inputs = await file('inputs.json', {api_key: SENTINEL, nested: {pin: 4321, tag: 'x'}})
+    jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({contextId: CTX, contextReadError: `read of ${SENTINEL} failed`,
+      dispatched: true, errorMessage: `Subflow test dispatch failed: bad key ${SENTINEL} (and "${SENTINEL}")`,
+      execution: {errorMessage: `step said ${SENTINEL}`, runTimeMs: 3, state: 'ERROR', sysId: CTX},
+      inputs: {api_key: SENTINEL, nested: {pin: 4321, tag: 'x'}},
+      outputs: {api_key: SENTINEL, echoed: {pin: 4321, tag: 'x'}, embedded: `Bearer ${SENTINEL}`, json: JSON.stringify({api_key: SENTINEL}),
         ticket: 'INC0010001'},
-      outputsReadError: `outputs had ${SECRET}`, passed: false, rawResponse: {data: {outputMap: {api_key: SECRET}}}, status: 'completed', success: true})
+      outputsReadError: `outputs had ${SENTINEL}`, passed: false, rawResponse: {data: {outputMap: {api_key: SENTINEL}}}, status: 'completed', success: true})
     const json = await cli(FlowTestRecord, ['-f', FLOW, '-i', `@${inputs}`, '--wait', '--json'])
-    expect(json.stdout).not.toContain(SECRET)
+    expect(json.stdout).not.toContain(SENTINEL)
     const document = JSON.parse(json.stdout) as Record<string, unknown>
     expect(document).not.toHaveProperty('inputs')
     expect(document).not.toHaveProperty('rawResponse')
@@ -500,7 +500,7 @@ describe('nex flow test-record', () => {
     expect(json.result).toEqual(document)
     process.exitCode = undefined
     const text = await cli(FlowTestRecord, ['-f', FLOW, '-i', `@${inputs}`, '--wait'])
-    expect(text.stdout + text.stderr).not.toContain(SECRET)
+    expect(text.stdout + text.stderr).not.toContain(SENTINEL)
     expect(text.stdout).toContain('output ticket: "INC0010001"')
     expect(text.stdout).toContain('output api_key: "[hidden: --inputs value]"')
     expect(text.stdout).toContain('Error: Subflow test dispatch failed: bad key [hidden: --inputs value]')
@@ -526,22 +526,22 @@ describe('nex flow test-record', () => {
   })
 
   it('masks output keys that are or contain an input value, at every depth, keeping keys unique', async () => {
-    const SECRET = 'sentinel-123'
-    const outputs = {[`${SECRET}-b`]: 2, [SECRET]: 1, data: {[SECRET]: true, keep: 'k', [`x ${SECRET}`]: false}, plain: 3}
+    const SENTINEL = 'sentinel-123'
+    const outputs = {[`${SENTINEL}-b`]: 2, [SENTINEL]: 1, data: {[SENTINEL]: true, keep: 'k', [`x ${SENTINEL}`]: false}, plain: 3}
     jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({dispatched: true, outputs, passed: true, status: 'completed',
       success: true})
-    const json = await cli(FlowTestRecord, ['-f', FLOW, '-i', JSON.stringify({token: SECRET}), '--json'])
-    expect(json.stdout).not.toContain(SECRET)
+    const json = await cli(FlowTestRecord, ['-f', FLOW, '-i', JSON.stringify({token: SENTINEL}), '--json'])
+    expect(json.stdout).not.toContain(SENTINEL)
     expect((JSON.parse(json.stdout) as {outputs: unknown}).outputs).toEqual({
       '[hidden: --inputs value]': 2, '[hidden: --inputs value] 2': 1, data: {'[hidden: --inputs value]': true,
         '[hidden: --inputs value] 2': false, keep: 'k'}, plain: 3})
-    const text = await cli(FlowTestRecord, ['-f', FLOW, '-i', JSON.stringify({token: SECRET})])
-    expect(text.stdout + text.stderr).not.toContain(SECRET)
+    const text = await cli(FlowTestRecord, ['-f', FLOW, '-i', JSON.stringify({token: SENTINEL})])
+    expect(text.stdout + text.stderr).not.toContain(SENTINEL)
     expect(text.stdout).toContain('output [hidden: --inputs value] 2: 1')
     expect(text.stdout).toContain('output plain: 3')
     const {hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
     // A key that is already the marker is kept, and a masked key is numbered past it.
-    expect(hideTestInputs({outputs: {'[hidden: --inputs value]': 1, [SECRET]: 2}, success: true}, {token: SECRET}).outputs)
+    expect(hideTestInputs({outputs: {'[hidden: --inputs value]': 1, [SENTINEL]: 2}, success: true}, {token: SENTINEL}).outputs)
       .toEqual({'[hidden: --inputs value]': 1, '[hidden: --inputs value] 2': 2})
   })
 
@@ -596,18 +596,18 @@ describe('nex flow test-record', () => {
   })
 
   it('never prints or returns the --inputs values, even when the dispatch failed', async () => {
-    const SECRET = 'sentinel-secret-7f3a'
-    const inputs = await file('inputs.json', {api_key: SECRET})
+    const SENTINEL = 'sentinel-secret-7f3a'
+    const inputs = await file('inputs.json', {api_key: SENTINEL})
     jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({dispatched: true, errorMessage: 'refused',
-      inputs: {api_key: SECRET}, payloadShape: 'full', success: false})
+      inputs: {api_key: SENTINEL}, payloadShape: 'full', success: false})
     const json = await cli(FlowTestRecord, ['-f', FLOW, '-i', `@${inputs}`, '--json'])
-    expect(json.stdout).not.toContain(SECRET)
+    expect(json.stdout).not.toContain(SENTINEL)
     expect(JSON.parse(json.stdout)).not.toHaveProperty('inputs')
     expect(json.result).not.toHaveProperty('inputs')
     process.exitCode = undefined
     const text = await cli(FlowTestRecord, ['-f', FLOW, '-i', `@${inputs}`])
     expect(text.stdout).toContain('test not accepted')
-    expect(text.stdout + text.stderr).not.toContain(SECRET)
+    expect(text.stdout + text.stderr).not.toContain(SENTINEL)
     expect(process.exitCode).toBe(1)
   })
 
