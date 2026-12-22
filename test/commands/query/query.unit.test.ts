@@ -10,6 +10,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { captureOutput } from '@oclif/test'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
 import type { EffectiveColumn, EffectiveSchemaResult, IHttpResponse, ServiceNowInstance, SyslogRecord } from '@sonisoft/now-sdk-ext-core'
 
 type Row = Record<string, unknown>
@@ -429,9 +432,18 @@ describe('help examples and hints', () => {
   ] as Array<[string, Runnable & { examples: Array<{ command: string; description: string }> }]>)('every example of nex %s is accepted and runs', async (_name, command) => {
     expect(command.examples.length).toBeGreaterThanOrEqual(2)
     expect(command.examples.length).toBeLessThanOrEqual(4)
-    for (const example of command.examples) {
-      const { error } = await run(command, argvOf(example.command))
-      expect({ error: error?.message, example: example.command }).toEqual({ error: undefined, example: example.command })
+    // In a directory of its own: an example with --output writes a file.
+    const home = process.cwd()
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'nex-query-examples-'))
+    process.chdir(scratch)
+    try {
+      for (const example of command.examples) {
+        const { error } = await run(command, argvOf(example.command))
+        expect({ error: error?.message, example: example.command }).toEqual({ error: undefined, example: example.command })
+      }
+    } finally {
+      process.chdir(home)
+      fs.rmSync(scratch, { force: true, recursive: true })
     }
   })
 
@@ -664,5 +676,103 @@ describe('a response without a list of records is a failure, not "no records" (N
     const { error, exit } = await run(QuerySyslog, ['--limit', '5'])
     expect(error?.message).toBe('Reading syslog returned no list of records: HTTP 200 with result an object.')
     expect(exit).toBe(1)
+  })
+})
+
+describe('--all and --output: every page, to a file a page at a time', () => {
+  // 45 matching rows, served a page at a time as the instance does: the total with every page.
+  const all = Array.from({ length: 45 }, (_unused, index) => ({ number: `INC${String(index).padStart(3, '0')}`, short_description: index === 3 ? 'has, a "comma"' : `row ${index}` }))
+  let dir: string
+  const serve = (rows: Array<Record<string, unknown>> = all, total = String(rows.length)) => get.mockImplementation(async (_table, query) => {
+    const offset = Number(query.sysparm_offset ?? 0)
+    const page = rows.slice(offset, offset + Number(query.sysparm_limit))
+    return { bodyObject: { result: page }, data: { result: page }, headers: { 'x-total-count': total }, status: 200 } as never
+  })
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nex-query-output-'))
+    serve()
+  })
+  afterEach(() => fs.rmSync(dir, { force: true, recursive: true }))
+
+  it('--all reads every page until the total says nothing follows, and prints them as one result', async () => {
+    const { text } = await run(Query, ['incident', '--all', '--limit', '20', '--json'])
+    expect(get.mock.calls.map(call => call[1].sysparm_offset)).toEqual([0, 20, 40])
+    const document = JSON.parse(text)
+    expect(document).toMatchObject({ count: 45, more: false, total: 45 })
+    expect(document.records).toHaveLength(45)
+  })
+
+  it('--all pages 1000 at a time when --limit is not given', async () => {
+    await run(Query, ['incident', '--all', '--json'])
+    expect(get.mock.calls.map(call => call[1].sysparm_limit)).toEqual([1000])
+  })
+
+  it('--output writes JSON Lines a page at a time, and prints where, how many and the first three', async () => {
+    const file = path.join(dir, 'incidents.jsonl')
+    const { text } = await run(Query, ['incident', '--all', '--limit', '20', '--fields', 'number,short_description', '--output', file])
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n')
+    expect(lines).toHaveLength(45)
+    expect(JSON.parse(lines[44])).toEqual(all[44])
+    expect(text).toContain(`Wrote 45 records of 45 matching to ${file}`)
+    expect(text).toContain('JSON Lines, 3 pages read; fields: number, short_description.')
+    expect(text).toContain('Every matching record this user may read is in the file.')
+    expect(text).not.toContain('INC010')
+  })
+
+  it('--output --json says the same as data, and gives the next page when --all was not given', async () => {
+    const file = path.join(dir, 'page.jsonl')
+    const document = JSON.parse((await run(Query, ['incident', '--limit', '20', '--output', file, '--json'])).text)
+    expect(document).toMatchObject({ file, format: 'jsonl', more: true, pages: 1, total: 45, written: 20 })
+    expect(document.preview).toHaveLength(3)
+    expect(document.next.command.replaceAll('oclif ', 'nex ')).toBe(`nex query incident --limit 20 --offset 20 --output ${file} --append --json`)
+  })
+
+  it('--append adds the next page to the file; without it an existing file is refused before anything is read', async () => {
+    const file = path.join(dir, 'page.jsonl')
+    await run(Query, ['incident', '--limit', '20', '--output', file])
+    get.mockClear()
+    const refused = await run(Query, ['incident', '--limit', '20', '--offset', '20', '--output', file])
+    expect(refused.exit).toBe(2)
+    expect(refused.error?.message).toContain('already exists, and is not overwritten')
+    expect(get).not.toHaveBeenCalled()
+    await run(Query, ['incident', '--limit', '20', '--offset', '20', '--output', file, '--append'])
+    expect(fs.readFileSync(file, 'utf8').trim().split('\n')).toHaveLength(40)
+  })
+
+  it('writes CSV with one header, values quoted where they need it, and a JSON array', async () => {
+    const csv = path.join(dir, 'incidents.csv')
+    await run(Query, ['incident', '--all', '--limit', '20', '--fields', 'number,short_description', '--output', csv])
+    const rows = fs.readFileSync(csv, 'utf8').trim().split('\n')
+    expect(rows[0]).toBe('number,short_description')
+    expect(rows).toHaveLength(46)
+    expect(rows[4]).toBe(String.raw`INC003,"has, a ""comma"""`)
+    const array = path.join(dir, 'incidents.json')
+    await run(Query, ['incident', '--all', '--limit', '20', '--output', array])
+    expect(JSON.parse(fs.readFileSync(array, 'utf8'))).toHaveLength(45)
+  })
+
+  it('says how many the instance counted and did not return: records this user may not read', async () => {
+    serve(all.slice(0, 40), '45')
+    const file = path.join(dir, 'acl.jsonl')
+    const { text } = await run(Query, ['incident', '--all', '--output', file])
+    expect(text).toContain('5 counted by the instance were not returned: records this user may not read.')
+  })
+
+  it.each([
+    [['--append'], '--append goes with --output'],
+    [['--output-format', 'csv'], '--output-format goes with --output'],
+    [['--sys-id', 'a'.repeat(32), '--all'], '--sys-id reads one record'],
+    [['--output', '/no/such/dir/x.jsonl'], 'The directory of --output does not exist'],
+  ])('refuses %j as a usage error', async (argv, message) => {
+    const { error, exit } = await run(Query, ['incident', ...argv])
+    expect(exit).toBe(2)
+    expect(error?.message).toContain(message)
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('refuses --append to a JSON array', async () => {
+    const { error, exit } = await run(Query, ['incident', '--output', path.join(dir, 'x.json'), '--append'])
+    expect(exit).toBe(2)
+    expect(error?.message).toContain('A JSON array cannot be added to')
   })
 })

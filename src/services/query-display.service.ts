@@ -1,4 +1,5 @@
 import {type Page} from '../common/paging.js'
+import {describeFormat, type RecordFileFormat} from '../common/record-file.js'
 
  
 
@@ -250,6 +251,10 @@ export class QueryDisplayService {
     return lines;
   }
 
+  /**
+   * Format generic table query results for display.
+   * Returns lines for console output, or JSON string if jsonOutput is true.
+   */
   formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {fields?: string; limit?: number; next?: string; page?: Page; total?: number} = {}): string[] {
     const {page} = options
     if (jsonOutput) {
@@ -346,7 +351,45 @@ export class QueryDisplayService {
   }
 
   /**
-   * Format generic table query results for display.
-   * Returns lines for console output, or JSON string if jsonOutput is true.
+   * What --output wrote: where, how many of how many, the first three records, and the next page when one is left.
+   * The records themselves are in the file; this is what goes to the output instead.
    */
+  formatWrittenRecords(written: {
+    fields: string[]; file: string; format: RecordFileFormat; json: boolean; more: boolean; next?: string; offset: number; pages: number;
+    preview: Array<Record<string, unknown>>; query: string; table: string; total?: number; written: number;
+  }): string[] {
+    // Counted by the instance and not returned: records this user may not read. Known only when every page was read.
+    const unreturned = !written.more && written.offset === 0 && written.total !== undefined ? Math.max(written.total - written.written, 0) : 0
+    if (written.json) {
+      return [JSON.stringify({
+        fields: written.fields, file: written.file, format: written.format, query: written.query, table: written.table,
+        written: written.written, ...(written.total === undefined ? {} : {total: written.total}), more: written.more, offset: written.offset,
+        pages: written.pages, ...(written.more && written.next ? {next: {command: written.next}} : {}), ...(unreturned ? {unreturned} : {}),
+        preview: written.preview,
+      }, null, 2)]
+    }
+
+    const of = written.total === undefined ? '' : ` of ${written.total} matching`
+    const lines = [
+      `\nWrote ${written.written} record${written.written === 1 ? '' : 's'}${of} to ${written.file}`,
+      `  ${describeFormat(written.format)}, ${written.pages} page${written.pages === 1 ? '' : 's'} read${written.fields.length > 0 ? `; fields: ${written.fields.join(', ')}` : ''}.`,
+    ]
+    if (written.preview.length > 0) {
+      lines.push(`  First ${written.preview.length}:`)
+      for (const record of written.preview) {
+        const line = JSON.stringify(record)
+        lines.push(`    ${line.length > 160 ? `${line.slice(0, 157)}...` : line}`)
+      }
+    }
+
+    if (written.more) {
+      const rest = written.total === undefined ? 'More records may match' : `${written.total - written.offset - written.written} more of ${written.total} matching records are not in the file`
+      lines.push(`  ${rest}. Next page, added to the same file: ${written.next ?? ''}`)
+    } else {
+      lines.push('  Every matching record this user may read is in the file.')
+    }
+
+    if (unreturned) lines.push(`  ${unreturned} counted by the instance were not returned: records this user may not read.`)
+    return lines
+  }
 }

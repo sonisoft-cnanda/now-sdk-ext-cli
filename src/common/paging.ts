@@ -21,7 +21,7 @@ export interface Page {
 }
 
 /** Where a page of `count` records read at `offset` with `limit` sits among `total`. */
-export function pageOf(count: number, offset: number, limit: number, total: number | undefined): Page {
+export function pageOf(count: number, offset: number, limit: number, total?: number): Page {
   // Without a total the only sign is a full page: more may match.
   const more = total === undefined ? count >= limit : offset + count < total && count > 0
   const page: Page = {count, limit, more, offset, ...(total === undefined ? {} : {total})}

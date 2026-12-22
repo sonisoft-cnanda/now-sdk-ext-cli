@@ -9,6 +9,7 @@ import { usageError } from '../../common/exit-codes.js'
 import { queryHint, writeHints } from '../../common/hints.js'
 import { inStableOrder, pageOf, shellWord } from '../../common/paging.js'
 import { fieldList, schemaReader, validateFields } from '../../common/query-fields.js'
+import { checkRecordFile, formatOf, RECORD_FILE_FORMATS, RecordFile } from '../../common/record-file.js'
 import { referenceText } from '../../common/reference-value.js'
 import { tableArg } from '../../common/table-arg.js'
 import { tableRecords } from '../../common/table-result.js'
@@ -21,6 +22,9 @@ import { QueryDisplayService } from '../../services/query-display.service.js'
  */
 const SYS_ID = /^\w{1,32}$/
 
+/** The page size of --all when --limit is not given. */
+const ALL_PAGE_SIZE = 1000
+
 export class Query extends AuthenticatedCommand<typeof Query> {
 
   static args = {table: tableArg}
@@ -31,6 +35,11 @@ static description = 'Returns one page of records from one table: --limit record
     'command for the next page, --offset filled in; --json carries more, total and next {command, offset}. Read ' +
     'until more is false. A page shorter than --limit is not the end: the instance leaves out records this user ' +
     'may not read after counting them, so go by more, not by the number of rows. --limit has no maximum.\n\n' +
+    '--all reads every page, 1000 records at a time unless --limit says otherwise, until nothing more matches. ' +
+    '--output writes the records to a file instead of the output, a page at a time: JSON Lines (.jsonl, the ' +
+    'default), a JSON array (.json) or CSV (.csv). The output then says how many were written of how many match, ' +
+    'shows the first three, and names the next page, which --append adds to the same file. An existing file is ' +
+    'never overwritten. For a large result, write it to a file and read the file in parts.\n\n' +
     'Records are sorted by sys_id unless the query has its own ^ORDERBY, so that one page does not repeat or ' +
     'skip records of another.\n\n' +
     'Before the read, every field named in --query and --fields is looked up among the columns of the table, ' +
@@ -56,8 +65,8 @@ static examples = [
       command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true" --limit 10',
     },
     {
-      description: 'Query with specific fields and display values',
-      command: '<%= config.bin %> <%= command.id %> --table incident --query "priority=1" --fields "number,short_description,state" --display-value',
+      description: 'Every matching record, to a file a page at a time; the output says how many and shows the first three',
+      command: '<%= config.bin %> <%= command.id %> incident --query "active=true" --fields number,short_description --all --output incidents.jsonl',
     },
     {
       description: 'The next page: what the output names when more records match',
@@ -104,6 +113,28 @@ static flags = {
       default: 20,
       min: 1,
     }),
+    'all': Flags.boolean({
+      description: 'Read every page, until no more records match: --limit is then the page size, 1000 unless given. ' +
+        'With --output the records go to the file a page at a time; without it they are all printed',
+      required: false,
+      default: false,
+    }),
+    'append': Flags.boolean({
+      description: 'Add the records to the --output file when it exists. Without it an existing file is refused. Not for .json',
+      required: false,
+      default: false,
+    }),
+    'output': Flags.string({
+      char: 'o',
+      description: 'Write the records to this file, not to the output, which then says how many were written and shows the ' +
+        'first three. The format follows the extension: .jsonl (one record per line; the default), .json (an array), .csv',
+      required: false,
+    }),
+    'output-format': Flags.option({
+      description: 'The format of the --output file, when its extension does not say: jsonl, json or csv',
+      options: RECORD_FILE_FORMATS,
+      required: false,
+    })(),
     'offset': Flags.integer({
       description: 'Skip this many matching records: the page to read. The output names the next page\'s --offset when more match',
       required: false,
@@ -126,13 +157,14 @@ static flags = {
   }
 static guide: CommandGuide = {
     effect: 'read',
-    keywords: ['records', 'rows', 'table api', 'select', 'list', 'get', 'find', 'sys_id', 'one record', 'page', 'paging', 'offset', 'next page', 'all records'],
-    output: '{table, count, records[], offset, limit, total, more, next{command, offset}}: next only while more is true. With --sys-id, records holds the one record and count is 1',
+    keywords: ['records', 'rows', 'table api', 'select', 'list', 'get', 'find', 'sys_id', 'one record', 'page', 'paging', 'offset', 'next page', 'all records', 'export', 'file', 'csv', 'jsonl', 'save'],
+    output: '{table, count, records[], offset, limit, total, more, next{command, offset}}: next only while more is true. With --output: {file, format, written, total, pages, more, next{command}, preview[3]}. With --sys-id, records holds the one record',
     seeAlso: ['aggregate count', 'task find', 'query syslog'],
     useFor: [
       'reading data records from any table by name: incidents, users, CIs',
       'finding records by field values with an encoded query',
       'reading one record whose sys_id is known',
+      'every record that matches, to a file to read in parts',
     ],
     useInstead: [
       {command: 'table', for: 'what a table is made of and what acts on it: columns, rules, policies, access controls, form'},
@@ -151,8 +183,20 @@ static summary = 'Read records from any table, filtered by an encoded query. The
   /** --sys-id names one record, so it cannot come with a query, and it has to be a value a sys_id can have. */
   protected checkInput(): void {
     const sysId = this.flags['sys-id']
-    if (sysId === undefined) return
     const {bin} = this.config
+    const output = this.flags.output as string | undefined
+    if ((this.flags.append || this.flags['output-format']) && !output) {
+      throw usageError(`--${this.flags.append ? 'append' : 'output-format'} goes with --output, which names the file.`, [
+        `${bin} query ${this.flags.table ?? '<table>'} --all --output records.jsonl`,
+      ])
+    }
+
+    if (sysId !== undefined && (this.flags.all || output)) {
+      throw usageError('--sys-id reads one record, so --all and --output do not apply.', [`${bin} query ${this.flags.table ?? '<table>'} --sys-id <sys_id>`])
+    }
+
+    if (output) checkRecordFile(output, formatOf(output, this.flags['output-format'] as string | undefined), Boolean(this.flags.append), bin)
+    if (sysId === undefined) return
     const table = this.flags.table ?? '<table>'
     if (this.flags.query) {
       throw usageError('--sys-id reads one record by its sys_id, so it cannot be combined with --query.', [
@@ -202,10 +246,14 @@ static summary = 'Read records from any table, filtered by an encoded query. The
           queryParams.sysparm_fields = flags.fields;
         }
 
-        const {records, total} = await this.read(flags.table, queryParams);
-        const page = pageOf(records.length, flags.offset, flags.limit, total);
-        print(new QueryDisplayService().formatTableResults(records, flags.table, flags.json ?? false,
-          {fields: flags.fields, limit: flags.limit, next: page.nextOffset === undefined ? undefined : this.nextPage(page.nextOffset), page, total}));
+        if (flags.all || flags.output) {
+          print(await this.readPages(queryParams));
+        } else {
+          const {records, total} = await this.read(flags.table, queryParams);
+          const page = pageOf(records.length, flags.offset, flags.limit, total);
+          print(new QueryDisplayService().formatTableResults(records, flags.table, flags.json ?? false,
+            {fields: flags.fields, limit: flags.limit, next: page.nextOffset === undefined ? undefined : this.nextPage(page.nextOffset), page, total}));
+        }
       } else {
         this.log(`Reading ${flags.table} record ${sysId}`);
         const lines = await this.readRecord(flags.table, sysId, {displayValue: flags['display-value'], fields: flags.fields, json: flags.json ?? false});
@@ -241,15 +289,72 @@ static summary = 'Read records from any table, filtered by an encoded query. The
     if (flags.fields) words.push('--fields', shellWord(flags.fields as string))
     if (flags['display-value']) words.push('--display-value')
     if (flags.validate === false) words.push('--no-validate')
-    words.push('--limit', String(flags.limit), '--offset', String(offset))
+    words.push('--limit', String(this.pageSize()), '--offset', String(offset))
+    // The next page goes to the same file, added to it.
+    if (flags.output) words.push('--output', shellWord(flags.output as string), '--append')
+    if (flags['output-format']) words.push('--output-format', flags['output-format'] as string)
     if (flags.json) words.push('--json')
     if (flags.auth) words.push('--auth', shellWord(flags.auth as string))
     return words.join(' ')
   }
 
+  /** Records per page: --limit, or 1000 with --all when --limit was not given. */
+  private pageSize(): number {
+    const given = this.argv.some(word => word === '--limit' || word === '-l' || word.startsWith('--limit=') || /^-l\d/.test(word))
+    return this.flags.all && !given ? ALL_PAGE_SIZE : this.flags.limit as number
+  }
+
   /** The records of one read, and how many matched in all when the instance says. A response without a list fails. */
   private async read(table: string, queryParams: Record<string, any>): Promise<{records: Array<Record<string, any>>; total?: number}> {
     return tableRecords(await new TableAPIRequest(this.instance).get<{ result: any[] }>(table, queryParams), table);
+  }
+
+  /**
+   * --all and --output: every page (or one), to the file a page at a time or collected for the output. Ends when the
+   * instance's total says nothing follows, never on a short page.
+   */
+  private async readPages(queryParams: Record<string, any>): Promise<string[]> {
+    const {flags} = this
+    const size = this.pageSize()
+    const start = flags.offset as number
+    const file = flags.output ? new RecordFile(flags.output as string, formatOf(flags.output as string, flags['output-format'] as string | undefined), Boolean(flags.append)) : undefined
+    const fields = fieldList(flags.fields as string | undefined)
+    const kept: Array<Record<string, any>> = []
+    const preview: Array<Record<string, any>> = []
+    let offset = start
+    let pages = 0
+    let last = pageOf(0, start, size)
+    let total: number | undefined
+    try {
+      for (;;) {
+        // eslint-disable-next-line no-await-in-loop -- each page's offset comes from the one before
+        const read = await this.read(flags.table as string, {...queryParams, sysparm_limit: size, sysparm_offset: offset})
+        pages++
+        total = read.total
+        last = pageOf(read.records.length, offset, size, total)
+        if (file) file.write(read.records, fields)
+        else kept.push(...read.records)
+        for (const record of read.records) if (preview.length < 3) preview.push(record)
+        if (!flags.all || !last.more || last.nextOffset === undefined) break
+        offset = last.nextOffset
+        // A total that grows while the pages are read would never end the loop: stop at what the first page counted.
+        if (pages > Math.ceil((total ?? 0) / size) + 10 && total !== undefined) break
+      }
+    } finally {
+      file?.close()
+    }
+
+    const next = last.more && last.nextOffset !== undefined ? this.nextPage(last.nextOffset) : undefined
+    const display = new QueryDisplayService()
+    if (!file) {
+      const page = {...last, count: kept.length, offset: start}
+      return display.formatTableResults(kept, flags.table as string, flags.json ?? false, {fields: flags.fields as string | undefined, limit: size, next, page, total})
+    }
+
+    return display.formatWrittenRecords({
+      fields, file: file.path, format: file.format, json: flags.json ?? false, more: last.more, next, offset: start, pages, preview,
+      query: flags.query as string, table: flags.table as string, total, written: file.count,
+    })
   }
 
   /** The lines for the one record with this sys_id, or undefined when the table returned no such record. */
