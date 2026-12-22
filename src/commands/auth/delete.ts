@@ -7,9 +7,7 @@ export class AuthDelete extends Command {
   static args = {
     alias: Args.string({description: 'Alias to remove', required: false}),
   }
-static description =
-    'Remove a credential from the store.\n\n' +
-    'This does not touch the OS keyring — a copy stored there before migrating remains.'
+static description = 'Remove a credential from the bundled store.'
 static examples = [
     {command: '<%= config.bin %> <%= command.id %> dev206299', description: 'Remove one alias'},
     {command: '<%= config.bin %> <%= command.id %> --all', description: 'Remove every stored credential'},

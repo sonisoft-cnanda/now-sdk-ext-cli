@@ -1,9 +1,8 @@
  
  
-import type { Creds } from '@servicenow/sdk-cli-core/dist/command/auth';
+import {resolveSessionCredentials, type SessionCredentials} from '@sonisoft/now-sdk-ext-core';
 
-import { getCredentials } from "@servicenow/sdk-cli/dist/auth/index.js";
-import { ServiceNowInstance, ServiceNowSettingsInstance } from '@sonisoft/now-sdk-ext-core';
+import {credentialAlias} from './credential-mode.js';
 
 export interface ScopeInfo {
   name: string;
@@ -22,19 +21,14 @@ interface TableAPIResponse {
 /**
  * Get authorization header based on credential type
  * @param credential - ServiceNow credential object
- * @param username - Username for basic auth
  * @returns Authorization header string
  */
-function getAuthHeader(credential: Creds, username: string): string {
-  if (credential.type === 'basic' && 'password' in credential) {
-    return `Basic ${Buffer.from(`${username}:${credential.password}`).toString('base64')}`;
+function getAuthHeader(credential: SessionCredentials): string {
+  if (credential.type === 'basic') {
+    return `Basic ${Buffer.from(`${credential.username}:${credential.password}`).toString('base64')}`;
   }
 
- if (credential.type === 'oauth' && 'access_token' in credential) {
-    return `Bearer ${credential.access_token}`;
-  }
-
-  throw new Error('Unsupported authentication type');
+  return `Bearer ${credential.access_token}`;
 }
 
 /**
@@ -45,46 +39,23 @@ function getAuthHeader(credential: Creds, username: string): string {
  */
 export async function queryScopes(authAlias: string | undefined, prefix: string = ''): Promise<string[]> {
   try {
-    // Get credentials
-   
-    const credential = await getCredentials(authAlias || "fluent-default");
-
-    if (!credential) {
-      // Returning no completions is the only sane behaviour here — a shell
-      // completion hook cannot print an error without corrupting the candidate
-      // list. But "no scopes" and "credentials unreadable" look identical, so
-      // leave a breadcrumb for anyone debugging why completion went quiet.
-      if (process.env.SN_CRED_STORE_DEBUG) {
-        process.stderr.write(
-          `[nex] scope completion: no credentials for "${authAlias || 'fluent-default'}"` +
-            `${process.env.NOW_SDK_KEYCHAIN_PATCHED === '1' ? '' : ' (credential shim NOT active)'}\n`,
-        );
-      }
-
-      return [];
-    }
-
-    // Create ServiceNow instance
-    const snSettings: ServiceNowSettingsInstance = {
-      alias: authAlias,
-      credential
-    };
-    const instance = new ServiceNowInstance(snSettings);
+    const alias = await credentialAlias(authAlias);
+    const credential = await resolveSessionCredentials(alias);
 
     // Query sys_app, not sys_scope: Scripts - Background only runs in global or an
     // application developed on the instance, so store apps would be offered only to be
     // rejected. Global-scoped sys_apps are excluded — exec already offers "global".
-    const url = `${instance.getHost()}/api/now/table/sys_app`;
-    const params = new URLSearchParams({
+    const url = new URL('/api/now/table/sys_app', credential.instanceUrl);
+    url.search = new URLSearchParams({
       sysparm_fields: 'scope,name',
       sysparm_limit: '50',
       sysparm_query: `scope!=global${prefix ? `^scopeSTARTSWITH${prefix}^ORnameSTARTSWITH${prefix}` : ''}`
-    });
+    }).toString();
 
-    const response = await fetch(`${url}?${params.toString()}`, {
+    const response = await fetch(url, {
       headers: {
         'Accept': 'application/json',
-        'Authorization': getAuthHeader(credential, instance.getUserName()),
+        'Authorization': getAuthHeader(credential),
         'Content-Type': 'application/json'
       },
       method: 'GET'
@@ -107,7 +78,11 @@ export async function queryScopes(authAlias: string | undefined, prefix: string 
 
     return scopes;
   } catch {
-    // Silently fail for autocomplete
+    // Completion must keep stdout reserved for candidates.
+    if (process.env.SN_CRED_STORE_DEBUG) {
+      process.stderr.write('[nex] scope completion failed. Run nex auth doctor to check credential storage.\n');
+    }
+
     return [];
   }
 }

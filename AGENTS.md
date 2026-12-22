@@ -34,12 +34,13 @@ caller's rights.
 
 ### 2. Never mutate the real credential store
 
-`nex auth use|delete` and `--cred-store` operate on live credentials shared with
-the ServiceNow SDK. Redirect first:
+`nex auth add|import|use|delete` and `nex auth backend --set` manage the bundled
+credential store and its configuration. Redirect first:
 
 ```bash
 export SN_CRED_STORE=file
-export SN_CRED_STORE_PATH="$(mktemp -d)/credentials.json"
+export XDG_CONFIG_HOME="$(mktemp -d)"
+export SN_CRED_STORE_PATH="$XDG_CONFIG_HOME/credentials.json"
 ```
 
 Then **verify the redirect took effect** rather than assuming it did — ask the
@@ -51,12 +52,11 @@ apply under jest ESM and a real store was wiped.
 
 Everything in `bin/` is plain JavaScript for that reason. It cannot be
 TypeScript, cannot import from `dist/`, and cannot rely on anything oclif has
-parsed — the credential shim has to install before `AuthenticatedCommand.init()`
-resolves a credential, which is before flags exist.
+parsed — credential mode is selected before `AuthenticatedCommand.init()` resolves a
+credential.
 
-That is why `credstore-boot.js` and `argv-guard.js` read `process.argv`
-directly. Preserve the import order in `run.js` / `dev.js`: argv guard first,
-credential shim second, oclif last.
+Preserve the import order in `run.js` / `dev.js`: argv guard first, credential
+mode second, oclif last.
 
 ### 4. Never widen the argv secret check to match values
 

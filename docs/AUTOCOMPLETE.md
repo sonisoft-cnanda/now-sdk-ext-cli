@@ -176,7 +176,7 @@ The cache is stored in memory and clears when:
 
 1. **Verify authentication**:
    ```bash
-   now-sdk auth --list
+   nex auth list
    ```
    Make sure your auth alias exists.
 

@@ -138,7 +138,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     assert.ok(!existsSync(join(root, 'lifecycle-attempt.json')), 'lifecycle_already_attempted')
     // Verify the selected alias endpoint without printing credentials.
     await import('../../bin/credstore-boot.js')
-    const {configureLogging, resolveSessionCredentials, ServiceNowInstance, TableAPIRequest} = await import('@sonisoft/now-sdk-ext-core')
+    const {configureLogging, enableNativeCredentials, resolveSessionCredentials, ServiceNowInstance, TableAPIRequest} = await import('@sonisoft/now-sdk-ext-core')
+    if (globalThis[Symbol.for('@sonisoft/now-sdk-ext-core.native-credentials')]) {
+      assert.equal(typeof enableNativeCredentials, 'function', 'native_credentials_support_required')
+      enableNativeCredentials()
+    }
+
     configureLogging({file: false, console: false})
     const credential = await resolveSessionCredentials(plan.alias)
     const endpoint = new URL(credential.instanceUrl)

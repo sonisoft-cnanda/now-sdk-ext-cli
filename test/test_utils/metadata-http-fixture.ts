@@ -144,7 +144,8 @@ export async function isolatedCli(cliBin: string, fixture: Awaited<ReturnType<ty
     const doctor = await nex(['auth', 'doctor', '--json', '--cred-store'])
     assert.equal(doctor.exitCode, 0, `isolated doctor failed: ${doctor.stderr}`)
     assert.equal(JSON.parse(doctor.stdout).path, store)
-    assert.equal(JSON.parse(doctor.stdout).shimActive, true)
+    assert.equal(JSON.parse(doctor.stdout).source, 'sn-credstore')
+    assert.equal(JSON.parse(doctor.stdout).nativeSupported, true)
     await writeFile(store, JSON.stringify({'metadata-fixture': {alias: 'metadata-fixture', isDefault: true,
       creds: {instanceUrl: fixture.url, type: 'basic', username: 'fabricated-user', password: SECRET}}}), {mode: 0o600})
   } catch (error) {

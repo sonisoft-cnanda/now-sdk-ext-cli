@@ -2,6 +2,8 @@ import {Command, Flags} from '@oclif/core'
 import {createBrowserSession, injectBrowserSessionCdp} from '@sonisoft/now-sdk-ext-core'
 import {mkdir} from 'node:fs/promises'
 
+import {credStoreFlag} from '../../common/cred-store-flag.js'
+import {activateCredentialMode} from '../../common/credential-mode.js'
 import {silenceSdkLoggers} from '../../common/sdk-logger.js'
 import {writeBrowserSession} from '../../services/browser-session-writer.js'
 import {
@@ -23,7 +25,7 @@ function remediationOf(error: unknown): string | undefined {
 }
 
 export default class AuthOpen extends Command {
-  static description = 'Open a verified UI session in a dedicated desktop browser using a stored SDK alias.'
+  static description = 'Open a verified UI session in a dedicated desktop browser using a stored credential alias.'
   static enableJsonFlag = true
   static examples = [
     {command: '<%= config.bin %> <%= command.id %> -a bcbsscdev --cred-store', description: 'Open the alias in Edge'},
@@ -31,14 +33,14 @@ export default class AuthOpen extends Command {
     {command: '<%= config.bin %> <%= command.id %> -a dev206299 --cdp http://127.0.0.1:9222', description: 'Inject into an already-debuggable browser'},
   ]
   static flags = {
-    auth: Flags.string({char: 'a', description: 'Stored SDK credential alias.', required: true}),
+    auth: Flags.string({char: 'a', description: 'Stored credential alias.', required: true}),
     browser: Flags.option({
       default: 'edge',
       description: 'Desktop browser to launch. Ignored when --cdp is set.',
       options: ['edge', 'chrome', 'brave'] as const,
     })(),
     cdp: Flags.string({description: 'Existing DevTools URL. Skips launching a browser.'}),
-    'cred-store': Flags.boolean({description: 'Use the headless credential store.'}),
+    ...credStoreFlag,
     force: Flags.boolean({description: 'Replace an existing regular output file.'}),
     output: Flags.string({description: 'Optional owner-only Playwright storage-state file.'}),
   }
@@ -46,9 +48,7 @@ export default class AuthOpen extends Command {
   async run(): Promise<unknown> {
     const {flags} = await this.parse(AuthOpen)
     silenceSdkLoggers()
-    if ((flags['cred-store'] || process.env.SN_CRED_STORE_ENABLE) && process.env.NOW_SDK_KEYCHAIN_PATCHED !== '1') {
-      this.error('The requested credential store is inactive. Unset SN_CRED_STORE_DISABLE and check nex auth doctor.')
-    }
+    activateCredentialMode()
 
     const browser = flags.browser as DesktopBrowserName
     let disposeBridge: (() => void) | undefined

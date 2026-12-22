@@ -8,8 +8,8 @@ export class AuthUse extends Command {
     alias: Args.string({description: 'Alias to make the default', required: true}),
   }
 static description =
-    'Set the default credential alias.\n\n' +
-    'Commands run without --auth use this alias.'
+    'Set the default alias in the bundled credential store.\n\n' +
+    'Commands in bundled-store mode use this alias when --auth is omitted.'
 static examples = [{command: '<%= config.bin %> <%= command.id %> dev206299', description: 'Make dev206299 the default'}]
 static flags = {...credStoreFlag}
 

@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {promisify} from 'node:util'
 
-import {syntheticAuthPreload, syntheticFetchPreload} from '../test_utils/synthetic-auth-preload.js'
+import {syntheticFetchPreload, syntheticOAuthStore} from '../test_utils/synthetic-auth-preload.js'
 
 describe('browser session command', () => {
   it('returns metadata JSON and writes cookie-only state without SDK stdout or secrets', async () => {
@@ -14,9 +14,11 @@ describe('browser session command', () => {
     const statePath = join(directory, 'state.json')
     const preload = join(directory, 'fixture.mjs')
     try {
-      await writeFile(preload, `${syntheticAuthPreload(root)}${syntheticFetchPreload()}`)
-      const env = {...process.env, SN_CRED_STORE: 'file', SN_CRED_STORE_PATH: join(directory, 'credentials.json'),
-        SN_CRED_STORE_DISABLE: ''}
+      await writeFile(preload, syntheticFetchPreload())
+      const vault = join(directory, 'credentials.json')
+      await writeFile(vault, syntheticOAuthStore('fixture'), {mode: 0o600})
+      const env = {...process.env, HOME: directory, SN_CRED_STORE: 'file', SN_CRED_STORE_PATH: vault,
+        SN_CRED_STORE_DISABLE: '', SN_CRED_STORE_CLIENT_ALIAS: '', XDG_CONFIG_HOME: join(directory, 'config')}
       delete env.NODE_ENV
       for (const key of Object.keys(env)) if (key.startsWith('JEST_')) delete env[key]
       const {stderr, stdout} = await promisify(execFile)(process.execPath,

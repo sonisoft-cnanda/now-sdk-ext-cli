@@ -13,6 +13,7 @@ import {randomBytes} from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import {pathToFileURL} from 'node:url'
 import {promisify} from 'node:util'
 
 const execFileAsync = promisify(execFile)
@@ -28,26 +29,25 @@ interface NexResult {
 
 function cleanChildEnv(overrides: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env = {...process.env}
+  // Scrub credential settings and startup hooks before adding run-owned overrides.
   delete env.NODE_ENV
-  // An inherited off switch would skip the shim despite --cred-store, and a
-  // session bus would let the SDK reach the developer's OS keyring. Scrubbed
-  // before the overrides, so a test can still set the off switch itself.
-  delete env.SN_CRED_STORE_DISABLE
+  delete env.NODE_OPTIONS
   delete env.DBUS_SESSION_BUS_ADDRESS
   for (const key of Object.keys(env)) {
-    if (key.startsWith('JEST_')) delete env[key]
+    if (/^(?:JEST_|SN_CRED_STORE|SN_SDK_|SDK_OAUTH_|NOW_SDK_KEYCHAIN_PATCHED)/.test(key)) delete env[key]
   }
 
   return {...env, ...overrides}
 }
 
-async function nex(args: string[], env: NodeJS.ProcessEnv): Promise<NexResult> {
+async function nex(args: string[], env: NodeJS.ProcessEnv, stdin?: string): Promise<NexResult> {
   try {
-    const result = await execFileAsync(process.execPath, [RUN, ...args], {
+    const child = execFileAsync(process.execPath, [RUN, ...args], {
       env: cleanChildEnv(env),
       timeout: 60_000,
     })
-    return {...result, exitCode: 0}
+    if (stdin !== undefined) child.child.stdin?.end(stdin)
+    return {...await child, exitCode: 0}
   } catch (error) {
     const result = error as {code?: number; stderr?: string; stdout?: string}
     return {
@@ -92,9 +92,8 @@ describe('credential-store tooling eval', () => {
       HOME: runDir,
       SN_CRED_STORE: 'file',
       SN_CRED_STORE_ALLOW_PLAINTEXT: '1',
-      SN_CRED_STORE_ENABLE: '1',
       SN_CRED_STORE_PATH: storePath,
-      // If the shim were ever bypassed, the SDK's own 4.14+ store is run-owned and
+      // The SDK's own store is run-owned and
       // keyed from the environment, so it still never touches the OS keyring.
       SN_SDK_CREDENTIALS_DIR: path.join(runDir, 'now-sdk'),
       SN_SDK_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
@@ -104,15 +103,17 @@ describe('credential-store tooling eval', () => {
     }
   }
 
-  it('installs the shim and reports the run-owned file store', async () => {
+  it('selects the bundled file store by default without claiming the SDK is patched', async () => {
     const env = isolatedEnv()
     writeFixture(storePath)
 
-    const result = await nex(['auth', 'doctor', '--json', '--cred-store'], env)
+    const result = await nex(['auth', 'doctor', '--json'], {...env, NOW_SDK_KEYCHAIN_PATCHED: '1'})
 
     expect(result.exitCode).toBe(0)
-    const report = JSON.parse(result.stdout) as {path: string; shimActive: boolean; store: string}
-    expect(report.shimActive).toBe(true)
+    const report = JSON.parse(result.stdout) as {nativeSupported: boolean; path: string; source: string; store: string}
+    expect(report.source).toBe('sn-credstore')
+    expect(report.nativeSupported).toBe(true)
+    expect(report).not.toHaveProperty('shimActive')
     expect(report.store).toBe('file')
     expect(report.path).toBe(storePath)
     expect(result.stdout + result.stderr).not.toContain(SECRET)
@@ -168,15 +169,191 @@ describe('credential-store tooling eval', () => {
     expect(result.stdout + result.stderr).not.toContain(SECRET)
   })
 
+  const emptyHealthCheck = [
+    'health', 'check', '--json', '--no-include-version', '--no-include-cluster',
+    '--no-include-stuck-jobs', '--no-include-semaphores', '--no-include-operational-counts',
+  ]
+
+  function mockFetch(script: string): string {
+    const preload = path.join(runDir, 'fetch.mjs')
+    fs.writeFileSync(preload, script)
+    return `--import=${pathToFileURL(preload).href}`
+  }
+
+  it('pins the native default for the command and its credential provider', async () => {
+    const env = isolatedEnv()
+    writeFixture(storePath)
+    const fixture = JSON.parse(fs.readFileSync(storePath, 'utf8'))
+    fixture.second = {
+      alias: 'second', isDefault: false,
+      creds: {...fixture['eval-alias'].creds, instanceUrl: 'https://second.invalid'},
+    }
+    fs.writeFileSync(storePath, JSON.stringify(fixture), {mode: 0o600})
+
+    const {stdout, stderr} = await execFileAsync(process.execPath, ['--input-type=module', '--eval', `
+      import './bin/credstore-boot.js';
+      import {AuthenticatedCommand} from './dist/common/authenticated-command.js';
+      import {setDefaultAlias} from '@sonisoft/sn-credstore';
+      class Fixture extends AuthenticatedCommand {
+        async run() {
+          await setDefaultAlias('second');
+          const renewed = await this.instance.credentialProvider();
+          return {alias: this.instance.getAlias(), renewedOrigin: renewed.instanceUrl};
+        }
+      }
+      process.stdout.write(JSON.stringify(await Fixture.run([], process.cwd())));
+    `], {env: cleanChildEnv(env), timeout: 30_000})
+    expect(JSON.parse(stdout)).toEqual({alias: 'eval-alias', renewedOrigin: 'https://example.invalid'})
+    expect(stdout + stderr).not.toContain(SECRET)
+  })
+
+  it('uses the same native default for scope autocomplete', async () => {
+    const env = isolatedEnv()
+    writeFixture(storePath)
+    const {stdout, stderr} = await execFileAsync(process.execPath, ['--input-type=module', '--eval', `
+      import './bin/credstore-boot.js';
+      import {queryScopes} from './dist/common/scope-autocomplete.js';
+      globalThis.fetch = async (url, {headers}) => {
+        if (!String(url).startsWith('https://example.invalid/api/now/table/sys_app?') ||
+            headers.Authorization !== 'Basic ' + Buffer.from('fabricated-user:' + ${JSON.stringify(SECRET)}).toString('base64')) {
+          return new Response(null, {status: 401});
+        }
+        return Response.json({result: [{scope: 'x_fixture'}]});
+      };
+      process.stdout.write(JSON.stringify(await queryScopes(undefined, 'x_fixture')));
+    `], {env: cleanChildEnv(env), timeout: 30_000})
+    expect(JSON.parse(stdout)).toEqual(['x_fixture'])
+    expect(stdout + stderr).not.toContain(SECRET)
+  })
+
+  it('adds and verifies a basic credential from stdin without printing the password', async () => {
+    const env = isolatedEnv()
+    env.NODE_OPTIONS = mockFetch(`
+      globalThis.fetch = async (url, {body}) => {
+        if (String(url) === 'https://example.invalid/angular.do?sysparm_type=view_form.login' &&
+            body.get('user_name') === 'fixture-user' && body.get('user_password') === ${JSON.stringify(SECRET)}) {
+          return Response.json({status: 'success'}, {headers: {'Set-Cookie': 'JSESSIONID=fixture-cookie'}});
+        }
+        if (String(url) === 'https://example.invalid/angular.do?sysparm_type=get_user') {
+          return new Response(null, {headers: {'X-Is-Logged-In': 'true'}});
+        }
+        return new Response(null, {status: 403});
+      };
+    `)
+    const result = await nex(['auth', 'add', 'https://example.invalid', '--type', 'basic', '--alias', 'fixture',
+      '--username', 'fixture-user', '--password-stdin'], env, `${SECRET}\n`)
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('Saved "fixture"')
+    expect(result.stdout + result.stderr).not.toMatch(/fabricated-password-never-print|fixture-cookie/)
+    expect(JSON.parse(fs.readFileSync(storePath, 'utf8'))).toMatchObject({
+      fixture: {isDefault: true, creds: {password: SECRET, username: 'fixture-user', type: 'basic'}},
+    })
+  })
+
+  it('rejects a password on argv without echoing it or creating a vault', async () => {
+    const result = await nex(['auth', 'add', 'dev12345', '--password', SECRET], isolatedEnv())
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr).toContain('rotate')
+    expect(result.stdout + result.stderr).not.toContain(SECRET)
+    expect(fs.existsSync(storePath)).toBe(false)
+  })
+
+  it('previews and imports an isolated SDK store without changing the source', async () => {
+    const env = isolatedEnv()
+    const caller = await execFileAsync(process.execPath, ['--input-type=module', '--eval', `
+      import {encrypt} from '@servicenow/sdk-cli/dist/auth/credential-store/crypto.js';
+      import {writeEncryptedFileAtomic} from '@servicenow/sdk-cli/dist/auth/credential-store/file-store.js';
+      const key = Buffer.from(process.env.SN_SDK_ENCRYPTION_KEY, 'base64');
+      const fixture = JSON.stringify({'import-fixture': {alias: 'import-fixture', isDefault: true, creds: {
+        type: 'basic', instanceUrl: 'https://example.invalid', username: 'fixture-user',
+        password: ${JSON.stringify(SECRET)}
+      }}});
+      await writeEncryptedFileAtomic(await encrypt(key, fixture));
+    `], {env: cleanChildEnv(env), timeout: 30_000})
+    expect(caller.stderr).toBe('')
+    const sourcePath = path.join(env.SN_SDK_CREDENTIALS_DIR!, 'credentials.enc')
+    const source = fs.readFileSync(sourcePath)
+    const preview = await nex(['auth', 'import', '--from', 'now-sdk', '--dry-run'], env)
+    expect(preview.exitCode).toBe(0)
+    expect(preview.stdout).toContain('Dry run')
+    expect(preview.stdout).toContain('import-fixture')
+    expect(fs.existsSync(storePath)).toBe(false)
+
+    const imported = await nex(['auth', 'import', '--from', 'now-sdk'], env)
+    expect(imported.exitCode).toBe(0)
+    expect(imported.stdout).toContain('Imported 1 credential')
+    expect(fs.readFileSync(sourcePath)).toEqual(source)
+    expect(preview.stdout + preview.stderr + imported.stdout + imported.stderr).not.toContain(SECRET)
+  })
+
+  it('uses an environment client only for its explicit alias and keeps secrets out of the vault and output', async () => {
+    const env = isolatedEnv()
+    const secretPath = path.join(runDir, 'client-secret')
+    fs.writeFileSync(secretPath, SECRET + '\n', {mode: 0o600})
+    Object.assign(env, {
+      SN_CRED_STORE_CLIENT_ALIAS: 'fixture-machine',
+      SN_CRED_STORE_CLIENT_ID: 'fixture-app',
+      SN_CRED_STORE_CLIENT_SECRET_FILE: secretPath,
+      SN_CRED_STORE_INSTANCE_URL: 'https://example.invalid',
+      NODE_OPTIONS: mockFetch(`
+        globalThis.fetch = async (url, {body}) => {
+          const form = new URLSearchParams(body);
+          if (String(url) === 'https://example.invalid/oauth_token.do' && form.get('grant_type') === 'client_credentials' &&
+              form.get('client_id') === 'fixture-app' && form.get('client_secret') === ${JSON.stringify(SECRET)}) {
+            return Response.json({access_token: 'synthetic-client-access', token_type: 'Bearer', expires_in: 3600});
+          }
+          return new Response(null, {status: 401});
+        };
+      `),
+    })
+    const omitted = await nex(emptyHealthCheck, env)
+    expect(omitted.exitCode).not.toBe(0)
+    expect(omitted.stdout).toContain('No default credential')
+    const list = await nex(['auth', 'list', '--json'], env)
+    expect(list.exitCode).toBe(0)
+    expect(JSON.parse(list.stdout)).toMatchObject({
+      aliases: [],
+      clientAlias: {alias: 'fixture-machine', instanceUrl: 'https://example.invalid', isDefault: false},
+    })
+    const explicit = await nex([...emptyHealthCheck, '--auth', 'fixture-machine'], env)
+    expect(explicit.exitCode).toBe(0)
+    expect(list.stdout + list.stderr + explicit.stdout + explicit.stderr).not.toMatch(/fabricated-password-never-print|synthetic-client-access/)
+    expect(fs.existsSync(storePath)).toBe(false)
+  })
+
+  it('reports the configured backend', async () => {
+    const result = await nex(['auth', 'backend'], isolatedEnv())
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('Active backend')
+    expect(result.stdout).toContain(storePath)
+  })
+
+  it('persists an explicit file preference from the CLI', async () => {
+    const env = isolatedEnv()
+    delete env.SN_CRED_STORE
+    delete env.SN_CRED_STORE_PATH
+    const result = await nex(['auth', 'backend', '--set', 'file'], env)
+    expect(result.exitCode).toBe(0)
+    const report = await nex(['auth', 'doctor', '--json'], env)
+    expect(report.exitCode).toBe(0)
+    expect(JSON.parse(report.stdout)).toMatchObject({
+      store: 'file',
+      path: path.join(env.XDG_STATE_HOME!, 'sn-credstore', 'credentials.json'),
+    })
+  })
+
   it('honours the hard-disable switch ahead of the enable switch', async () => {
-    const env = {...isolatedEnv(), SN_CRED_STORE_DISABLE: '1'}
+    const env = {...isolatedEnv(), SN_CRED_STORE_DISABLE: '1', SN_CRED_STORE_ENABLE: '1'}
     writeFixture(storePath)
 
     const result = await nex(['auth', 'doctor', '--json', '--cred-store'], env)
 
     expect(result.exitCode).toBe(0)
-    const report = JSON.parse(result.stdout) as {shimActive: boolean}
-    expect(report.shimActive).toBe(false)
+    const report = JSON.parse(result.stdout) as {source: string}
+    expect(report.source).toBe('sdk')
+    const lookup = await nex([...emptyHealthCheck, '--auth', 'eval-alias'], env)
+    expect(lookup.exitCode).not.toBe(0)
+    expect(lookup.stdout).toContain('NEX_AUTH_ALIAS_NOT_FOUND')
     expect(result.stdout + result.stderr).not.toContain(SECRET)
   })
 })

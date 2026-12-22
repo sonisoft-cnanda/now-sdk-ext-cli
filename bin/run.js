@@ -4,8 +4,7 @@
 // anything can read, store, or log it. See bin/argv-guard.js.
 import './argv-guard.js'
 
-// THEN: redirect SDK credential storage off the OS keyring before anything can
-// read credentials. See bin/credstore-boot.js.
+// THEN: select the credential source for this process before loading commands.
 import './credstore-boot.js'
 
 import {execute} from '@oclif/core'

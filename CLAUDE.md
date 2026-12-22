@@ -14,7 +14,7 @@ argument parsing, output formatting, and the interactive surfaces.
 - **`bin/`** — plain JS, ESM. Runs **before** oclif and before any build output
   exists, so nothing here may be TypeScript or import from `dist/`.
   - `argv-guard.js` / `argv-secrets.js` — refuse to run if a secret was passed in argv
-  - `credstore-boot.js` — opt into headless-safe credential storage
+  - `credstore-boot.js` — select the bundled credential store or SDK mode
 - **`src/commands/`** — one directory per oclif topic (20 topics). Command
   discovery is by file path, so the directory layout *is* the command tree.
 - **`src/common/`** — `AuthenticatedCommand` (the base every non-`auth` command
