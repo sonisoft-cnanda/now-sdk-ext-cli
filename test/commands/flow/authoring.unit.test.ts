@@ -507,6 +507,16 @@ describe('nex flow test-record', () => {
     expect(process.exitCode).toBe(1)
   })
 
+  it('hideTestInputs keeps an output key named __proto__ as an ordinary key', async () => {
+    const {hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
+    const outputs = JSON.parse('{"__proto__": {"polluted": true}, "plain": 1}') as Record<string, unknown>
+    const report = hideTestInputs({outputs, success: true} as never, {token: 'sentinel-123'})
+    const masked = (report as {outputs: Record<string, unknown>}).outputs
+    expect(Object.getPrototypeOf(masked)).toBe(Object.prototype)
+    expect(Object.keys(masked)).toEqual(['__proto__', 'plain'])
+    expect(JSON.parse(JSON.stringify(masked))).toEqual(JSON.parse('{"__proto__": {"polluted": true}, "plain": 1}'))
+  })
+
   it('masks a JSON-escaped input string and a short value only where it appears', async () => {
     const {hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
     const report = hideTestInputs({errorMessage: 'got "a\\"b"', outputs: {count: 7, other: 8, quote: 'a"b'}, success: false},

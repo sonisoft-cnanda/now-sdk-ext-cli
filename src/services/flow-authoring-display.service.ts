@@ -211,7 +211,9 @@ export function hideTestInputs(outcome: FlowTestOutcome, inputs: Record<string, 
         used.add(name)
       }
 
-      masked[name] = maskValue(item)
+      // defineProperty, not assignment: a JSON key named __proto__ must stay an ordinary own key
+      // instead of invoking the inherited setter (which would drop it and change the prototype).
+      Object.defineProperty(masked, name, {configurable: true, enumerable: true, value: maskValue(item), writable: true})
     }
 
     return masked
