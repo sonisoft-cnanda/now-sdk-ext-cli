@@ -391,7 +391,7 @@ export class FlowAuthoringDisplayService {
     ]
   }
 
-  test(outcome: FlowTestOutcome): string[] {
+  test(outcome: FlowTestOutcome, waited = false): string[] {
     const lines = [
       `${outcome.flow ? `${outcome.flow.type} "${clean(outcome.flow.name)}" (${outcome.flow.sysId})` : 'Flow'}: ${outcome.success ? 'test dispatched' : 'test not accepted'}`
         + `${outcome.contextId ? `, context ${outcome.contextId}` : ''}`,
@@ -406,7 +406,13 @@ export class FlowAuthoringDisplayService {
     if (outcome.timedOut) lines.push('WARNING: stopped waiting at --timeout; the run was not cancelled.')
     if (outcome.contextReadError) lines.push(`WARNING: ${clean(outcome.contextReadError)}`)
     if (outcome.outputs) for (const [name, value] of Object.entries(outcome.outputs)) lines.push(`  output ${clean(name)}: ${show(value)}`)
-    lines.push(outcome.passed === undefined ? 'Passed: not known yet (pass --wait to wait for the run).' : `Passed: ${outcome.passed}`)
+    let passed = `Passed: ${outcome.passed}`
+    if (outcome.passed === undefined) {
+      passed = waited ? 'Passed: not known (the run was not seen to finish, or its context could not be read).'
+        : 'Passed: not known yet (pass --wait to wait for the run).'
+    }
+
+    lines.push(passed)
     return lines
   }
 

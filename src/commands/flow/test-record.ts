@@ -12,7 +12,9 @@ Works the way Flow Designer's Test button does.
 
 THIS RUNS THE FLOW FOR REAL: its actions change records, send notifications and call integrations. Use a
 scratch record. The flow does not have to be published. --wait follows the run until it ends or --timeout
-passes (the run is never cancelled). Exit code 1 when the test was not accepted or the run did not pass.
+passes (the run is never cancelled). Exit code 1 when the test was not accepted or the run did not pass;
+with --wait also when the run was not seen to pass (timeout, or its context could not be read). The
+--inputs values are sent but never printed or returned.
 Needs write and execute: --read-only and --deny-execute refuse it.`
   static examples = [
     '<%= config.bin %> <%= command.id %> --flow "P1 incident note" --record 0123456789abcdef0123456789abcdef --wait --auth dev',
@@ -28,7 +30,7 @@ Needs write and execute: --read-only and --deny-execute refuse it.`
     wait: Flags.boolean({description: 'Wait for the run to end and report whether it passed.'}),
   }
 
-  public async run(): Promise<FlowTestOutcome> {
+  public async run(): Promise<Omit<FlowTestOutcome, 'inputs'>> {
     const {flags} = this
     if (flags.record === undefined && flags.inputs === undefined) throw new Errors.CLIError('Pass --record for a flow, or --inputs for a subflow.')
     if (flags.record !== undefined && !SYS_ID.test(flags.record)) throw new Errors.CLIError('--record must be a 32-character sys_id.')
@@ -38,8 +40,16 @@ Needs write and execute: --read-only and --deny-execute refuse it.`
     const result = flags.record === undefined
       ? await tester.testSubflow({...common, inputs: await parseInputs(flags.inputs, [])})
       : await tester.testFlowWithRecord({...common, recordSysId: flags.record})
-    this.print(new FlowAuthoringDisplayService().test(result))
-    if (!result.success || result.passed === false) process.exitCode = 1
-    return slim(result, false)
+    this.print(new FlowAuthoringDisplayService().test(result, flags.wait))
+    // With --wait the run has to be seen to pass: a timeout or an unreadable context is not a pass.
+    if (!result.success || (flags.wait ? result.passed !== true : result.passed === false)) process.exitCode = 1
+    return withoutInputs(slim(result, false))
   }
+}
+
+/** The outcome without the subflow inputs it echoes: they may hold secrets read from an @file. */
+function withoutInputs(outcome: FlowTestOutcome): Omit<FlowTestOutcome, 'inputs'> {
+  const rest: Partial<FlowTestOutcome> = {...outcome}
+  delete rest.inputs
+  return rest as Omit<FlowTestOutcome, 'inputs'>
 }

@@ -35,7 +35,11 @@ Exit code 1 when the flow was not created (the result says where it stopped and 
   public async run(): Promise<CreateFlowFromManifestResult> {
     const {flags} = this
     const input = await readJsonObject(flags.file)
-    const manifest = {...(isExportResult(input) ? toCreateManifest(input as never) : input)} as FlowManifest & Record<string, unknown>
+    // Plain exports too, not only --json ones: the exporter writes a flow's error handler as Top Level Try /
+    // Catch blocks, which only toCreateManifest turns into the errorHandling a create takes. A manifest
+    // without those blocks comes back unchanged.
+    const document = (isExportResult(input) ? input.manifest : input) as FlowManifest
+    const manifest = {...toCreateManifest(document)} as FlowManifest & Record<string, unknown>
     if (flags.scope !== undefined) {
       if (manifest.scope !== undefined && manifest.scope !== flags.scope) {
         throw new Errors.CLIError(`--scope ${flags.scope} differs from the manifest scope ${String(manifest.scope)}.`)

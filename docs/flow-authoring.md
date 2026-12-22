@@ -3,7 +3,8 @@
 `nex flow create`, `update`, `export`, `publish`, `health`, `why`, `runs`, `report`, `test-record`, `settings`,
 `copy-verified`, `unlock`, `delete` and `nex flow action-type …` author and manage Flow Designer flows,
 subflows and custom actions. They call the same endpoints Workflow Studio uses while you edit, and core
-(`@sonisoft/now-sdk-ext-core`, from 6.20.0) checks every write by reading it back. The manifest format, the
+(`@sonisoft/now-sdk-ext-core`, from 6.20.0) reads back the writes it can prove (see below for which; custom-action
+activation is the exception). The manifest format, the
 data pills and what has been verified on a live instance are described in core's guide, `docs/FlowAuthoring.md`.
 
 These commands write to the instance. Use a developer instance and a scratch update set.
@@ -16,15 +17,28 @@ Flow Designer captures a save in your **current** update set, some seconds after
    `nex update-set create …`, then `nex update-set use <sys_id>`.
 2. Keep it current until the command has reported the capture.
 
-nex never switches the update set inside these commands. Pass `--update-set <sys_id>` to have a write refused
-when your current set is not that one. Every write prints one capture line:
+nex never switches the update set inside these commands. Pass `--update-set <sys_id>` (to `create`, `update`,
+`publish`, `copy-verified`, `delete` or an `action-type` write) to have a write refused when your current set is
+not that one. `create`, `update` and `publish --flow` save a version and print one capture line:
 
 ```text
 Update set: captured in STORY-42 P1 incident flow (…) as sys_hub_flow_<id>, version <id>, after 3 poll(s)
 ```
 
-or a warning such as `WARNING: update-set capture stale: …`. A warning does not change the exit code: the save
-itself succeeded.
+or a warning such as `WARNING: update-set capture stale: …`. For these a warning does not change the exit code:
+the save itself succeeded. `publish --no-verify-capture` skips the check. The other writes differ:
+
+| Command | Read back | Capture |
+| --- | --- | --- |
+| `copy-verified` | yes, versioned | verified; a copy that is not captured **fails** (exit 1) |
+| `action-type create`, `action-type update` | yes | capture line; a warning when not captured |
+| `publish --action` | no: the instance's answer per action is printed | no capture line |
+| `settings --write` | yes (exit 1 when not verified) | not claimed |
+| `delete`, `action-type delete` | read back as gone | the DELETE row is not verified |
+| `unlock --confirm` | the lease is read before and after | none (nothing is captured) |
+
+`delete` and `unlock` only preview without `--confirm <sys_id>`. `action-type delete` has no preview: it
+requires `--confirm <sys_id>`.
 
 ## Create, edit, publish, verify
 
@@ -89,7 +103,10 @@ interrupted command), release it with `nex flow unlock --flow <sys_id> --confirm
 
 Every command takes `--json` and prints one JSON document: core's result, with large payloads (definitions,
 raw responses, patch documents) left out unless `--full`. Exit code 1 means: the flow was not created, a health
-check is not ok, a test run did not pass, an activation entry failed, or a settings write was not verified.
+check is not ok, a test run did not pass (with `--wait`: was not seen to pass, including a timeout or an
+unreadable run context), an activation entry failed, or a settings write was not verified. `test-record` never
+returns or prints the `--inputs` values it sent. `settings` without a level returns `{target, setting}`, with
+`setting` null when the target has no settings row.
 Errors carry a `code` (for example `flow_published`, `lock_refused`, `update_set_mismatch`,
 `confirmation_mismatch`) and suggestions.
 

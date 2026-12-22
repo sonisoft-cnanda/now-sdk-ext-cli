@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, jest} from '@jest/globals'
+import {captureOutput} from '@oclif/test'
 import {
   ActionDesignError, ActionDesigner, FlowAuthoringManager, FlowCaptureVerifier, FlowCopier, FlowExecutionReporter,
   FlowExecutionSettings, FlowHealth, FlowManifestExporter, FlowManifestUpdater, FlowPublisher, FlowRecordTester, FlowRemover,
@@ -38,11 +39,40 @@ const CTX = 'c'.repeat(32)
 const ACTION = 'b'.repeat(32)
 
 type Cmd = {run(): Promise<unknown>}
-function command<T extends Cmd>(Class: new (...args: never[]) => T, flags: object, json = true): T & {errors: string[]; lines: string[]} {
+/**
+ * A command with its flags INJECTED, bypassing oclif: no argv parsing and no --json serialization. Tests built
+ * on it exercise run() and its returned result only; parsing and the printed document go through cli() below.
+ */
+function injected<T extends Cmd>(Class: new (...args: never[]) => T, flags: object, json = true): T & {errors: string[]; lines: string[]} {
   const lines: string[] = []
   const errors: string[] = []
   return Object.assign(Object.create(Class.prototype), {errors, flags, instance: new ServiceNowInstance({alias: 'unit-test'}),
     jsonEnabled: () => json, lines, log: (line: string) => lines.push(line), logToStderr: (line: string) => errors.push(line)})
+}
+
+const ROOT = process.cwd()
+
+/**
+ * Run a command through oclif's own Command.run: real flag parsing (this.parse with the command's flags and base
+ * flags, exactly as AuthenticatedCommand.init does) and real --json serialization of the returned result. Only
+ * the rest of init() is replaced, so no logging is configured, no policy is installed and no credential is read.
+ */
+async function cli(Class: {run(argv: string[], opts: string): Promise<unknown>}, argv: string[]) {
+  jest.spyOn(AuthenticatedCommand.prototype as never, 'init' as never).mockImplementation((async function (this: {
+    args: unknown; ctor: typeof AuthenticatedCommand; flags: unknown; instance: ServiceNowInstance
+    parse(options: object): Promise<{args: unknown; flags: unknown}>
+  }) {
+    const {args, flags} = await this.parse({args: this.ctor.args, baseFlags: AuthenticatedCommand.baseFlags,
+      enableJsonFlag: this.ctor.enableJsonFlag, flags: this.ctor.flags, strict: this.ctor.strict})
+    this.flags = flags
+    this.args = args
+    this.instance = new ServiceNowInstance({alias: 'unit-test'})
+  }) as never)
+  // this.log goes out through console.log, which jest decorates; write it to the stream captureOutput reads.
+  jest.spyOn(console, 'log').mockImplementation((...parts: unknown[]) => {
+    process.stdout.write(parts.map(String).join(' ') + '\n')
+  })
+  return captureOutput(async () => Class.run(argv, ROOT), {stripAnsi: true})
 }
 
 const target = {active: false, draft: true, latestSnapshot: '', masterSnapshot: '', name: 'P1 note', scope: 'global',
@@ -104,22 +134,36 @@ describe('nex flow create', () => {
   it('parses flags and calls core with the manifest, the scope and dry-run', async () => {
     const create = jest.spyOn(FlowAuthoringManager.prototype, 'createFlowFromManifest').mockResolvedValue(created as never)
     const path = await file('flow.json', {name: 'P1 note', trigger: {type: 'record_create'}})
-    await command(FlowCreate, {'dry-run': true, file: path, full: false, scope: 'global'}).run()
+    const {error} = await cli(FlowCreate, ['--dry-run', '-f', path, '--scope', 'global'])
+    expect(error).toBeUndefined()
     expect(create).toHaveBeenCalledWith({name: 'P1 note', scope: 'global', trigger: {type: 'record_create'}}, {dryRun: true})
   })
 
-  it('--json returns one document without the definition and prints no progress text', async () => {
+  it('--json prints one document without the definition and no progress text', async () => {
     jest.spyOn(FlowAuthoringManager.prototype, 'createFlowFromManifest').mockResolvedValue(created as never)
-    const target = command(FlowCreate, {'dry-run': false, file: await file('f.json', {name: 'P1 note'}), full: false})
-    const result = await target.run() as Record<string, unknown>
-    expect(result.definition).toBeUndefined()
-    expect(result.flowSysId).toBe(FLOW)
-    expect(target.lines).toEqual([])
+    const {stdout} = await cli(FlowCreate, ['--file', await file('f.json', {name: 'P1 note'}), '--json'])
+    const document = JSON.parse(stdout) as Record<string, unknown>
+    expect(document.definition).toBeUndefined()
+    expect(document.flowSysId).toBe(FLOW)
+    expect(stdout).not.toContain('Creating')
+  })
+
+  it('turns a plain export with a Top Level Try / Catch into errorHandling', async () => {
+    const create = jest.spyOn(FlowAuthoringManager.prototype, 'createFlowFromManifest').mockResolvedValue(created as never)
+    // As nex flow export writes it (without --json): the try block has no order, the catch holds the handler's actions.
+    const plain = {actions: [{inputs: {log_message: 'a'}, order: 1, type: 'Log'}, {inputs: {log_message: '{{error.message}}'}, order: 3, parentOrder: 2, type: 'Log'}],
+      logic: [{type: 'top level try'}, {inputs: {enabled: '1'}, order: 2, type: 'top level catch'}],
+      name: 'X', scope: 'global', trigger: {table: 'incident', type: 'record_create'}, type: 'flow'}
+    await injected(FlowCreate, {'dry-run': true, file: await file('plain.json', plain), full: false}).run()
+    const sent = create.mock.calls[0][0] as Record<string, unknown>
+    expect(sent.errorHandling).toEqual({actions: [{inputs: {log_message: '{{error.message}}'}, type: 'Log'}]})
+    expect(sent.logic).toBeUndefined()
+    expect(sent.actions).toEqual([{inputs: {log_message: 'a'}, order: 1, type: 'Log'}])
   })
 
   it('prints the created line and the capture line', async () => {
     jest.spyOn(FlowAuthoringManager.prototype, 'createFlowFromManifest').mockResolvedValue(created as never)
-    const target = command(FlowCreate, {'dry-run': false, file: await file('f.json', {name: 'P1 note'}), full: false}, false)
+    const target = injected(FlowCreate, {'dry-run': false, file: await file('f.json', {name: 'P1 note'}), full: false}, false)
     await target.run()
     expect(target.lines).toContain(`Created draft flow "P1 note" (${FLOW})`)
     expect(target.lines).toContain(`Update set: captured in STORY-1 (${SET}) as sys_hub_flow_${FLOW}, version ${OTHER}, after 2 poll(s)`)
@@ -128,15 +172,15 @@ describe('nex flow create', () => {
   it('turns an export result into a create manifest, and refuses a conflicting --scope', async () => {
     const create = jest.spyOn(FlowAuthoringManager.prototype, 'createFlowFromManifest').mockResolvedValue(created as never)
     const exported = {flow: {}, manifest: {actions: [], name: 'X', scope: 'global', trigger: {type: 'record_create'}}, success: true, unsupported: [], warnings: []}
-    await command(FlowCreate, {'dry-run': true, file: await file('e.json', exported), full: false, name: 'Copy'}).run()
+    await injected(FlowCreate, {'dry-run': true, file: await file('e.json', exported), full: false, name: 'Copy'}).run()
     expect(create.mock.calls[0][0]).toMatchObject({name: 'Copy', scope: 'global'})
-    await expect(command(FlowCreate, {file: await file('s.json', {name: 'X', scope: 'global'}), scope: OTHER}).run()).rejects.toThrow(/differs/)
+    await expect(injected(FlowCreate, {file: await file('s.json', {name: 'X', scope: 'global'}), scope: OTHER}).run()).rejects.toThrow(/differs/)
   })
 
   it('exits 1 when the flow was not created', async () => {
     jest.spyOn(FlowAuthoringManager.prototype, 'createFlowFromManifest').mockResolvedValue({draftDisposition: 'not_created', errorMessage: 'bad type',
       name: 'X', stage: 'validated', success: false, type: 'flow', warnings: []} as never)
-    const target = command(FlowCreate, {'dry-run': false, file: await file('f.json', {name: 'X'}), full: false}, false)
+    const target = injected(FlowCreate, {'dry-run': false, file: await file('f.json', {name: 'X'}), full: false}, false)
     await target.run()
     expect(process.exitCode).toBe(1)
     expect(target.lines[1]).toBe('Flow "X" was not created: stopped at validated: bad type')
@@ -147,17 +191,17 @@ describe('nex flow update', () => {
   it('parses flags and calls core with preview and allowPublished; --preview sends no write', async () => {
     const update = jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest').mockResolvedValue(updateResult({preview: true, version: null}) as never)
     const resolve = jest.spyOn(FlowCaptureVerifier.prototype, 'resolveContext')
-    const target = command(FlowUpdate, {'allow-published': true, file: await file('c.json', {trigger: {condition: 'priority=2'}}), flow: 'P1 note',
-      full: false, preview: true, 'update-set': SET}, false)
-    await target.run()
+    const {error, stdout} = await cli(FlowUpdate, ['--allow-published', '-f', await file('c.json', {trigger: {condition: 'priority=2'}}),
+      '--flow', 'P1 note', '--preview', '--update-set', SET])
+    expect(error).toBeUndefined()
     expect(update).toHaveBeenCalledWith('P1 note', {trigger: {condition: 'priority=2'}}, {allowPublished: true, preview: true})
     expect(resolve).not.toHaveBeenCalled()
-    expect(target.lines.at(-1)).toBe('Preview only; nothing written.')
+    expect(stdout.trim().split('\n').at(-1)).toBe('Preview only; nothing written.')
   })
 
   it('prints one line per change, the kept steps, version, lock and capture', async () => {
     jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest').mockResolvedValue(updateResult() as never)
-    const target = command(FlowUpdate, {file: await file('c.json', {}), flow: FLOW, full: false}, false)
+    const target = injected(FlowUpdate, {file: await file('c.json', {}), flow: FLOW, full: false}, false)
     await target.run()
     expect(target.lines).toEqual(expect.arrayContaining([
       'trigger.condition: "priority=1" -> "priority=2"',
@@ -169,13 +213,13 @@ describe('nex flow update', () => {
 
   it('accepts an export --json document and sends its manifest', async () => {
     const update = jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest').mockResolvedValue(updateResult({unchanged: true}) as never)
-    await command(FlowUpdate, {file: await file('e.json', {manifest: {name: 'P1'}, success: true, unsupported: []}), flow: FLOW, full: false}).run()
+    await injected(FlowUpdate, {file: await file('e.json', {manifest: {name: 'P1'}, success: true, unsupported: []}), flow: FLOW, full: false}).run()
     expect(update.mock.calls[0][1]).toEqual({name: 'P1'})
   })
 
-  it('--json returns the result without the definition, patch document or plan internals', async () => {
+  it('the result returned for --json leaves out the definition, patch document and plan internals', async () => {
     jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest').mockResolvedValue(updateResult() as never)
-    const target = command(FlowUpdate, {file: await file('c.json', {}), flow: FLOW, full: false})
+    const target = injected(FlowUpdate, {file: await file('c.json', {}), flow: FLOW, full: false})
     const result = await target.run() as Record<string, unknown>
     expect(result.definition).toBeUndefined()
     expect(result.patchDocument).toBeUndefined()
@@ -186,7 +230,7 @@ describe('nex flow update', () => {
   it('capture status stale prints a warning and exits 0', async () => {
     jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest').mockResolvedValue(updateResult({
       capture: {...captured, diagnosis: 'the row names an older version', status: 'stale'}}) as never)
-    const target = command(FlowUpdate, {file: await file('c.json', {}), flow: FLOW, full: false}, false)
+    const target = injected(FlowUpdate, {file: await file('c.json', {}), flow: FLOW, full: false}, false)
     await target.run()
     expect(target.lines).toContain('WARNING: update-set capture stale: the row names an older version')
     expect(process.exitCode).toBeUndefined()
@@ -195,14 +239,14 @@ describe('nex flow update', () => {
   it('--update-set mismatch is refused before any write', async () => {
     jest.spyOn(FlowCaptureVerifier.prototype, 'resolveContext').mockResolvedValue(context)
     const update = jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest')
-    await expect(command(FlowUpdate, {file: await file('c.json', {}), flow: FLOW, 'update-set': OTHER}).run())
+    await expect(injected(FlowUpdate, {file: await file('c.json', {}), flow: FLOW, 'update-set': OTHER}).run())
       .rejects.toMatchObject({code: 'update_set_mismatch', message: expect.stringContaining('STORY-1')})
     expect(update).not.toHaveBeenCalled()
   })
 
   it('a published flow without --allow-published is refused, naming the flag', async () => {
     const parent = jest.spyOn(AuthenticatedCommand.prototype as never, 'catch').mockResolvedValue(undefined as never)
-    const target = command(FlowUpdate, {flow: FLOW}, false) as unknown as {catch(error: Error): Promise<void>}
+    const target = injected(FlowUpdate, {flow: FLOW}, false) as unknown as {catch(error: Error): Promise<void>}
     await target.catch(new FlowUpdateError('flow_published', {flowSysId: FLOW}))
     const rendered = (parent as jest.Mock).mock.calls[0][0] as Error & {code: string; flowAuthoring: {code: string}; oclif: {exit: number}}
     expect(rendered.code).toBe('flow_published')
@@ -214,7 +258,7 @@ describe('nex flow update', () => {
 describe('error mapping', () => {
   it('maps a core flow error to its code, detail and remediation; anything else passes through', async () => {
     const parent = jest.spyOn(AuthenticatedCommand.prototype as never, 'catch').mockResolvedValue(undefined as never)
-    const target = command(FlowPublish, {flow: FLOW}, true) as unknown as {catch(error: Error): Promise<void>}
+    const target = injected(FlowPublish, {flow: FLOW}, true) as unknown as {catch(error: Error): Promise<void>}
     await target.catch(new ActionDesignError('action_create_partial', {status: 'parent_created_definition_unverified', sysId: ACTION}))
     const rendered = (parent as jest.Mock).mock.calls[0][0] as Error & {flowAuthoring: {code: string; detail: object; remediation: string[]}}
     expect(rendered.flowAuthoring.code).toBe('action_create_partial')
@@ -226,7 +270,7 @@ describe('error mapping', () => {
   })
 
   it('a policy refusal renders through the base class with its remediation', async () => {
-    const target = command(FlowPublish, {flow: FLOW}, false) as unknown as {catch(error: Error): Promise<void>}
+    const target = injected(FlowPublish, {flow: FLOW}, false) as unknown as {catch(error: Error): Promise<void>}
     await expect(target.catch(refusalFor('execute', 'command-line flag'))).rejects.toMatchObject({
       oclif: {exit: 2}, suggestions: expect.arrayContaining([expect.stringContaining('nex policy status')]),
     })
@@ -248,7 +292,7 @@ describe('nex flow export', () => {
     jest.spyOn(FlowUpdater.prototype, 'resolveTarget').mockResolvedValue(target)
     const exportCall = jest.spyOn(FlowManifestExporter.prototype, 'export').mockResolvedValue(exported as never)
     const write = jest.spyOn(process.stdout, 'write').mockImplementation(() => true)
-    const cmd = command(FlowExport, {'action-type-by': 'name', flow: 'P1 note'}, false)
+    const cmd = injected(FlowExport, {'action-type-by': 'name', flow: 'P1 note'}, false)
     await cmd.run()
     expect(exportCall).toHaveBeenCalledWith(FLOW, {actionTypeBy: 'name'})
     expect(JSON.parse(String(write.mock.calls[0][0]))).toEqual(exported.manifest)
@@ -256,17 +300,17 @@ describe('nex flow export', () => {
     expect(cmd.lines).toEqual([])
   })
 
-  it('--out writes the manifest file; --json returns the whole result', async () => {
+  it('--out writes the manifest file; with --json on, run() returns the whole result', async () => {
     jest.spyOn(FlowManifestExporter.prototype, 'export').mockResolvedValue(exported as never)
     const out = join(dir, 'out.json')
-    const result = await command(FlowExport, {'action-type-by': 'sysId', flow: FLOW, out}).run()
+    const result = await injected(FlowExport, {'action-type-by': 'sysId', flow: FLOW, out}).run()
     expect(JSON.parse(await readFile(out, 'utf8'))).toEqual(exported.manifest)
     expect(result).toMatchObject({success: true, warnings: ['w1']})
   })
 
   it('maps a failed export to its reason with exit 1', async () => {
     jest.spyOn(FlowManifestExporter.prototype, 'export').mockResolvedValue({failureReason: 'not_found', success: false, unsupported: [], warnings: []} as never)
-    await expect(command(FlowExport, {flow: FLOW}).run()).rejects.toMatchObject({code: 'not_found', oclif: {exit: 1}})
+    await expect(injected(FlowExport, {flow: FLOW}).run()).rejects.toMatchObject({code: 'not_found', oclif: {exit: 1}})
   })
 })
 
@@ -277,22 +321,22 @@ describe('nex flow publish', () => {
 
   it('publishes a flow with verifyCapture and prints the published line', async () => {
     const publish = jest.spyOn(FlowPublisher.prototype, 'publish').mockResolvedValue(published as never)
-    const cmd = command(FlowPublish, {flow: FLOW, full: false, 'verify-capture': false}, false)
+    const cmd = injected(FlowPublish, {flow: FLOW, full: false, 'verify-capture': false}, false)
     await cmd.run()
     expect(publish).toHaveBeenCalledWith({flowSysId: FLOW, verifyCapture: false})
     expect(cmd.lines[1]).toBe(`Published flow ${FLOW}: active, snapshot snap, version ${OTHER} (status published, via processflow/snapshot)`)
   })
 
-  it('--json omits rawResponse', async () => {
+  it('the result returned for --json omits rawResponse', async () => {
     jest.spyOn(FlowPublisher.prototype, 'publish').mockResolvedValue(published as never)
-    expect(await command(FlowPublish, {flow: FLOW, full: false, 'verify-capture': true}).run()).not.toHaveProperty('rawResponse')
+    expect(await injected(FlowPublish, {flow: FLOW, full: false, 'verify-capture': true}).run()).not.toHaveProperty('rawResponse')
   })
 
   it('activates actions; a failed bulk result exits 1', async () => {
     const activate = jest.spyOn(FlowPublisher.prototype, 'activateArtifacts').mockResolvedValue({results: [
       {raw: {}, success: true, sysId: ACTION}, {errorMessage: 'nope', raw: {}, success: false, sysId: OTHER}],
     summary: {failed: 1, succeeded: 1, total: 2}, via: 'wfa_fluent'})
-    const cmd = command(FlowPublish, {action: [ACTION, OTHER], 'allow-script-fallback': true}, false)
+    const cmd = injected(FlowPublish, {action: [ACTION, OTHER], 'allow-script-fallback': true}, false)
     await cmd.run()
     expect(activate).toHaveBeenCalledWith({actionSysIds: [ACTION, OTHER], allowScriptFallback: true})
     expect(process.exitCode).toBe(1)
@@ -301,7 +345,7 @@ describe('nex flow publish', () => {
 
   it('refuses a non-sys_id action before any call', async () => {
     const activate = jest.spyOn(FlowPublisher.prototype, 'activateArtifacts')
-    await expect(command(FlowPublish, {action: ['my action']}).run()).rejects.toThrow(/sys_ids/)
+    await expect(injected(FlowPublish, {action: ['my action']}).run()).rejects.toThrow(/sys_ids/)
     expect(activate).not.toHaveBeenCalled()
   })
 })
@@ -312,7 +356,7 @@ describe('nex flow health', () => {
       checks: [{detail: 'no master snapshot', name: 'Published', ok: false}, {detail: '2', name: 'Engine version', ok: true},
         {detail: 'n/a', informational: true, name: 'Table registrations', ok: true}],
       flow: {name: 'P1', sysId: FLOW, type: 'flow'}, ok: false})
-    const cmd = command(FlowHealthCommand, {flow: FLOW}, false)
+    const cmd = injected(FlowHealthCommand, {flow: FLOW}, false)
     await cmd.run()
     expect(status).toHaveBeenCalledWith(FLOW)
     expect(cmd.lines).toEqual(expect.arrayContaining(['FAIL  Published: no master snapshot', 'ok    Engine version: 2',
@@ -320,9 +364,9 @@ describe('nex flow health', () => {
     expect(process.exitCode).toBe(1)
   })
 
-  it('--instance checks publish readiness; --json returns it', async () => {
+  it('--instance checks publish readiness; with --json on, run() returns it and prints nothing', async () => {
     jest.spyOn(FlowHealth.prototype, 'checkPublishReadiness').mockResolvedValue({checks: [], ok: true})
-    const cmd = command(FlowHealthCommand, {instance: true})
+    const cmd = injected(FlowHealthCommand, {instance: true})
     expect(await cmd.run()).toEqual({checks: [], ok: true})
     expect(cmd.lines).toEqual([])
     expect(process.exitCode).toBeUndefined()
@@ -336,7 +380,7 @@ describe('nex flow why', () => {
       flow: {active: true, name: 'P1', sysId: FLOW, type: 'flow'}, interpretation: 'evidence only', reasons: ['matches now'],
       record: {label: 'INC0010001', sysId: OTHER, table: 'incident'}, referenceComparisons: [], state: {checks: [], ok: true},
       tableCoverage: {ancestors: [], covered: true, triggerTable: 'incident'}, trigger: null, verdict: 'eligible_now'} as never)
-    const cmd = command(FlowWhyCommand, {flow: 'P1', limit: 5, record: 'incident:INC0010001'}, false)
+    const cmd = injected(FlowWhyCommand, {flow: 'P1', limit: 5, record: 'incident:INC0010001'}, false)
     await cmd.run()
     expect(explain).toHaveBeenCalledWith({contextLimit: 5, flow: 'P1', record: 'INC0010001', recordTable: 'incident'})
     expect(cmd.lines).toContain('Verdict: eligible_now')
@@ -348,19 +392,19 @@ describe('nex flow report and runs', () => {
     const report = jest.spyOn(FlowExecutionReporter.prototype, 'getFlowExecutionReport').mockResolvedValue({
       execution: {ageSeconds: 5, clock: 'instance', errorMessage: null, isTestRun: false, kind: 'flow', name: 'P1', runTimeMs: 10,
         sourceRecord: null, sourceTable: null, startedUtc: '2026-01-01 00:00:00', state: 'COMPLETE', sysId: CTX}, failedSteps: [], success: true})
-    const cmd = command(FlowReport, {'context-id': CTX}, false)
+    const cmd = injected(FlowReport, {'context-id': CTX}, false)
     await cmd.run()
     expect(report).toHaveBeenCalledWith(CTX)
     expect(cmd.lines[0]).toBe(`Run ${CTX} "P1" (flow): COMPLETE`)
     report.mockResolvedValue({errorMessage: 'gone', success: false})
-    await expect(command(FlowReport, {'context-id': CTX}).run()).rejects.toMatchObject({code: 'report_failed', oclif: {exit: 1}})
-    await expect(command(FlowReport, {'context-id': 'nope'}).run()).rejects.toThrow(/sys_id/)
+    await expect(injected(FlowReport, {'context-id': CTX}).run()).rejects.toMatchObject({code: 'report_failed', oclif: {exit: 1}})
+    await expect(injected(FlowReport, {'context-id': 'nope'}).run()).rejects.toThrow(/sys_id/)
   })
 
   it('runs passes the filters and resolves a flow name', async () => {
     jest.spyOn(FlowUpdater.prototype, 'resolveTarget').mockResolvedValue(target)
     const list = jest.spyOn(FlowExecutionReporter.prototype, 'listFlowExecutions').mockResolvedValue({executions: [], hasMore: false, success: true})
-    const cmd = command(FlowRuns, {active: true, flow: 'P1 note', limit: 5, record: OTHER})
+    const cmd = injected(FlowRuns, {active: true, flow: 'P1 note', limit: 5, record: OTHER})
     await cmd.run()
     expect(list).toHaveBeenCalledWith({activeOnly: true, flowSysId: FLOW, limit: 5, sourceRecord: OTHER})
     expect(cmd.lines).toEqual([])
@@ -371,22 +415,65 @@ describe('nex flow test-record', () => {
   it('tests a flow against a record, waits, and exits 1 when the run did not pass', async () => {
     const test = jest.spyOn(FlowRecordTester.prototype, 'testFlowWithRecord').mockResolvedValue({contextId: CTX,
       execution: {errorMessage: 'boom', runTimeMs: 1, state: 'ERROR', sysId: CTX}, passed: false, success: true})
-    await command(FlowTestRecord, {flow: FLOW, 'payload-shape': 'core', record: OTHER, timeout: 30, wait: true}).run()
+    await injected(FlowTestRecord, {flow: FLOW, 'payload-shape': 'core', record: OTHER, timeout: 30, wait: true}).run()
     expect(test).toHaveBeenCalledWith({flowId: FLOW, payloadShape: 'core', recordSysId: OTHER, timeoutSeconds: 30, wait: true})
     expect(process.exitCode).toBe(1)
   })
 
   it('tests a subflow with --inputs', async () => {
     const test = jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({passed: true, success: true})
-    await command(FlowTestRecord, {flow: FLOW, inputs: '{"n":"1"}', 'payload-shape': 'full', timeout: 60, wait: false}).run()
+    await injected(FlowTestRecord, {flow: FLOW, inputs: '{"n":"1"}', 'payload-shape': 'full', timeout: 60, wait: false}).run()
     expect(test).toHaveBeenCalledWith({flowId: FLOW, inputs: {n: '1'}, payloadShape: 'full', timeoutSeconds: 60, wait: false})
     expect(process.exitCode).toBeUndefined()
   })
 
-  it('rejects --record together with --inputs, and needs one of them', () => {
-    expect(FlowTestRecord.flags.record.exclusive).toContain('inputs')
-    expect(FlowTestRecord.flags.inputs.exclusive).toContain('record')
-    return expect(command(FlowTestRecord, {flow: FLOW}).run()).rejects.toThrow(/--record/)
+  it('rejects --record together with --inputs when parsing, and needs one of them', async () => {
+    const test = jest.spyOn(FlowRecordTester.prototype, 'testSubflow')
+    const both = await cli(FlowTestRecord, ['-f', FLOW, '-r', OTHER, '-i', '{}'])
+    expect(both.error?.message).toMatch(/cannot also be provided/)
+    expect(test).not.toHaveBeenCalled()
+    await expect(injected(FlowTestRecord, {flow: FLOW}).run()).rejects.toThrow(/--record/)
+  })
+
+  it('never prints or returns the --inputs values, even when the dispatch failed', async () => {
+    const SECRET = 'sentinel-secret-7f3a'
+    const inputs = await file('inputs.json', {api_key: SECRET})
+    jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({dispatched: true, errorMessage: 'refused',
+      inputs: {api_key: SECRET}, payloadShape: 'full', success: false})
+    const json = await cli(FlowTestRecord, ['-f', FLOW, '-i', `@${inputs}`, '--json'])
+    expect(json.stdout).not.toContain(SECRET)
+    expect(JSON.parse(json.stdout)).not.toHaveProperty('inputs')
+    expect(json.result).not.toHaveProperty('inputs')
+    process.exitCode = undefined
+    const text = await cli(FlowTestRecord, ['-f', FLOW, '-i', `@${inputs}`])
+    expect(text.stdout).toContain('test not accepted')
+    expect(text.stdout + text.stderr).not.toContain(SECRET)
+    expect(process.exitCode).toBe(1)
+  })
+
+  it('with --wait, a timeout exits 1 and does not suggest --wait', async () => {
+    jest.spyOn(FlowRecordTester.prototype, 'testFlowWithRecord').mockResolvedValue({contextId: CTX, dispatched: true,
+      execution: {errorMessage: null, runTimeMs: null, state: 'IN_PROGRESS', sysId: CTX}, status: 'accepted', success: true, timedOut: true})
+    const {stdout} = await cli(FlowTestRecord, ['-f', FLOW, '-r', OTHER, '--wait', '--timeout', '5'])
+    expect(process.exitCode).toBe(1)
+    expect(stdout).toContain('WARNING: stopped waiting at --timeout')
+    expect(stdout).toContain('Passed: not known (the run was not seen to finish, or its context could not be read).')
+    expect(stdout).not.toContain('pass --wait')
+  })
+
+  it('with --wait, an unreadable run context exits 1', async () => {
+    jest.spyOn(FlowRecordTester.prototype, 'testFlowWithRecord').mockResolvedValue({contextId: CTX, contextReadError: 'context row not readable',
+      dispatched: true, status: 'accepted', success: true})
+    const {stdout} = await cli(FlowTestRecord, ['-f', FLOW, '-r', OTHER, '--wait'])
+    expect(process.exitCode).toBe(1)
+    expect(stdout).toContain('WARNING: context row not readable')
+  })
+
+  it('without --wait, an accepted dispatch whose outcome is not known yet exits 0 and suggests --wait', async () => {
+    jest.spyOn(FlowRecordTester.prototype, 'testFlowWithRecord').mockResolvedValue({contextId: CTX, dispatched: true, status: 'accepted', success: true})
+    const {stdout} = await cli(FlowTestRecord, ['-f', FLOW, '-r', OTHER])
+    expect(process.exitCode).toBeUndefined()
+    expect(stdout).toContain('Passed: not known yet (pass --wait to wait for the run).')
   })
 })
 
@@ -397,7 +484,7 @@ describe('nex flow settings', () => {
   it('without --write is a preview, with the flow kind resolved', async () => {
     jest.spyOn(FlowUpdater.prototype, 'resolveTarget').mockResolvedValue({...target, type: 'subflow'})
     const set = jest.spyOn(FlowExecutionSettings.prototype, 'set').mockResolvedValue(settingsResult as never)
-    const cmd = command(FlowSettings, {flow: 'P1', reporting: 'FULL', write: false}, false)
+    const cmd = injected(FlowSettings, {flow: 'P1', reporting: 'FULL', write: false}, false)
     await cmd.run()
     expect(set).toHaveBeenCalledWith({kind: 'subflow', sysId: FLOW}, {logging: undefined, reporting: 'FULL', write: false})
     expect(cmd.lines).toContain('Preview only; would set reporting FULL. Re-run with --write to write it.')
@@ -405,14 +492,24 @@ describe('nex flow settings', () => {
 
   it('exits 1 when written but not verified', async () => {
     jest.spyOn(FlowExecutionSettings.prototype, 'set').mockResolvedValue({...settingsResult, verified: false, written: true} as never)
-    await command(FlowSettings, {action: ACTION, logging: 'DEBUG', write: true}).run()
+    await injected(FlowSettings, {action: ACTION, logging: 'DEBUG', write: true}).run()
     expect(process.exitCode).toBe(1)
   })
 
-  it('reads the current row when no level is given', async () => {
+  it('--json prints {target, setting: null} when the target has no settings row', async () => {
     const get = jest.spyOn(FlowExecutionSettings.prototype, 'get').mockResolvedValue(null)
-    expect(await command(FlowSettings, {action: ACTION}).run()).toBeNull()
+    const {stdout} = await cli(FlowSettings, ['--action', ACTION, '--json'])
+    expect(JSON.parse(stdout)).toEqual({setting: null, target: {kind: 'action', sysId: ACTION}})
     expect(get).toHaveBeenCalledWith({kind: 'action', sysId: ACTION})
+  })
+
+  it('--json prints the row under setting when there is one; text prints the levels', async () => {
+    const row = {logging: '', reporting: 'FULL', sysId: OTHER}
+    jest.spyOn(FlowExecutionSettings.prototype, 'get').mockResolvedValue(row as never)
+    const json = await cli(FlowSettings, ['--action', ACTION, '--json'])
+    expect(JSON.parse(json.stdout)).toEqual({setting: row, target: {kind: 'action', sysId: ACTION}})
+    const text = await cli(FlowSettings, ['--action', ACTION])
+    expect(text.stdout.trim()).toBe(`Settings of action ${ACTION}: reporting FULL, logging (instance default)`)
   })
 })
 
@@ -421,7 +518,7 @@ describe('nex flow copy-verified', () => {
     jest.spyOn(FlowUpdater.prototype, 'resolveTarget').mockResolvedValue(target)
     const copy = jest.spyOn(FlowCopier.prototype, 'copyVerified').mockResolvedValue({capture: captured, lease: 'released', newFlowSysId: OTHER,
       notVerified: ['stages'], sourceDigest: 'abc', sourceUnchanged: true, verified: ['trigger_types'], version: {...version, type: 'Save'}})
-    const cmd = command(FlowCopyVerified, {name: 'Copy', source: 'P1 note', 'target-scope': 'global'}, false)
+    const cmd = injected(FlowCopyVerified, {name: 'Copy', source: 'P1 note', 'target-scope': 'global'}, false)
     await cmd.run()
     expect(copy).toHaveBeenCalledWith({name: 'Copy', sourceFlowId: FLOW, targetScope: 'global'})
     expect(cmd.lines[1]).toContain(`Copied to "Copy" (${OTHER})`)
@@ -434,7 +531,7 @@ describe('nex flow delete', () => {
   it('with a wrong --confirm is refused before any call', async () => {
     const resolve = jest.spyOn(FlowUpdater.prototype, 'resolveTarget')
     const remove = jest.spyOn(FlowRemover.prototype, 'delete')
-    await expect(command(FlowDelete, {confirm: OTHER, flow: FLOW}).run()).rejects.toMatchObject({code: 'confirmation_mismatch'})
+    await expect(injected(FlowDelete, {confirm: OTHER, flow: FLOW}).run()).rejects.toMatchObject({code: 'confirmation_mismatch'})
     expect(resolve).not.toHaveBeenCalled()
     expect(remove).not.toHaveBeenCalled()
   })
@@ -443,7 +540,7 @@ describe('nex flow delete', () => {
     jest.spyOn(FlowUpdater.prototype, 'resolveTarget').mockResolvedValue(target)
     jest.spyOn(FlowRemover.prototype, 'countOwned').mockResolvedValue(counts)
     const remove = jest.spyOn(FlowRemover.prototype, 'delete')
-    const cmd = command(FlowDelete, {flow: 'P1 note'}, false)
+    const cmd = injected(FlowDelete, {flow: 'P1 note'}, false)
     expect(await cmd.run()).toMatchObject({owned: counts, preview: true})
     expect(remove).not.toHaveBeenCalled()
     expect(cmd.lines.at(-1)).toBe(`Preview only; nothing deleted. To delete, re-run with --confirm ${FLOW}.`)
@@ -452,7 +549,7 @@ describe('nex flow delete', () => {
   it('a name whose resolved sys_id differs from --confirm is refused before the delete', async () => {
     jest.spyOn(FlowUpdater.prototype, 'resolveTarget').mockResolvedValue(target)
     const remove = jest.spyOn(FlowRemover.prototype, 'delete')
-    await expect(command(FlowDelete, {confirm: OTHER, flow: 'P1 note'}).run()).rejects.toThrow(/--confirm must equal/)
+    await expect(injected(FlowDelete, {confirm: OTHER, flow: 'P1 note'}).run()).rejects.toThrow(/--confirm must equal/)
     expect(remove).not.toHaveBeenCalled()
   })
 
@@ -461,7 +558,7 @@ describe('nex flow delete', () => {
     const remove = jest.spyOn(FlowRemover.prototype, 'delete').mockResolvedValue({flow: {active: true, name: 'P1', scope: 'global', scopeName: 'Global',
       status: 'published', sysId: FLOW}, orphaned: false, owned: counts, releasedOwnEditSession: false, remaining: {...counts, actionInstances: 0},
     snapshots: {attempted: true, deleted: ['s'], failed: [], found: ['s'], remaining: []}, success: true, updateSetSysId: SET, warnings: []})
-    const cmd = command(FlowDelete, {'allow-active': true, confirm: FLOW, flow: FLOW, 'keep-snapshots': false}, false)
+    const cmd = injected(FlowDelete, {'allow-active': true, confirm: FLOW, flow: FLOW, 'keep-snapshots': false}, false)
     await cmd.run()
     expect(remove).toHaveBeenCalledWith({allowActive: true, flowSysId: FLOW, removeSnapshots: true})
     expect(cmd.lines).toContain(`Update set: the delete is recorded in ${SET} as a DELETE row (not verified).`)
@@ -472,7 +569,7 @@ describe('nex flow unlock', () => {
   it('without --confirm only reads the status', async () => {
     jest.spyOn(FlowSafeEdit.prototype, 'readStatus').mockResolvedValue({canUserEdit: true, currentEditor: null})
     const release = jest.spyOn(FlowSafeEdit.prototype, 'releaseOwn')
-    const cmd = command(FlowUnlock, {flow: FLOW}, false)
+    const cmd = injected(FlowUnlock, {flow: FLOW}, false)
     await cmd.run()
     expect(release).not.toHaveBeenCalled()
     expect(cmd.lines[1]).toContain(`--confirm ${FLOW}`)
@@ -481,11 +578,11 @@ describe('nex flow unlock', () => {
   it('with --confirm releases the caller\'s own lease and prints before and after', async () => {
     const release = jest.spyOn(FlowSafeEdit.prototype, 'releaseOwn').mockResolvedValue({after: {canUserEdit: false, currentEditor: null},
       before: {canUserEdit: true, currentEditor: null}, released: true})
-    const cmd = command(FlowUnlock, {confirm: FLOW, flow: FLOW}, false)
+    const cmd = injected(FlowUnlock, {confirm: FLOW, flow: FLOW}, false)
     await cmd.run()
     expect(release).toHaveBeenCalledWith(FLOW)
     expect(cmd.lines[0]).toBe('Before: Edit session: held by you (canUserEdit true, currentEditor none)')
-    await expect(command(FlowUnlock, {confirm: OTHER, flow: FLOW}).run()).rejects.toMatchObject({code: 'confirmation_mismatch'})
+    await expect(injected(FlowUnlock, {confirm: OTHER, flow: FLOW}).run()).rejects.toMatchObject({code: 'confirmation_mismatch'})
   })
 })
 
@@ -497,34 +594,34 @@ describe('nex flow action-type', () => {
 
   it('list-step-types and show call core with the scope and sys_id; show prints no step inputs', async () => {
     const types = jest.spyOn(ActionDesigner.prototype, 'getStepTypes').mockResolvedValue([{id: 'x', label: 'Script', step_type: 'SCRIPT'}])
-    expect(await command(FlowActionTypeListStepTypes, {scope: 'global'}).run()).toHaveLength(1)
+    expect(await injected(FlowActionTypeListStepTypes, {scope: 'global'}).run()).toHaveLength(1)
     expect(types).toHaveBeenCalledWith('global')
     jest.spyOn(ActionDesigner.prototype, 'getDefinition').mockResolvedValue(definition as never)
-    const cmd = command(FlowActionTypeShow, {'sys-id': ACTION}, false)
+    const cmd = injected(FlowActionTypeShow, {'sys-id': ACTION}, false)
     await cmd.run()
     expect(cmd.lines.join('\n')).not.toContain('gs.info')
   })
 
-  it('create reads the definition file; a missing capture is a warning, and --json omits the definition', async () => {
+  it('create reads the definition file; a missing capture is a warning, and the result returned for --json omits the definition', async () => {
     const create = jest.spyOn(ActionDesigner.prototype, 'createAction').mockResolvedValue(saved as never)
     const path = await file('action.json', definition)
-    const text = command(FlowActionTypeCreate, {file: path, full: false, scope: 'global'}, false)
+    const text = injected(FlowActionTypeCreate, {file: path, full: false, scope: 'global'}, false)
     await text.run()
     expect(create).toHaveBeenCalledWith('global', definition)
     expect(text.lines).toContain('WARNING: update-set capture missing: no row')
-    expect(await command(FlowActionTypeCreate, {file: path, full: false, scope: 'global'}).run()).not.toHaveProperty('definition')
+    expect(await injected(FlowActionTypeCreate, {file: path, full: false, scope: 'global'}).run()).not.toHaveProperty('definition')
   })
 
   it('update passes the sys_id, document and scope', async () => {
     const update = jest.spyOn(ActionDesigner.prototype, 'updateAction').mockResolvedValue(saved as never)
-    await command(FlowActionTypeUpdate, {file: await file('a.json', definition), full: false, scope: 'global', 'sys-id': ACTION}).run()
+    await injected(FlowActionTypeUpdate, {file: await file('a.json', definition), full: false, scope: 'global', 'sys-id': ACTION}).run()
     expect(update).toHaveBeenCalledWith(ACTION, definition, {scope: 'global'})
   })
 
   it('test passes inputs, wait and timeout', async () => {
     const test = jest.spyOn(ActionDesigner.prototype, 'testAction').mockResolvedValue({contextId: CTX, outputs: {result: {hasValue: true, value: 'seen hi'}},
       state: 'COMPLETE', status: 'complete'})
-    const cmd = command(FlowActionTypeTest, {inputs: '{"message":"hi"}', 'sys-id': ACTION, timeout: 20, wait: true}, false)
+    const cmd = injected(FlowActionTypeTest, {inputs: '{"message":"hi"}', 'sys-id': ACTION, timeout: 20, wait: true}, false)
     await cmd.run()
     expect(test).toHaveBeenCalledWith({actionSysId: ACTION, inputs: {message: 'hi'}, scope: undefined, timeoutSeconds: 20, wait: true})
     expect(cmd.lines).toContain('  result: "seen hi"')
@@ -532,9 +629,9 @@ describe('nex flow action-type', () => {
 
   it('delete requires --confirm equal to the sys_id before any call', async () => {
     const remove = jest.spyOn(ActionDesigner.prototype, 'deleteAction').mockResolvedValue({deleted: true, scope: 'global', stepInstancesRemaining: [], sysId: ACTION, warnings: []})
-    await expect(command(FlowActionTypeDelete, {confirm: OTHER, 'sys-id': ACTION}).run()).rejects.toMatchObject({code: 'confirmation_mismatch'})
+    await expect(injected(FlowActionTypeDelete, {confirm: OTHER, 'sys-id': ACTION}).run()).rejects.toMatchObject({code: 'confirmation_mismatch'})
     expect(remove).not.toHaveBeenCalled()
-    await command(FlowActionTypeDelete, {confirm: ACTION, 'sys-id': ACTION}).run()
+    await injected(FlowActionTypeDelete, {confirm: ACTION, 'sys-id': ACTION}).run()
     expect(remove).toHaveBeenCalledWith(ACTION, {scope: undefined})
   })
 })

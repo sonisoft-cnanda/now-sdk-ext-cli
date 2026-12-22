@@ -647,10 +647,24 @@ nex flow debug --flow x_myapp.create_task_copy --inputs '{"table":"incident"}' -
 
 #### Author and manage flows
 
-Create, edit, export, publish, check, diagnose, test, copy and delete flows, and author custom actions. Every
-write is read back, versioned, and its update-set capture is reported on one line (a capture other than
-`captured` is a warning). nex never switches your update set; `--update-set <sys_id>` refuses a write unless it
-is your current one. Destructive commands preview without `--confirm <sys_id>`.
+Create, edit, export, publish, check, diagnose, test, copy and delete flows, and author custom actions. What
+each write proves differs:
+
+- `create`, `update` and `publish --flow` are read back and versioned, and print one update-set capture line; a
+  capture other than `captured` is a warning and does not change the exit code (`publish --no-verify-capture`
+  skips the capture check).
+- `copy-verified` is read back, versioned and capture-checked too, but a copy that is not captured fails (exit 1)
+  instead of warning.
+- `action-type create` and `action-type update` are read back and print a capture line (a warning when not
+  captured).
+- `publish --action` prints the instance's answer for each action; nothing is read back and no capture line is
+  printed.
+- `settings --write` is read back (exit 1 when not verified); its capture is not claimed.
+- `delete` and `action-type delete` read the row back as gone; the update-set DELETE row is not verified.
+
+nex never switches your update set; `--update-set <sys_id>` (on `create`, `update`, `publish`, `copy-verified`,
+`delete` and the `action-type` writes) refuses a write unless it is your current one. `delete` and `unlock`
+only preview without `--confirm <sys_id>`; `action-type delete` has no preview and requires `--confirm <sys_id>`.
 
 ```bash
 # Create a draft flow from a JSON manifest (--dry-run plans it and writes nothing)
