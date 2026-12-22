@@ -3,7 +3,7 @@ import {createBrowserSession, injectBrowserSessionCdp} from '@sonisoft/now-sdk-e
 import {mkdir} from 'node:fs/promises'
 
 import {credStoreFlag} from '../../common/cred-store-flag.js'
-import {activateCredentialMode} from '../../common/credential-mode.js'
+import {activateCredentialMode, credentialMigration} from '../../common/credential-mode.js'
 import {silenceSdkLoggers} from '../../common/sdk-logger.js'
 import {writeBrowserSession} from '../../services/browser-session-writer.js'
 import {
@@ -88,6 +88,11 @@ export default class AuthOpen extends Command {
       return metadata
     } catch (error: unknown) {
       const remediation = remediationOf(error)
+      const migration = credentialMigration(error)
+      if (migration && error instanceof Error) {
+        this.error(`${remediation ?? error.message} ${migration.advice}`, {code: migration.code})
+      }
+
       if (remediation) this.error(remediation)
       throw error
     } finally {

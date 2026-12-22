@@ -183,6 +183,9 @@ nex auth add dev12345 --alias dev --type basic --username svc_nex \
 
 **Upgrading from an earlier release?** Nex now uses the bundled store by
 default. Your SDK aliases stay in the SDK store until you import them.
+On a host without `systemd-creds`, select the unencrypted owner-only file
+backend with `nex auth backend --set file` or set `SN_CRED_STORE=file` before
+importing. Clear any `SN_CRED_STORE` override before saving the preference.
 To keep using the SDK store for connections, set `SN_CRED_STORE_DISABLE=1`.
 The `nex auth` commands still manage the bundled store.
 

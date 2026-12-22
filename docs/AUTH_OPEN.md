@@ -8,7 +8,8 @@ nex auth open -a <alias>
 ```
 
 The command reads the bundled credential store by default. Add an alias with
-`nex auth add` or copy SDK aliases using `nex auth import`.
+`nex auth add` or copy SDK aliases using `nex auth import`. To keep reading aliases
+from the ServiceNow SDK store, set `SN_CRED_STORE_DISABLE=1`.
 
 ## What you get
 
@@ -24,6 +25,9 @@ if the dedicated window or its process is still around, `nex` reuses it.
 ## macOS
 
 Install Edge (default), Chrome, or Brave under `/Applications`.
+Before configuring aliases in the bundled store on macOS, run
+`nex auth backend --set file` to select the unencrypted owner-only file backend,
+or set `SN_CRED_STORE=file` in the shell that runs `nex`.
 
 ```bash
 nex auth open -a <alias>
@@ -36,6 +40,9 @@ Isolated profile: `~/.local/state/nex/ui-profiles/<alias>/`
 ## Windows
 
 Run `nex` from PowerShell or cmd. Edge is resolved from Program Files.
+Before configuring aliases in the bundled store on Windows, run
+`nex auth backend --set file` to select the unencrypted owner-only file backend,
+or set `SN_CRED_STORE=file` in the shell that runs `nex`.
 
 ```powershell
 nex auth open -a <alias>

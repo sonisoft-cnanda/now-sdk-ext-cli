@@ -17,6 +17,8 @@ const machineAlias = 'fixture-machine'
 const sdkClientId = '543e5655f77746a28228c6009a599dfb'
 const row = {sys_id: '1'.repeat(32), number: 'INC-FIXTURE'}
 const query = ['query', '--table', 'incident', '--limit', '1', '--json']
+const mockSetCookie = 'JSESSIONID=fabricated-session-cookie; Path=/; Secure; HttpOnly'
+const mockCookie = mockSetCookie.split(';', 1)[0]
 
 const secrets = {
   expiredAccess: 'fabricated-expired-access',
@@ -28,7 +30,7 @@ const secrets = {
   sdkFallbackAccess: 'fabricated-sdk-fallback-access',
   machineAccess: 'fabricated-machine-access',
   machineSecret: 'fabricated-machine-client-secret',
-  sessionCookie: 'fabricated-session-cookie',
+  sessionCookie: mockCookie.slice('JSESSIONID='.length),
   sessionToken: 'fabricated-session-token',
   endpointDetail: 'fabricated-endpoint-detail',
 }
@@ -57,7 +59,7 @@ async function serveInstance() {
       response.end(JSON.stringify(result))
     }
     const authorization = request.headers.authorization
-    const hasCookie = request.headers.cookie === `JSESSIONID=${secrets.sessionCookie}`
+    const hasCookie = request.headers.cookie === mockCookie
 
     if (request.method === 'POST' && url.pathname === '/oauth_token.do') {
       let body = ''
@@ -84,7 +86,7 @@ async function serveInstance() {
     if (request.method === 'POST' && url.pathname === '/angular.do' &&
         url.searchParams.get('sysparm_type') === 'get_user' && !authorization) {
       if (!hasCookie) attached = false
-      response.setHeader('Set-Cookie', `JSESSIONID=${secrets.sessionCookie}; Path=/; Secure; HttpOnly`)
+      response.setHeader('Set-Cookie', mockSetCookie)
       if (hasCookie && attached) response.setHeader('x-usertoken-response', secrets.sessionToken)
       return send(401, {})
     }
@@ -118,6 +120,15 @@ function loopbackPreload(url: URL): string {
   // Preserve the synthetic HTTPS origin for validation and cookie handling. Only
   // the final transport is redirected to the test's loopback HTTP server.
   return `data:text/javascript,${encodeURIComponent(`
+    import fs from 'node:fs';
+    import {syncBuiltinESMExports} from 'node:module';
+    if (['auto', 'systemd-creds'].includes(process.env.SN_CRED_STORE)) {
+      // The fixture PATH has no systemd-creds. Hide the host support socket as
+      // well so the simulated unavailable backend behaves the same in CI.
+      const existsSync = fs.existsSync;
+      fs.existsSync = path => path !== '/run/systemd/io.systemd.Credentials' && existsSync(path);
+      syncBuiltinESMExports();
+    }
     const realFetch = globalThis.fetch;
     globalThis.fetch = (input, init) => {
       const url = new URL(input);
@@ -215,24 +226,58 @@ describe('nex OAuth grants in a headless process', () => {
     await expect(readFile(store)).rejects.toMatchObject({code: 'ENOENT'})
   })
 
-  it('explains migration for explicit and default SDK-only aliases without falling back', async () => {
+  it('explains migration for SDK-only aliases in queries and browser commands without falling back', async () => {
     const sdk = await seedSdk({...storedUser, access_token: secrets.sdkFallbackAccess,
       expires_at: Math.floor(Date.now() / 1000) + 3600})
     const sdkFile = join(sdk.SN_SDK_CREDENTIALS_DIR!, 'credentials.enc')
     const source = await readFile(sdkFile)
-    for (const args of [query, [...query, '--auth', alias]]) {
+    const output = join(directory, 'browser-state.json')
+    for (const args of [
+      query,
+      [...query, '--auth', alias],
+      ['auth', 'open', '-a', alias, '--cdp', 'http://127.0.0.1:1', '--output', output, '--json'],
+      ['auth', 'browser-session', '-a', alias, '--output', output, '--json'],
+    ]) {
       const result = await nex(args, sdk)
       expect(result.exitCode).not.toBe(0)
       const {error} = JSON.parse(result.stdout)
       expect(error.code).toBe('NEX_AUTH_ALIAS_NOT_FOUND')
       expect(error.message).toContain('nex auth import --from now-sdk')
       expect(error.message).toContain('--from keyring')
+      expect(error.message).toContain('nex auth backend --set file')
       expect(error.message).toContain('SN_CRED_STORE_DISABLE=1')
     }
 
     expect(instance!.requests).toEqual([])
     await expect(readFile(store)).rejects.toMatchObject({code: 'ENOENT'})
+    await expect(readFile(output)).rejects.toMatchObject({code: 'ENOENT'})
     expect(await readFile(sdkFile)).toEqual(source)
+  })
+
+  it.each([
+    {backend: 'auto', envelope: false, code: 'NEX_AUTH_STORE_UNAVAILABLE'},
+    {backend: 'systemd-creds', envelope: false, code: 'NEX_AUTH_ALIAS_NOT_FOUND'},
+    {backend: 'systemd-creds', envelope: true, code: 'NEX_AUTH_STORE_UNAVAILABLE'},
+  ])('explains migration with unavailable systemd-creds ($backend, envelope=$envelope)', async ({backend, envelope, code}) => {
+    const sdk = await seedSdk({...storedUser, access_token: secrets.sdkFallbackAccess,
+      expires_at: Math.floor(Date.now() / 1000) + 3600})
+    const sdkFile = join(sdk.SN_SDK_CREDENTIALS_DIR!, 'credentials.enc')
+    const source = await readFile(sdkFile)
+    const storedEnvelope = JSON.stringify({version: 1, ciphertext: 'synthetic-envelope'})
+    if (envelope) await writeFile(store, storedEnvelope, {mode: 0o600})
+    const result = await nex([...query, '--auth', alias], {...sdk, PATH: directory, SN_CRED_STORE: backend})
+    expect(result.exitCode).toBe(1)
+    const {error} = JSON.parse(result.stdout)
+    expect(error.code).toBe(code)
+    expect(error.message).toContain('Nex now uses the bundled store by default')
+    expect(error.message).toContain('nex auth backend --set file')
+    expect(error.message).toContain('unencrypted owner-only file')
+    expect(error.message).toContain('SN_CRED_STORE_DISABLE=1')
+    if (code === 'NEX_AUTH_STORE_UNAVAILABLE') expect(error.message).not.toContain('nex auth import')
+    expect(instance!.requests).toEqual([])
+    expect(await readFile(sdkFile)).toEqual(source)
+    if (envelope) expect(await readFile(store, 'utf8')).toBe(storedEnvelope)
+    else await expect(readFile(store)).rejects.toMatchObject({code: 'ENOENT'})
   })
 
   it('imports a signed-in SDK user, rotates its grant, and reuses it in separate CLI processes', async () => {

@@ -59,9 +59,12 @@ keeps the instance-hitting `*.integration.test.ts` runs out of it.
 
 ## Key Patterns
 
-- Every non-`auth` command extends `AuthenticatedCommand`, which resolves the
-  credential and constructs a `ServiceNowInstance`. `auth` commands talk to
-  `@sonisoft/sn-credstore` directly instead.
+- Commands that connect to ServiceNow generally extend `AuthenticatedCommand`,
+  which resolves the credential and constructs a `ServiceNowInstance`.
+  `auth open` and `auth browser-session` use core's browser-session API.
+  These connections use the bundled credential store by default.
+  `SN_CRED_STORE_DISABLE=1` selects the SDK store for connections.
+  Auth management commands use `@sonisoft/sn-credstore`.
 - `static enableJsonFlag = true` — most commands support `--json`.
 - **Logging is configured once, in `AuthenticatedCommand.init()`, before any logger
   is created.** Core builds one logger for the whole process, so `configureLogging()`

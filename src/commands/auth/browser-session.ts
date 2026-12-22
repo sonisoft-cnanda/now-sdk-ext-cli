@@ -2,7 +2,7 @@ import {Command, Flags} from '@oclif/core'
 import {createBrowserSession} from '@sonisoft/now-sdk-ext-core'
 
 import {credStoreFlag} from '../../common/cred-store-flag.js'
-import {activateCredentialMode} from '../../common/credential-mode.js'
+import {activateCredentialMode, credentialMigration} from '../../common/credential-mode.js'
 import {silenceSdkLoggers} from '../../common/sdk-logger.js'
 import {writeBrowserSession} from '../../services/browser-session-writer.js'
 
@@ -21,7 +21,14 @@ export default class BrowserSessionCommand extends Command {
     silenceSdkLoggers()
     activateCredentialMode()
 
-    const session = await createBrowserSession({alias: flags.auth})
+    const session = await createBrowserSession({alias: flags.auth}).catch((error: unknown) => {
+      const migration = credentialMigration(error)
+      if (migration && error instanceof Error) {
+        this.error(`${error.message} ${migration.advice}`, {code: migration.code})
+      }
+
+      throw error
+    })
     const path = await writeBrowserSession(session, flags.output, flags.force)
     const metadata = {
       alias: session.alias, createdAt: session.createdAt, instanceUrl: session.instanceUrl,

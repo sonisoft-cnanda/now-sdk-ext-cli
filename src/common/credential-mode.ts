@@ -29,6 +29,24 @@ export function activateCredentialMode(): void {
   coreWithNativeAuth.enableNativeCredentials?.()
 }
 
+export function credentialMigration(error: unknown) {
+  if (!usesNativeCredentials() || !error || typeof error !== 'object' || !('code' in error)) return
+  const {code} = error
+  if (code !== 'NEX_AUTH_ALIAS_NOT_FOUND' && code !== 'NEX_AUTH_STORE_UNAVAILABLE') return
+
+  const guidance = [
+    'Nex now uses the bundled store by default.',
+    'On hosts without systemd-creds, set SN_CRED_STORE=file or clear that override and run ' +
+      '"nex auth backend --set file" to select the unencrypted owner-only file backend.',
+  ]
+  if (code === 'NEX_AUTH_ALIAS_NOT_FOUND') {
+    guidance.push('Import SDK aliases with "nex auth import --from now-sdk" (use "--from keyring" for SDK 4.13 or earlier).')
+  }
+
+  guidance.push('Set SN_CRED_STORE_DISABLE=1 to keep using the SDK store.')
+  return {advice: guidance.join(' '), code}
+}
+
 export async function credentialAlias(explicitAlias: string | undefined): Promise<string> {
   activateCredentialMode()
   if (explicitAlias) return explicitAlias
