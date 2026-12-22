@@ -154,7 +154,7 @@ describe('nex OAuth grants in a headless process', () => {
     }
   })
 
-  async function invoke(nodeArgs: string[], env: NodeJS.ProcessEnv = {}) {
+  async function invoke(nodeArgs: string[], env: NodeJS.ProcessEnv = {}, stdin?: string) {
     const url = instance!.url
     const child = execute(process.execPath, ['--import', loopbackPreload(url), ...nodeArgs], {
       cwd: directory,
@@ -165,7 +165,7 @@ describe('nex OAuth grants in a headless process', () => {
         SN_CRED_STORE: 'file', SN_CRED_STORE_PATH: store, ...env},
       timeout: 15_000,
     })
-    child.child.stdin?.end()
+    child.child.stdin?.end(stdin)
     try {
       return {...await child, exitCode: 0}
     } catch (error) {
@@ -204,6 +204,36 @@ describe('nex OAuth grants in a headless process', () => {
     equal(result.exitCode, 0, result.stdout + result.stderr)
     expect(JSON.parse(result.stdout)).toEqual({table: 'incident', count: 1, records: [row]})
   }
+
+  it('requires an explicit instance even when the password is piped to stdin', async () => {
+    const result = await invoke([bin, 'auth', 'add', '--alias', alias, '--type', 'basic',
+      '--username', 'fixture', '--password-stdin'], {}, 'fabricated-password-stdin\n')
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr).toMatch(/missing 1 required arg[\s\S]*instance/i)
+    expect(result.stdout + result.stderr).not.toContain('fabricated-password-stdin')
+    expect(instance!.requests).toEqual([])
+    await expect(readFile(store)).rejects.toMatchObject({code: 'ENOENT'})
+  })
+
+  it('explains migration for explicit and default SDK-only aliases without falling back', async () => {
+    const sdk = await seedSdk({...storedUser, access_token: secrets.sdkFallbackAccess,
+      expires_at: Math.floor(Date.now() / 1000) + 3600})
+    const sdkFile = join(sdk.SN_SDK_CREDENTIALS_DIR!, 'credentials.enc')
+    const source = await readFile(sdkFile)
+    for (const args of [query, [...query, '--auth', alias]]) {
+      const result = await nex(args, sdk)
+      expect(result.exitCode).not.toBe(0)
+      const {error} = JSON.parse(result.stdout)
+      expect(error.code).toBe('NEX_AUTH_ALIAS_NOT_FOUND')
+      expect(error.message).toContain('nex auth import --from now-sdk')
+      expect(error.message).toContain('--from keyring')
+      expect(error.message).toContain('SN_CRED_STORE_DISABLE=1')
+    }
+
+    expect(instance!.requests).toEqual([])
+    await expect(readFile(store)).rejects.toMatchObject({code: 'ENOENT'})
+    expect(await readFile(sdkFile)).toEqual(source)
+  })
 
   it('imports a signed-in SDK user, rotates its grant, and reuses it in separate CLI processes', async () => {
     const sdk = await seedSdk()

@@ -4,7 +4,7 @@ import {credStoreFlag} from '../../common/cred-store-flag.js'
 import {CredentialStoreCommand} from '../../common/credential-store-cli.js'
 
 export default class AuthAdd extends CredentialStoreCommand {
-  static args = {instance: Args.string({description: 'Instance name or HTTPS origin', required: true})}
+  static args = {instance: Args.string({description: 'Instance name or HTTPS origin', ignoreStdin: true, required: true})}
   static description = 'Sign in to an instance, save the credential in the bundled store, and make its alias the default.'
   static examples = [
     {command: '<%= config.bin %> <%= command.id %> dev12345 --alias dev --type oauth', description: 'Sign in interactively with OAuth'},

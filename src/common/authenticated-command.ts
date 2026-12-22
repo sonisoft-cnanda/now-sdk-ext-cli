@@ -286,7 +286,12 @@ protected instance!:ServiceNowInstance;
     this.authLogger.warn('Credential lookup failed.', {alias, code: typeof code === 'string' ? code : undefined});
     // Keep core's code (NEX_AUTH_STORE_UNAVAILABLE, NEX_AUTH_ALIAS_NOT_FOUND, ...):
     // it is what a --json caller branches on, and the message alone cannot carry it.
-    this.error(detail, {code: typeof code === 'string' ? code : undefined, suggestions});
+    // Keep this advice in the message too, since JSON clients may only read error.message.
+    const migration = usesNativeCredentials() && code === 'NEX_AUTH_ALIAS_NOT_FOUND'
+      ? ' Nex now uses the bundled store by default. Import SDK aliases with "nex auth import --from now-sdk" ' +
+        '(use "--from keyring" for SDK 4.13 or earlier), or set SN_CRED_STORE_DISABLE=1 to use the SDK store.'
+      : '';
+    this.error(detail + migration, {code: typeof code === 'string' ? code : undefined, suggestions});
   }
 }
 

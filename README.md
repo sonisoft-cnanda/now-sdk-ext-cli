@@ -181,6 +181,11 @@ nex auth add dev12345 --alias dev --type basic --username svc_nex \
 
 #### Import existing SDK aliases
 
+**Upgrading from an earlier release?** Nex now uses the bundled store by
+default. Your SDK aliases stay in the SDK store until you import them.
+To keep using the SDK store for connections, set `SN_CRED_STORE_DISABLE=1`.
+The `nex auth` commands still manage the bundled store.
+
 Run the import where your existing credential store can be unlocked. Use
 `--from now-sdk` for the encrypted SDK 4.14+ store and `--from keyring` for SDK
 4.13 or earlier. Preview the import before copying aliases.
