@@ -116,6 +116,92 @@ const show = (value: unknown): string => {
   return text.length > VALUE_MAX ? `${text.slice(0, VALUE_MAX)}… (${text.length} chars)` : text
 }
 
+/** What a supplied test input value is replaced with in a test outcome. */
+export const HIDDEN_INPUT = '[hidden: --inputs value]'
+
+/** A test outcome without the inputs it echoes, with supplied input values masked (see {@link hideTestInputs}). */
+export type FlowTestReport = Omit<FlowTestOutcome, 'inputs'>
+
+const isDeepEqual = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false
+  const left = Object.keys(a)
+  const right = Object.keys(b)
+  return left.length === right.length
+    && left.every(key => Object.hasOwn(b, key) && isDeepEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
+}
+
+/** Every non-empty string inside a value, at any depth. */
+const stringsIn = (value: unknown, into: Set<string>): Set<string> => {
+  if (typeof value === 'string') {
+    if (value) into.add(value)
+  } else if (value !== null && typeof value === 'object') {
+    for (const item of Object.values(value)) stringsIn(item, into)
+  }
+
+  return into
+}
+
+/**
+ * The one projection of a test outcome that nex prints and returns. It drops `inputs`, and because core sends the
+ * inputs as `outputMap` and accepts an `outputMap` the instance echoes back as outputs, and forwards the instance's
+ * error text verbatim, it also masks the supplied values:
+ *
+ * - an output value (at any depth) deep-equal to a supplied top-level input value is replaced by {@link HIDDEN_INPUT};
+ * - every string supplied anywhere in the inputs is replaced wherever it appears verbatim (also in its JSON-escaped
+ *   form) inside output strings, `errorMessage`, `execution.errorMessage`, `contextReadError` and `outputsReadError`.
+ *
+ * Unrelated outputs are kept. A value the instance transforms (re-encodes, truncates, splits) is not recognised.
+ */
+export function hideTestInputs(outcome: FlowTestOutcome, inputs: Record<string, unknown>): FlowTestReport {
+  const values = Object.values(inputs)
+  const needles = [...stringsIn(inputs, new Set())].flatMap(text => {
+    const escaped = JSON.stringify(text).slice(1, -1)
+    return escaped === text ? [text] : [text, escaped]
+  }).sort((a, b) => b.length - a.length)
+  const maskText = (text: string): string => {
+    let result = text
+    for (const needle of needles) result = result.replaceAll(needle, HIDDEN_INPUT)
+    return result
+  }
+
+  const maskValue = (value: unknown): unknown => {
+    if (values.some(input => isDeepEqual(value, input))) return HIDDEN_INPUT
+    if (typeof value === 'string') return maskText(value)
+    if (Array.isArray(value)) return value.map(item => maskValue(item))
+    if (value !== null && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskValue(item)]))
+    }
+
+    return value
+  }
+
+  const report: Partial<FlowTestOutcome> = {...outcome}
+  delete report.inputs
+  if (outcome.outputs) report.outputs = maskValue(outcome.outputs) as Record<string, unknown>
+  for (const key of ['errorMessage', 'contextReadError', 'outputsReadError'] as const) {
+    const text = outcome[key]
+    if (typeof text === 'string') report[key] = maskText(text)
+  }
+
+  if (outcome.execution && typeof outcome.execution.errorMessage === 'string') {
+    report.execution = {...outcome.execution, errorMessage: maskText(outcome.execution.errorMessage)}
+  }
+
+  return report as FlowTestReport
+}
+
+/** The Passed: line of a test outcome. With --wait a pass the run context did not confirm is not claimed. */
+function testPassed(outcome: FlowTestReport, waited: boolean): string {
+  if (waited && outcome.passed === true && (outcome.timedOut || outcome.contextReadError)) {
+    return 'Passed: not confirmed (the dispatch reported a pass, but the run context could not be read).'
+  }
+
+  if (outcome.passed !== undefined) return `Passed: ${outcome.passed}`
+  return waited ? 'Passed: not known (the run was not seen to finish, or its context could not be read).'
+    : 'Passed: not known yet (pass --wait to wait for the run).'
+}
+
 const COUNT_LABELS: Record<keyof FlowOwnedCounts, string> = {
   actionInstances: 'action instances', logicInstances: 'logic instances', snapshots: 'snapshots', stages: 'stages',
   triggerInstances: 'trigger instances', variables: 'variables', versions: 'versions',
@@ -391,7 +477,8 @@ export class FlowAuthoringDisplayService {
     ]
   }
 
-  test(outcome: FlowTestOutcome, waited = false): string[] {
+  /** Prints a {@link hideTestInputs} projection: never pass a raw outcome, its outputs may echo the inputs. */
+  test(outcome: FlowTestReport, waited = false): string[] {
     const lines = [
       `${outcome.flow ? `${outcome.flow.type} "${clean(outcome.flow.name)}" (${outcome.flow.sysId})` : 'Flow'}: ${outcome.success ? 'test dispatched' : 'test not accepted'}`
         + `${outcome.contextId ? `, context ${outcome.contextId}` : ''}`,
@@ -406,13 +493,7 @@ export class FlowAuthoringDisplayService {
     if (outcome.timedOut) lines.push('WARNING: stopped waiting at --timeout; the run was not cancelled.')
     if (outcome.contextReadError) lines.push(`WARNING: ${clean(outcome.contextReadError)}`)
     if (outcome.outputs) for (const [name, value] of Object.entries(outcome.outputs)) lines.push(`  output ${clean(name)}: ${show(value)}`)
-    let passed = `Passed: ${outcome.passed}`
-    if (outcome.passed === undefined) {
-      passed = waited ? 'Passed: not known (the run was not seen to finish, or its context could not be read).'
-        : 'Passed: not known yet (pass --wait to wait for the run).'
-    }
-
-    lines.push(passed)
+    lines.push(testPassed(outcome, waited))
     return lines
   }
 

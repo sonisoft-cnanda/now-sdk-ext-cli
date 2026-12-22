@@ -104,8 +104,12 @@ interrupted command), release it with `nex flow unlock --flow <sys_id> --confirm
 Every command takes `--json` and prints one JSON document: core's result, with large payloads (definitions,
 raw responses, patch documents) left out unless `--full`. Exit code 1 means: the flow was not created, a health
 check is not ok, a test run did not pass (with `--wait`: was not seen to pass, including a timeout or an
-unreadable run context), an activation entry failed, or a settings write was not verified. `test-record` never
-returns or prints the `--inputs` values it sent. `settings` without a level returns `{target, setting}`, with
+unreadable run context, even when the dispatch answer reported a pass), an activation entry failed, or a
+settings write was not verified. `test-record` does not return or print the `--inputs` it sent; because the
+instance can echo them back, an output equal to a supplied input value, and any supplied input string that
+appears verbatim (or JSON-escaped) in an output or in error text, is shown as `[hidden: --inputs value]`. A
+value the instance re-encodes, truncates or splits is not recognised. A flag error when `--inputs` was given
+is reported without the original parser message or argv. `settings` without a level returns `{target, setting}`, with
 `setting` null when the target has no settings row.
 Errors carry a `code` (for example `flow_published`, `lock_refused`, `update_set_mismatch`,
 `confirmation_mismatch`) and suggestions.
