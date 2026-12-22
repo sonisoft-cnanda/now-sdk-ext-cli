@@ -107,8 +107,10 @@ check is not ok, a test run did not pass (with `--wait`: was not seen to pass, i
 unreadable run context, even when the dispatch answer reported a pass), an activation entry failed, or a
 settings write was not verified. `test-record` does not return or print the `--inputs` it sent; because the
 instance can echo them back, an output equal to a supplied input value, and any supplied input string that
-appears verbatim (or JSON-escaped) in an output or in error text, is shown as `[hidden: --inputs value]`. A
-value the instance re-encodes, truncates or splits is not recognised. A flag error when `--inputs` was given
+appears verbatim (or JSON-escaped) in an output, an output name or error text, is shown as
+`[hidden: --inputs value]` (a hidden output name is numbered when it would repeat one). Input strings shorter
+than 4 characters are hidden only where a whole text equals one, and empty values never match. A value the
+instance re-encodes, truncates or splits is not recognised. A flag error when `--inputs` was given
 is reported without the original parser message or argv. `settings` without a level returns `{target, setting}`, with
 `setting` null when the target has no settings row.
 Errors carry a `code` (for example `flow_published`, `lock_refused`, `update_set_mismatch`,

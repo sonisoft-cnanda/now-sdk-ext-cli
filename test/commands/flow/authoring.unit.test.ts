@@ -515,6 +515,50 @@ describe('nex flow test-record', () => {
     expect(report.errorMessage).toBe('got "[hidden: --inputs value]"')
   })
 
+  it('masks output keys that are or contain an input value, at every depth, keeping keys unique', async () => {
+    const SECRET = 'sentinel-123'
+    const outputs = {[`${SECRET}-b`]: 2, [SECRET]: 1, data: {[SECRET]: true, keep: 'k', [`x ${SECRET}`]: false}, plain: 3}
+    jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({dispatched: true, outputs, passed: true, status: 'completed',
+      success: true})
+    const json = await cli(FlowTestRecord, ['-f', FLOW, '-i', JSON.stringify({token: SECRET}), '--json'])
+    expect(json.stdout).not.toContain(SECRET)
+    expect((JSON.parse(json.stdout) as {outputs: unknown}).outputs).toEqual({
+      '[hidden: --inputs value]': 2, '[hidden: --inputs value] 2': 1, data: {'[hidden: --inputs value]': true,
+        '[hidden: --inputs value] 2': false, keep: 'k'}, plain: 3})
+    const text = await cli(FlowTestRecord, ['-f', FLOW, '-i', JSON.stringify({token: SECRET})])
+    expect(text.stdout + text.stderr).not.toContain(SECRET)
+    expect(text.stdout).toContain('output [hidden: --inputs value] 2: 1')
+    expect(text.stdout).toContain('output plain: 3')
+    const {hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
+    // A key that is already the marker is kept, and a masked key is numbered past it.
+    expect(hideTestInputs({outputs: {'[hidden: --inputs value]': 1, [SECRET]: 2}, success: true}, {token: SECRET}).outputs)
+      .toEqual({'[hidden: --inputs value]': 1, '[hidden: --inputs value] 2': 2})
+  })
+
+  it('keeps the outputs map an object, and does not match empty values', async () => {
+    const {hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
+    expect(hideTestInputs({outputs: {}, success: true}, {options: {}}).outputs).toEqual({})
+    expect(hideTestInputs({outputs: {a: {}, b: [], c: ''}, success: true}, {e: '', l: [], o: {}}).outputs).toEqual({a: {}, b: [], c: ''})
+    expect(hideTestInputs({outputs: {a: 1}, success: true}, {a: 1}).outputs).toEqual({a: '[hidden: --inputs value]'})
+    expect(hideTestInputs({outputs: {opts: {deep: [1, 'x']}, other: {deep: [1]}}, success: true}, {options: {deep: [1, 'x']}}).outputs)
+      .toEqual({opts: '[hidden: --inputs value]', other: {deep: [1]}})
+    jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({dispatched: true, outputs: {}, passed: true, status: 'completed',
+      success: true})
+    const text = await cli(FlowTestRecord, ['-f', FLOW, '-i', '{"options":{}}'])
+    expect(text.stdout).not.toContain('output ')
+  })
+
+  it('masks in one pass over the original text, and short values only where a whole text equals one', async () => {
+    const {HIDDEN_INPUT, hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
+    const long = 'a hidden value'.repeat(200)
+    const report = hideTestInputs({errorMessage: long, outputs: {short: 'e', text: 'see here'}, success: false},
+      {a: 'e', b: 'd', c: 'i', h: 'hidden', n: '[hid'})
+    expect(report.errorMessage).toBe(`a ${HIDDEN_INPUT} value`.repeat(200))
+    expect(report.outputs).toEqual({short: HIDDEN_INPUT, text: 'see here'})
+    expect(hideTestInputs({errorMessage: 'xx-abcd-abcdef-yy', success: false}, {a: 'abcd', b: 'abcdef'}).errorMessage)
+      .toBe(`xx-${HIDDEN_INPUT}-${HIDDEN_INPUT}-yy`)
+  })
+
   it('with --wait, a pass the dispatch reported is not confirmed when the context could not be read', async () => {
     jest.spyOn(FlowRecordTester.prototype, 'testFlowWithRecord').mockResolvedValue({contextId: CTX,
       contextReadError: 'every context read failed', dispatched: true, passed: true, status: 'completed', success: true, timedOut: true})

@@ -142,43 +142,92 @@ const stringsIn = (value: unknown, into: Set<string>): Set<string> => {
   return into
 }
 
+/** An empty string, object or array: never treated as matching an output, it would match unrelated ones. */
+const isEmptyValue = (value: unknown): boolean => value === ''
+  || (value !== null && typeof value === 'object' && Object.keys(value).length === 0)
+
+/**
+ * Shorter supplied strings are masked only where a whole text equals one: masking them inside text would hide
+ * unrelated characters (a one-letter value would mark every occurrence of that letter).
+ */
+export const HIDDEN_INPUT_MIN_SUBSTRING = 4
+
 /**
  * The one projection of a test outcome that nex prints and returns. It drops `inputs`, and because core sends the
  * inputs as `outputMap` and accepts an `outputMap` the instance echoes back as outputs, and forwards the instance's
  * error text verbatim, it also masks the supplied values:
  *
- * - an output value (at any depth) deep-equal to a supplied top-level input value is replaced by {@link HIDDEN_INPUT};
- * - every string supplied anywhere in the inputs is replaced wherever it appears verbatim (also in its JSON-escaped
- *   form) inside output strings, `errorMessage`, `execution.errorMessage`, `contextReadError` and `outputsReadError`.
+ * - an output value (at any depth, but not the outputs map itself) deep-equal to a supplied top-level input value is
+ *   replaced by {@link HIDDEN_INPUT}; empty strings, objects and arrays are never treated as a match;
+ * - a text equal to a string supplied anywhere in the inputs is replaced by {@link HIDDEN_INPUT}, and every such string
+ *   of at least {@link HIDDEN_INPUT_MIN_SUBSTRING} characters is replaced wherever it appears verbatim (also in its
+ *   JSON-escaped form) inside output strings, `errorMessage`, `execution.errorMessage`, `contextReadError` and
+ *   `outputsReadError`. Matching is one pass over the original text, longest string first, so an inserted marker is
+ *   never matched again;
+ * - an output key (at any depth) equal to or containing such a string is replaced by {@link HIDDEN_INPUT}, numbered
+ *   (`[hidden: --inputs value] 2`, ...) where that would repeat a key of the same object.
  *
  * Unrelated outputs are kept. A value the instance transforms (re-encodes, truncates, splits) is not recognised.
  */
 export function hideTestInputs(outcome: FlowTestOutcome, inputs: Record<string, unknown>): FlowTestReport {
-  const values = Object.values(inputs)
-  const needles = [...stringsIn(inputs, new Set())].flatMap(text => {
-    const escaped = JSON.stringify(text).slice(1, -1)
-    return escaped === text ? [text] : [text, escaped]
-  }).sort((a, b) => b.length - a.length)
+  const values = Object.values(inputs).filter(input => !isEmptyValue(input))
+  const strings = stringsIn(inputs, new Set())
+  const needles = [...new Set([...strings].flatMap(text => [text, JSON.stringify(text).slice(1, -1)]))]
+    .filter(needle => needle.length >= HIDDEN_INPUT_MIN_SUBSTRING)
+    .sort((a, b) => b.length - a.length)
   const maskText = (text: string): string => {
-    let result = text
-    for (const needle of needles) result = result.replaceAll(needle, HIDDEN_INPUT)
-    return result
+    if (strings.has(text)) return HIDDEN_INPUT
+    let result = ''
+    let kept = 0
+    let at = 0
+    while (at < text.length) {
+      const needle = needles.find(candidate => text.startsWith(candidate, at))
+      if (needle === undefined) {
+        at++
+      } else {
+        result += text.slice(kept, at) + HIDDEN_INPUT
+        at += needle.length
+        kept = at
+      }
+    }
+
+    return kept === 0 ? text : result + text.slice(kept)
+  }
+
+  const maskEntries = (map: object): Record<string, unknown> => {
+    const entries = Object.entries(map)
+    const used = new Set<string>()
+    const keys = entries.map(([key]) => {
+      const hidden = maskText(key) !== key
+      if (!hidden) used.add(key)
+      return hidden
+    })
+    const masked: Record<string, unknown> = {}
+    for (const [index, [key, item]] of entries.entries()) {
+      let name = key
+      if (keys[index]) {
+        name = HIDDEN_INPUT
+        for (let n = 2; used.has(name); n++) name = `${HIDDEN_INPUT} ${n}`
+        used.add(name)
+      }
+
+      masked[name] = maskValue(item)
+    }
+
+    return masked
   }
 
   const maskValue = (value: unknown): unknown => {
     if (values.some(input => isDeepEqual(value, input))) return HIDDEN_INPUT
     if (typeof value === 'string') return maskText(value)
     if (Array.isArray(value)) return value.map(item => maskValue(item))
-    if (value !== null && typeof value === 'object') {
-      return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskValue(item)]))
-    }
-
+    if (value !== null && typeof value === 'object') return maskEntries(value)
     return value
   }
 
-  const report: Partial<FlowTestOutcome> = {...outcome}
+  const report: FlowTestReport & Pick<Partial<FlowTestOutcome>, 'inputs'> = {...outcome}
   delete report.inputs
-  if (outcome.outputs) report.outputs = maskValue(outcome.outputs) as Record<string, unknown>
+  if (outcome.outputs) report.outputs = maskEntries(outcome.outputs)
   for (const key of ['errorMessage', 'contextReadError', 'outputsReadError'] as const) {
     const text = outcome[key]
     if (typeof text === 'string') report[key] = maskText(text)
@@ -188,7 +237,7 @@ export function hideTestInputs(outcome: FlowTestOutcome, inputs: Record<string, 
     report.execution = {...outcome.execution, errorMessage: maskText(outcome.execution.errorMessage)}
   }
 
-  return report as FlowTestReport
+  return report
 }
 
 /** The Passed: line of a test outcome. With --wait a pass the run context did not confirm is not claimed. */

@@ -15,8 +15,9 @@ scratch record. The flow does not have to be published. --wait follows the run u
 passes (the run is never cancelled). Exit code 1 when the test was not accepted or the run did not pass;
 with --wait also when the run was not seen to pass (timeout, or its context could not be read, even if the
 dispatch reported a pass). The --inputs are sent but not printed or returned: an output equal to an input
-value, and any input string appearing verbatim in an output or error text, is shown as
-"[hidden: --inputs value]". A value the instance re-encodes or splits is not recognised.
+value, and any input string appearing verbatim in an output, output name or error text, is shown as
+"[hidden: --inputs value]" (strings under 4 characters only where a whole text equals one). A value the
+instance re-encodes or splits is not recognised.
 Needs write and execute: --read-only and --deny-execute refuse it.`
   static examples = [
     '<%= config.bin %> <%= command.id %> --flow "P1 incident note" --record 0123456789abcdef0123456789abcdef --wait --auth dev',
