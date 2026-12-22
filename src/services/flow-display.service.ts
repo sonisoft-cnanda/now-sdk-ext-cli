@@ -1,5 +1,7 @@
 import type { ActionDefinitionResult, FlowArtifactDefinitionResult, FlowContextDetailsResult, FlowLogResult } from '@sonisoft/now-sdk-ext-core'
 
+import { mayHaveMore } from '../common/list-paging.js'
+
 export interface FlowCopyResult {
   errorCode?: number;
   errorMessage?: string;
@@ -361,9 +363,11 @@ export class FlowDisplayService {
     return lines;
   }
 
-  formatLogsResult(result: FlowLogResult, jsonOutput: boolean): string[] {
+  formatLogsResult(result: FlowLogResult, jsonOutput: boolean, options: {limit?: number; order?: 'asc' | 'desc'} = {}): string[] {
+    // Core returns no total, so a read that came back full is the only sign that the run wrote more.
+    const more = result.success && mayHaveMore(result.entries.length, options.limit);
     if (jsonOutput) {
-      return [JSON.stringify(result, null, 2)];
+      return [JSON.stringify({ ...result, ...(options.limit === undefined ? {} : { limit: options.limit, more }) }, null, 2)];
     }
 
     const lines: string[] = [];
@@ -385,6 +389,12 @@ export class FlowDisplayService {
         const ts = entry.createdOn ? ` [${entry.createdOn}]` : '';
         lines.push(`  [${idx + 1}] ${level} | ${action} | ${entry.message}${ts}`);
       }
+    }
+
+    if (more) {
+      const other = options.order === 'desc' ? 'the oldest are not shown' : 'the newest are not shown; --order desc shows them first';
+      lines.push("");
+      lines.push(`  Stopped at --limit ${options.limit}; the run may have more entries (${other}). Raise --limit to see them.`);
     }
 
     if (result.errorMessage) {

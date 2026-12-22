@@ -22,8 +22,10 @@ static description = 'Searches the code fields of the tables in the instance\'s 
     '--table needs --search-group and is refused without it. --search-group takes the name of a group, as nex ' +
     'search groups lists them. With no --scope every application scope is searched; with no --search-group the ' +
     'instance chooses the group.\n\n' +
-    '--limit is the maximum number of results and is sent with every search. It has no default: when omitted, no ' +
-    'limit is sent and the instance applies its own.\n\n' +
+    '--limit is the maximum number of records and is sent with every search. It has no default: when omitted, no ' +
+    'limit is sent and the instance applies its own. The search reports no total and has no --offset: when it ' +
+    'returns --limit records or more, the text ends with a line saying more may match; --json is the array of ' +
+    'results, one for each field that matched, so a record can count more than once.\n\n' +
     'Text output shows, for each result, the name, the table, the field, the number of matching lines and the first ' +
     'matching line with its line number, cut at 200 characters. --json has every matching line, as an array of ' +
     'results.'
@@ -48,7 +50,7 @@ static examples = [
 static flags = {
     'limit': Flags.integer({
       char: 'l',
-      description: 'Maximum number of results, 1 or more. No default: when omitted the instance applies its own limit',
+      description: 'Maximum number of records, 1 or more. No default: when omitted the instance applies its own limit',
       required: false,
     }),
     'scope': Flags.string({
@@ -159,7 +161,7 @@ static summary = 'Search the text of scripts on the instance (code search). It d
       this.log(`Searching for "${flags.term}"${where.length > 0 ? ` (${where.join(', ')})` : ''}...`)
       const results = await codeSearch.search(options)
 
-      const lines = displayService.formatSearchResults(results, jsonOutput)
+      const lines = displayService.formatSearchResults(results, jsonOutput, {limit: flags.limit})
       for (const line of lines) {
         jsonOutput ? console.log(line) : this.log(line)
       }

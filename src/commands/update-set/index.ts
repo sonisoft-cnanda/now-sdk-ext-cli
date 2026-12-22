@@ -11,8 +11,10 @@ export class UpdateSet extends AuthenticatedCommand<typeof UpdateSet> {
   static args = {
   }
   static description = 'Returns up to --limit update sets (20 by default) from sys_update_set, each with its name, state and ' +
-    'sys_id. No ordering is applied: add ^ORDERBYDESCsys_created_on to --query for newest first. Nothing in ' +
-    'the output says whether more sets matched, so raise --limit if you receive exactly that many.\n\n' +
+    'sys_id. No ordering is applied: add ^ORDERBYDESCsys_created_on to --query for newest first.\n\n' +
+    'The total number of matching sets is not reported, and there is no --offset. A result that reaches --limit ' +
+    'says that more sets may match, under the list and as more in --json: raise --limit, or narrow --query. In ' +
+    '--json, total is the number returned, not the number that match.\n\n' +
     'States are stored in lower case: filter with state=in progress or state=complete. The application of a ' +
     'set is not shown; nex update-set current shows it for the current set, and nex query on sys_update_set ' +
     'returns any column.'
@@ -33,7 +35,8 @@ export class UpdateSet extends AuthenticatedCommand<typeof UpdateSet> {
   static flags = {
     'limit': Flags.integer({
       default: 20,
-      description: 'Maximum number of update sets to return',
+      description: 'Maximum number of update sets to return, 1 or more. Default 20',
+      min: 1,
       required: false,
     }),
     'query': Flags.string({
@@ -45,7 +48,7 @@ export class UpdateSet extends AuthenticatedCommand<typeof UpdateSet> {
 static guide: CommandGuide = {
     effect: 'read',
     keywords: ['update sets', 'sys_update_set', 'local update sets', 'captured changes'],
-    output: '{total, updateSets[{name, state, sys_id}]}',
+    output: '{total, limit, more, updateSets[{name, state, sys_id}]}: total is the number returned; more is true when the read stopped at --limit',
     seeAlso: ['update-set current', 'update-set inspect', 'update-set create'],
     useFor: [
       'finding an update set and its sys_id by name or state',
@@ -74,7 +77,7 @@ static summary = 'List update sets with their name, state and sys_id, filtered b
       })
 
       const sets = Array.isArray(results) ? results : []
-      const lines = displayService.formatUpdateSetList(sets, (flags.json ?? false) ?? false)
+      const lines = displayService.formatUpdateSetList(sets, flags.json ?? false, {limit: flags.limit})
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line)
       }

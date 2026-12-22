@@ -13,7 +13,10 @@ export class FlowLogs extends AuthenticatedCommand<typeof FlowLogs> {
   static description = 'Returns up to --limit entries (100 by default) from sys_flow_log for the run, in execution order with ' +
     'the oldest first; --order desc reverses it. Each entry has its level, the action it came from, the ' +
     'message and the time. This is where error messages, step log output and cancellation reasons are ' +
-    'written. Nothing says whether more entries exist beyond --limit.\n\n' +
+    'written.\n\n' +
+    'The instance does not report how many entries the run has in all, and there is no --offset. A read that ' +
+    'reaches --limit says that more entries may exist, under the list and as more in --json: raise --limit, or ' +
+    'use --order desc for the newest.\n\n' +
     'The text output names the level (ERROR, WARN, INFO, DEBUG); --json keeps the stored number: 2 error, 1 ' +
     'warning, 0 information, -1 debug. A run can have no entries: a simple run that succeeded, or one whose ' +
     'flow reporting level is off. It is a Table API read, so it works under --read-only.'
@@ -39,9 +42,10 @@ export class FlowLogs extends AuthenticatedCommand<typeof FlowLogs> {
     }),
     'limit': Flags.integer({
       char: 'l',
-      description: 'Maximum number of log entries to return',
+      description: 'Maximum number of log entries to return, 1 or more. Default 100',
       required: false,
       default: 100,
+      min: 1,
     }),
     'order': Flags.option({
       char: 'o',
@@ -94,7 +98,7 @@ export class FlowLogs extends AuthenticatedCommand<typeof FlowLogs> {
         orderDirection: flags.order,
       });
 
-      const lines = displayService.formatLogsResult(result, flags.json);
+      const lines = displayService.formatLogsResult(result, flags.json, {limit: flags.limit, order: flags.order});
       for (const line of lines) {
         flags.json ? console.log(line) : this.log(line);
       }

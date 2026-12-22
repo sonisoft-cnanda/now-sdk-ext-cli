@@ -1,5 +1,7 @@
 import type {ClusterTransaction} from '@sonisoft/now-sdk-ext-core'
 
+import {mayHaveMore} from '../common/list-paging.js'
+
 const columns = [
   {header: 'SYS_ID', key: 'sys_id', width: 32},
   {header: 'NODE', key: 'node_id', width: 20},
@@ -21,7 +23,7 @@ function fit(value: unknown, width: number, truncate = true): string {
 }
 
 export class TransactionDisplayService {
-  formatTransactions(transactions: ClusterTransaction[]): string[] {
+  formatTransactions(transactions: ClusterTransaction[], options: {limit?: number} = {}): string[] {
     if (transactions.length === 0) return ['No active transactions found.']
 
     const lines = [
@@ -32,6 +34,10 @@ export class TransactionDisplayService {
     for (const transaction of transactions) {
       const cells = columns.map(({key, width}) => fit(transaction[key], width, key !== 'sys_id'))
       lines.push(`${cells.join('  ')}  ${clean(transaction.url)}`)
+    }
+
+    if (mayHaveMore(transactions.length, options.limit)) {
+      lines.push(`Stopped at --limit ${options.limit}; more transactions may be running. Raise --limit, or narrow the list with --query.`)
     }
 
     return lines

@@ -452,9 +452,9 @@ describe('QueryDisplayService', () => {
 
       it('in the JSON document, as limit and limitReached, with the query that was sent', () => {
         const query = 'sys_created_on>=2026-12-21 02:45:00^ORDERBYDESCsys_created_on'
-        expect(JSON.parse(service.formatSyslogResults(stored, true, { limit: 2, query })[0])).toEqual({ count: 2, limit: 2, limitReached: true, query, records: stored })
-        expect(JSON.parse(service.formatSyslogResults(stored, true, { limit: 100, query })[0])).toEqual({ count: 2, limit: 100, limitReached: false, query, records: stored })
-        expect(JSON.parse(service.formatSyslogResults([], true, { limit: 100, query })[0])).toEqual({ count: 0, limit: 100, limitReached: false, query, records: [] })
+        expect(JSON.parse(service.formatSyslogResults(stored, true, { limit: 2, query })[0])).toEqual({ count: 2, limit: 2, limitReached: true, more: true, query, records: stored })
+        expect(JSON.parse(service.formatSyslogResults(stored, true, { limit: 100, query })[0])).toEqual({ count: 2, limit: 100, limitReached: false, more: false, query, records: stored })
+        expect(JSON.parse(service.formatSyslogResults([], true, { limit: 100, query })[0])).toEqual({ count: 0, limit: 100, limitReached: false, more: false, query, records: [] })
       })
 
       it('leaves the document as it was when no limit is passed', () => {

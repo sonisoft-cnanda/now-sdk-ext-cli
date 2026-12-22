@@ -31,20 +31,41 @@ export class QueryDisplayService {
   /**
    * Format app search results for display.
    * Returns lines for console output, or JSON string if jsonOutput is true.
+   *
+   * With a page, where it sits and whether more applications match: as data in JSON (more, total, next), and in
+   * the text as a count and the command for the next page.
    */
-  formatAppResults(apps: any[], searchTerm: string, jsonOutput: boolean, options: {total?: number} = {}): string[] {
+  formatAppResults(apps: any[], searchTerm: string, jsonOutput: boolean, options: {next?: string; page?: Page; total?: number} = {}): string[] {
+    const {page} = options;
     if (jsonOutput) {
-      return [JSON.stringify({ apps, count: apps.length, search: searchTerm }, null, 2)];
+      return [JSON.stringify({
+        apps, count: apps.length, search: searchTerm,
+        ...(page ? {
+          limit: page.limit, more: page.more, offset: page.offset, ...(page.total === undefined ? {} : {total: page.total}),
+          ...(page.more && options.next ? {next: {command: options.next, offset: page.nextOffset}} : {}),
+        } : {}),
+      }, null, 2)];
     }
 
     const lines: string[] = [];
 
     if (apps.length === 0) {
+      // Past the end, or a page of applications this user may not read: the total says which.
+      if (page && page.total !== undefined && page.total > 0) {
+        lines.push(`\nNo applications on this page (--offset ${page.offset}); "${searchTerm}" matches ${page.total} in all.`);
+        if (page.more && options.next) lines.push(`  Next page: ${options.next}`);
+        return lines;
+      }
+
       lines.push(`\nNo applications found matching "${searchTerm}".`);
       return lines;
     }
 
-    lines.push(`\nApplication Search: "${searchTerm}" (${counted(apps.length, options.total, 'result')})`);
+    // "results 21-40 of 59" on a page after the first; "20 of 59 results" on the first.
+    const span = page && page.total !== undefined && page.offset > 0
+      ? `results ${page.offset + 1}-${page.offset + apps.length} of ${page.total}`
+      : counted(apps.length, options.total, 'result');
+    lines.push(`\nApplication Search: "${searchTerm}" (${span})`);
     lines.push("  " + "\u2500".repeat(90));
     lines.push(
       "  " +
@@ -74,6 +95,15 @@ export class QueryDisplayService {
     }
 
     lines.push("  " + "\u2500".repeat(90));
+
+    if (page?.more) {
+      const rest = page.total === undefined
+        ? 'More applications may match'
+        : `${page.total - page.offset - apps.length} more of ${page.total} matching applications are not on this page`;
+      lines.push(`  ${rest}. Next page: ${options.next ?? `--offset ${page.nextOffset}`}`);
+    } else if (page && page.offset > 0) {
+      lines.push(`  This is the last page: no applications after ${page.offset + apps.length}${page.total === undefined ? '' : ` of ${page.total}`}.`);
+    }
 
     return lines;
   }
@@ -171,7 +201,8 @@ export class QueryDisplayService {
     if (jsonOutput) {
       return [JSON.stringify({
         count: records.length,
-        ...(options.limit === undefined ? {} : { limit: options.limit, limitReached }),
+        // `more` is the key every list command uses for "more may match"; limitReached says the same, and stays.
+        ...(options.limit === undefined ? {} : { limit: options.limit, limitReached, more: limitReached }),
         ...(options.query === undefined ? {} : { query: options.query }),
         records,
       }, null, 2)];
@@ -219,10 +250,6 @@ export class QueryDisplayService {
     return lines;
   }
 
-  /**
-   * Format generic table query results for display.
-   * Returns lines for console output, or JSON string if jsonOutput is true.
-   */
   formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {fields?: string; limit?: number; next?: string; page?: Page; total?: number} = {}): string[] {
     const {page} = options
     if (jsonOutput) {
@@ -317,4 +344,9 @@ export class QueryDisplayService {
 
     return lines;
   }
+
+  /**
+   * Format generic table query results for display.
+   * Returns lines for console output, or JSON string if jsonOutput is true.
+   */
 }

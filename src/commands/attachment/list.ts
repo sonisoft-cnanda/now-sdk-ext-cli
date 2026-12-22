@@ -11,10 +11,13 @@ export class List extends AuthenticatedCommand<typeof List> {
   static args = {
   }
 static description = 'Returns the sys_attachment records of one record, named by --table and --record-id (its sys_id, not its ' +
-    'number). At most --limit are returned, in no particular order, and nothing in the output says whether more exist.\n\n' +
+    'number). At most --limit are returned (20 by default), in no particular order. The instance does not report ' +
+    'how many the record has in all and there is no --offset, so a result that reaches --limit says that more ' +
+    'may exist, under the list and as more in --json: raise --limit to see them.\n\n' +
     'This is metadata only: the contents of the files are not downloaded.\n\n' +
     'Text output shows the file name, sys_id, content type and size in bytes of each. --json returns ' +
-    '{attachments[], total}: total is the number returned, and each attachment is the whole sys_attachment record.'
+    '{attachments[], total, limit, more}: total is the number returned, not the number the record has, and each ' +
+    'attachment is the whole sys_attachment record.'
 static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --table incident --record-id abc123',
@@ -28,7 +31,8 @@ static examples = [
 static flags = {
     'limit': Flags.integer({
       default: 20,
-      description: 'Maximum number of attachments to return',
+      description: 'Maximum number of attachments to return, 1 or more. Default 20',
+      min: 1,
       required: false,
     }),
     'record-id': Flags.string({
@@ -45,7 +49,7 @@ static flags = {
 static guide: CommandGuide = {
     effect: 'read',
     keywords: ['attachments', 'attached files', 'documents', 'sys_attachment'],
-    output: '{total, attachments[{sys_id, file_name, content_type, size_bytes, table_name, table_sys_id, ...}]}',
+    output: '{total, limit, more, attachments[{sys_id, file_name, content_type, size_bytes, table_name, table_sys_id, ...}]}: total is the number returned; more is true when the read stopped at --limit',
     seeAlso: ['attachment get', 'attachment upload', 'task find'],
     useFor: [
       'which files are attached to a record',
@@ -76,7 +80,7 @@ static summary = 'List the files attached to a record: file name, sys_id, conten
         tableName: table,
       })
 
-      const lines = displayService.formatAttachmentList(attachments, (flags.json ?? false) ?? false)
+      const lines = displayService.formatAttachmentList(attachments, flags.json ?? false, {limit})
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line)
       }

@@ -1,4 +1,4 @@
- 
+import { mayHaveMore } from '../common/list-paging.js';
 
 export class AttachmentDisplayService {
   /**
@@ -48,9 +48,14 @@ export class AttachmentDisplayService {
    * Format attachment list for display.
    * Returns lines for console output, or JSON string if jsonOutput is true.
    */
-  formatAttachmentList(attachments: any[], jsonOutput: boolean): string[] {
+  formatAttachmentList(attachments: any[], jsonOutput: boolean, options: {limit?: number} = {}): string[] {
+    // The reader returns no total, so a full page is the only sign that the record has more.
+    const more = mayHaveMore(attachments.length, options.limit);
     if (jsonOutput) {
-      return [JSON.stringify({ attachments, total: attachments.length }, null, 2)];
+      // total is the number returned, as it always was; more says whether the record may have others.
+      return [JSON.stringify({
+        attachments, total: attachments.length, ...(options.limit === undefined ? {} : { limit: options.limit, more }),
+      }, null, 2)];
     }
 
     const lines: string[] = [];
@@ -72,6 +77,9 @@ export class AttachmentDisplayService {
     }
 
     lines.push(`\nTotal: ${attachments.length} attachment(s)`);
+    if (more) {
+      lines.push(`Stopped at --limit ${options.limit}; the record may have more attachments. Raise --limit to see them.`);
+    }
 
     return lines;
   }

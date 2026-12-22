@@ -396,7 +396,7 @@ describe('nex query syslog', () => {
     expect(at.error).toBeUndefined()
     expect(stdout).toHaveLength(1)
     expect(JSON.parse(at.text)).toEqual({
-      count: 3, limit: 3, limitReached: true, query: 'sys_created_on>=2026-12-21 02:45:00^level=2^ORDERBYDESCsys_created_on', records: entries,
+      count: 3, limit: 3, limitReached: true, more: true, query: 'sys_created_on>=2026-12-21 02:45:00^level=2^ORDERBYDESCsys_created_on', records: entries,
     })
     const under = await run(QuerySyslog, ['--limit', '50', '-j'])
     expect(stdout).toHaveLength(1)
