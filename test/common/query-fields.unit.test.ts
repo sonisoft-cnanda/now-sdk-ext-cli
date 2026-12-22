@@ -7,7 +7,7 @@
 import {afterEach, describe, expect, it, jest} from '@jest/globals'
 import {EffectiveSchema, type EffectiveColumn, type EffectiveSchemaResult, type IHttpResponse, type ServiceNowInstance, TableAPIRequest} from '@sonisoft/now-sdk-ext-core'
 
-import {checkFields, conditions, fieldList, nearestColumn, queryFields, schemaReader, validateFields} from '../../src/common/query-fields.js'
+import {checkFields, conditions, fieldList, nearestColumn, queryFields, referenceText, schemaReader, validateFields} from '../../src/common/query-fields.js'
 
 type Failure = Error & {code?: string; oclif?: {exit?: number}; suggestions?: string[]}
 
@@ -214,5 +214,20 @@ describe('the cost of the check, in requests', () => {
     await validateFields(schemaReader({} as ServiceNowInstance), {bin: 'nex', fields: ['caller_id.email'], query: 'number=x', table: 'incident'})
     // sys_user has no parent: one hierarchy read, the dictionary, overrides, labels, choices.
     expect(get.mock.calls.length).toBe(schemaRead + 5)
+  })
+})
+
+describe('referenceText', () => {
+  it('notes a reference compared with = or != and text, and names the dot-walk', async () => {
+    const lines = await referenceText('incident', 'active=true^caller_id=Fred Luddy^ORcaller_id!=Abel', reader())
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toBe('Note: caller_id is a reference to sys_user, so \'caller_id=Fred Luddy\' compares the sys_id it stores with "Fred Luddy". ' +
+      'To compare a column of the sys_user record instead, walk to it: caller_id.name=Fred Luddy (or another column of sys_user).')
+  })
+
+  it('says nothing for a sys_id, a list of them, a script, STARTSWITH or LIKE (which match the name shown), or a column that is not a reference', async () => {
+    const read = reader()
+    expect(await referenceText('incident', `caller_id=${'a'.repeat(32)}^caller_idIN${'a'.repeat(32)},${'b'.repeat(32)}^caller_id=javascript:gs.getUserID()^caller_idSTARTSWITHFred^caller_idLIKEFred^number=INC1`, read)).toEqual([])
+    expect(await referenceText('incident', '', read)).toEqual([])
   })
 })

@@ -35,6 +35,14 @@ export function describeFormat(format: RecordFileFormat): string {
  * does not exist, and --append to a JSON array. Thrown as usage errors (exit 2).
  */
 export function checkRecordFile(file: string, format: RecordFileFormat, append: boolean, bin: string): void {
+  // --output=json was taken for a format and wrote a file called "json": a bare format name is refused.
+  if ((RECORD_FILE_FORMATS as readonly string[]).includes(file.toLowerCase())) {
+    throw usageError(`--output names the file to write, and "${file}" looks like a format.`, [
+      `A file in that format: --output records.${file.toLowerCase()}`,
+      `The format of a file whose name does not say it: --output-format ${file.toLowerCase()}`,
+    ])
+  }
+
   const resolved = path.resolve(file)
   const directory = path.dirname(resolved)
   if (!fs.existsSync(directory) || !fs.statSync(directory).isDirectory()) {

@@ -5,7 +5,7 @@
  * the MCP server refuse the same fields. What is here is the CLI's part: the error and the stderr lines.
  */
 import {Errors} from '@oclif/core'
-import {checkFields, type ColumnReader, type FieldCheck, queryFieldReader, queryFields, type ServiceNowInstance} from '@sonisoft/now-sdk-ext-core'
+import {checkFields, type ColumnReader, conditions, type FieldCheck, queryFieldReader, queryFields, type ServiceNowInstance} from '@sonisoft/now-sdk-ext-core'
 
 export {checkFields, type ColumnReader, conditions, type FieldCheck, fieldList, nearestColumn, queryFields, type UnknownField} from '@sonisoft/now-sdk-ext-core'
 
@@ -27,6 +27,51 @@ export interface FieldValidation {
    */
   strict?: {action: string}
   table: string
+}
+
+/**
+ * = and != on a reference column compare the sys_id it stores. Measured on a real instance: caller_id=survey user
+ * matches nothing, while caller_idSTARTSWITHsurvey and caller_idLIKEsurvey match on the name shown, as does
+ * caller_id.name=survey user. So only = and != with text that is not a sys_id get the note.
+ */
+const TEXT_OPERATOR = /^(!=|=)(.*)$/s
+
+/**
+ * A reference column compared with = or != and text that is not a sys_id: caller_id=Fred Luddy compares the
+ * sys_id the column stores with "Fred Luddy", matches nothing, and the instance says nothing. One note on stderr
+ * for each, naming the dot-walk that compares the name. Not a refusal: the query is valid.
+ */
+export async function referenceText(table: string, query: string | undefined, read: ColumnReader): Promise<string[]> {
+  const candidates: Array<{condition: string; field: string; operator: string; value: string}> = []
+  for (const raw of conditions(query ?? '')) {
+    const condition = raw.trim().replace(/^(?:OR|NQ)/, '')
+    const field = /^[a-z][a-z0-9_]*/.exec(condition)?.[0]
+    if (!field) continue
+    const compared = TEXT_OPERATOR.exec(condition.slice(field.length))
+    if (!compared) continue
+    const value = compared[2].trim()
+    // A sys_id, an empty value, a script or a dynamic filter: nothing to say.
+    if (value === '' || /^[\da-f]{32}$/i.test(value) || /^(javascript:|dynamic)/i.test(value) || /^[\da-f]{32}(,[\da-f]{32})*$/i.test(value)) continue
+    candidates.push({condition, field, operator: compared[1], value})
+  }
+
+  if (candidates.length === 0) return []
+  let columns: Map<string, string | undefined>
+  try {
+    columns = new Map((await read(table)).columns.map(column => [column.name, column.reference]))
+  } catch {
+    return []
+  }
+
+  const lines: string[] = []
+  for (const {condition, field, operator, value} of candidates) {
+    const reference = columns.get(field)
+    if (!reference) continue
+    lines.push(`Note: ${field} is a reference to ${reference}, so ${quoted(condition)} compares the sys_id it stores with "${value}". ` +
+      `To compare a column of the ${reference} record instead, walk to it: ${field}.name${operator}${value} (or another column of ${reference}).`)
+  }
+
+  return lines
 }
 
 /** The error a field check ends with: exit 1, since whether a field exists depends on the instance. */
@@ -52,7 +97,14 @@ export async function validateFields(read: ColumnReader, request: FieldValidatio
   const why = strict
     ? `The instance ignores a condition on a field the table does not have, so ${strict.action} would reach records the query was not meant to match.`
     : 'The instance ignores a condition on a field the table does not have, and returns the records the rest of the query matches.'
-  const check = names.length === 0 ? {notChecked: [], tablesRead: [], unknown: []} as FieldCheck : await checkFields(table, names, read)
+  // One read of a table for the check and for the note on references below.
+  const reads = new Map<string, ReturnType<ColumnReader>>()
+  const once: ColumnReader = name => {
+    if (!reads.has(name)) reads.set(name, read(name))
+    return reads.get(name) as ReturnType<ColumnReader>
+  }
+
+  const check = names.length === 0 ? {notChecked: [], tablesRead: [], unknown: []} as FieldCheck : await checkFields(table, names, once)
 
   if (check.unknown.length > 0) {
     const message = check.unknown.map(entry => `unknown field '${entry.field}' on ${entry.table}${entry.path === entry.field ? '' : `, in '${entry.path}'`}` +
@@ -63,6 +115,8 @@ export async function validateFields(read: ColumnReader, request: FieldValidatio
       'To send it without the check, add --no-validate.',
     ])
   }
+
+  if (!check.schemaError) for (const line of await referenceText(table, request.query, once)) write(line)
 
   const notChecked = [
     ...(check.schemaError ? [`the columns of ${table} could not be read (${check.schemaError})`] : []),

@@ -770,6 +770,14 @@ describe('--all and --output: every page, to a file a page at a time', () => {
     expect(get).not.toHaveBeenCalled()
   })
 
+  it.each(['json', 'csv', 'JSONL'])('refuses --output %s, a format name taken for a file name, and says which flag sets the format', async name => {
+    const { error, exit } = await run(Query, ['incident', '--output', name])
+    expect(exit).toBe(2)
+    expect(error?.message).toBe(`--output names the file to write, and "${name}" looks like a format.`)
+    expect(error?.suggestions?.[1]).toBe(`The format of a file whose name does not say it: --output-format ${name.toLowerCase()}`)
+    expect(fs.existsSync(name)).toBe(false)
+  })
+
   it('refuses --append to a JSON array', async () => {
     const { error, exit } = await run(Query, ['incident', '--output', path.join(dir, 'x.json'), '--append'])
     expect(exit).toBe(2)
