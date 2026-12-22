@@ -369,7 +369,10 @@ export class QueryDisplayService {
       }, null, 2)]
     }
 
-    const of = written.total === undefined ? '' : ` of ${written.total} matching`
+    // Pages by sys_id pick up records created while they are read, so more can be written than matched at the start.
+    const of = written.total === undefined ? '' : written.written > written.total
+      ? ` (${written.total} matched when the read began; the rest were created while it ran)`
+      : ` of ${written.total} matching`
     const lines = [
       `\nWrote ${written.written} record${written.written === 1 ? '' : 's'}${of} to ${written.file}`,
       `  ${describeFormat(written.format)}, ${written.pages} page${written.pages === 1 ? '' : 's'} read${written.fields.length > 0 ? `; fields: ${written.fields.join(', ')}` : ''}.`,

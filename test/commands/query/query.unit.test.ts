@@ -681,13 +681,20 @@ describe('a response without a list of records is a failure, not "no records" (N
 
 describe('--all and --output: every page, to a file a page at a time', () => {
   // 45 matching rows, served a page at a time as the instance does: the total with every page.
-  const all = Array.from({ length: 45 }, (_unused, index) => ({ number: `INC${String(index).padStart(3, '0')}`, short_description: index === 3 ? 'has, a "comma"' : `row ${index}` }))
+  const id = (index: number): string => `${String(index).padStart(4, '0')}${'a'.repeat(28)}`
+  const all = Array.from({ length: 45 }, (_unused, index) => ({ number: `INC${String(index).padStart(3, '0')}`, short_description: index === 3 ? 'has, a "comma"' : `row ${index}`, sys_id: id(index * 10) }))
   let dir: string
-  const serve = (rows: Array<Record<string, unknown>> = all, total = String(rows.length)) => get.mockImplementation(async (_table, query) => {
+  // As the instance does: sorted by sys_id, sys_id>X honoured, and the total is what the query matches now.
+  const serve = (rows: Array<Record<string, unknown>> = all, extra = 0, onRead?: () => void) => get.mockImplementation(async (_table, query) => {
+    const after = /sys_id>(\w+)/.exec(String(query.sysparm_query))?.[1]
+    const matched = rows.filter(row => after === undefined || String(row.sys_id) > after).sort((a, b) => String(a.sys_id).localeCompare(String(b.sys_id)))
     const offset = Number(query.sysparm_offset ?? 0)
-    const page = rows.slice(offset, offset + Number(query.sysparm_limit))
-    return { bodyObject: { result: page }, data: { result: page }, headers: { 'x-total-count': total }, status: 200 } as never
+    const fields = query.sysparm_fields ? String(query.sysparm_fields).split(',') : undefined
+    const page = matched.slice(offset, offset + Number(query.sysparm_limit)).map(row => (fields ? Object.fromEntries(fields.map(field => [field, row[field]])) : row))
+    onRead?.()
+    return { bodyObject: { result: page }, data: { result: page }, headers: { 'x-total-count': String(matched.length + extra) }, status: 200 } as never
   })
+  const strip = (row: Record<string, unknown>) => ({ number: row.number, short_description: row.short_description })
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nex-query-output-'))
     serve()
@@ -696,7 +703,8 @@ describe('--all and --output: every page, to a file a page at a time', () => {
 
   it('--all reads every page until the total says nothing follows, and prints them as one result', async () => {
     const { text } = await run(Query, ['incident', '--all', '--limit', '20', '--json'])
-    expect(get.mock.calls.map(call => call[1].sysparm_offset)).toEqual([0, 20, 40])
+    // Each page asks for the records after the last sys_id read, not for an offset.
+    expect(get.mock.calls.map(call => call[1].sysparm_query)).toEqual(['ORDERBYsys_id', `sys_id>${id(190)}^ORDERBYsys_id`, `sys_id>${id(390)}^ORDERBYsys_id`])
     const document = JSON.parse(text)
     expect(document).toMatchObject({ count: 45, more: false, total: 45 })
     expect(document.records).toHaveLength(45)
@@ -712,7 +720,8 @@ describe('--all and --output: every page, to a file a page at a time', () => {
     const { text } = await run(Query, ['incident', '--all', '--limit', '20', '--fields', 'number,short_description', '--output', file])
     const lines = fs.readFileSync(file, 'utf8').trim().split('\n')
     expect(lines).toHaveLength(45)
-    expect(JSON.parse(lines[44])).toEqual(all[44])
+    // sys_id was asked for to page by it, and left out: --fields did not name it.
+    expect(JSON.parse(lines[44])).toEqual(strip(all[44]))
     expect(text).toContain(`Wrote 45 records of 45 matching to ${file}`)
     expect(text).toContain('JSON Lines, 3 pages read; fields: number, short_description.')
     expect(text).toContain('Every matching record this user may read is in the file.')
@@ -752,10 +761,53 @@ describe('--all and --output: every page, to a file a page at a time', () => {
   })
 
   it('says how many the instance counted and did not return: records this user may not read', async () => {
-    serve(all.slice(0, 40), '45')
+    serve(all.slice(0, 40), 5)
     const file = path.join(dir, 'acl.jsonl')
     const { text } = await run(Query, ['incident', '--all', '--output', file])
     expect(text).toContain('5 counted by the instance were not returned: records this user may not read.')
+  })
+
+  it('a record created while the pages are read is neither repeated nor lost', async () => {
+    const rows = [...all]
+    let reads = 0
+    // After the first page, a record is created that sorts before the ones already read: offset pages would repeat one.
+    serve(rows, 0, () => {
+      reads++
+      if (reads === 1) rows.push({ number: 'NEW', short_description: 'created meanwhile', sys_id: id(5) })
+    })
+    const file = path.join(dir, 'live.jsonl')
+    await run(Query, ['incident', '--all', '--limit', '20', '--output', file])
+    const numbers = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line).number)
+    // The 45 that matched at the start, once each. The new one sorts before the cursor, so it is not read.
+    expect(numbers).toHaveLength(45)
+    expect(new Set(numbers).size).toBe(45)
+  })
+
+  it('says so when more were written than matched at the start: records created during the read', async () => {
+    const rows = [...all]
+    let reads = 0
+    serve(rows, 0, () => {
+      reads++
+      if (reads === 1) rows.push({ number: 'LATE', short_description: 'created meanwhile', sys_id: id(999) })
+    })
+    const { text } = await run(Query, ['incident', '--all', '--limit', '20', '--output', path.join(dir, 'grew.jsonl')])
+    expect(text).toContain('Wrote 46 records (45 matched when the read began; the rest were created while it ran) to')
+  })
+
+  it('pages by offset under the caller\'s own sort, and writes a record read twice once', async () => {
+    const rows = [...all]
+    let reads = 0
+    serve(rows, 0, () => {
+      reads++
+      if (reads === 1) rows.unshift({ number: 'NEW', short_description: 'created meanwhile', sys_id: id(5) })
+    })
+    const file = path.join(dir, 'sorted.jsonl')
+    const { stderr } = await run(Query, ['incident', '--query', 'ORDERBYnumber', '--all', '--limit', '20', '--output', file])
+    expect(get.mock.calls.map(call => call[1].sysparm_offset)).toEqual([0, 20, 40])
+    expect(get.mock.calls.every(call => String(call[1].sysparm_query) === 'ORDERBYnumber')).toBe(true)
+    const numbers = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line).number)
+    expect(new Set(numbers).size).toBe(numbers.length)
+    expect(stderr).toContain('read twice while the pages were read (the table changed meanwhile) and written once')
   })
 
   it.each([

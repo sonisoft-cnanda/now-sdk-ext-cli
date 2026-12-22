@@ -319,35 +319,72 @@ static summary = 'Read records from any table, filtered by an encoded query. The
     const start = flags.offset as number
     const file = flags.output ? new RecordFile(flags.output as string, formatOf(flags.output as string, flags['output-format'] as string | undefined), Boolean(flags.append)) : undefined
     const fields = fieldList(flags.fields as string | undefined)
+    const userQuery = (flags.query as string) || ''
+    // Pages by sys_id, not by offset, when the order is ours: each page asks for the records after the last sys_id
+    // read. Measured on a table that grows while it is read (syslog_transaction): offset pages repeated 11 of 15,387
+    // records, because a record created ahead of the offset pushes the rest along. Not with the caller's own
+    // ORDERBY, or with ^NQ, where a condition added at the end would apply to the last group only.
+    const bySysId = Boolean(flags.all) && !/(?:^|\^)ORDERBY/.test(userQuery) && !/\^NQ/.test(userQuery)
+    // The sys_id is needed to page by it and to drop a repeated record; it is asked for and left out of what is written.
+    const addedSysId = fields.length > 0 && !fields.includes('sys_id')
+    const params = addedSysId ? {...queryParams, sysparm_fields: [...fields, 'sys_id'].join(',')} : queryParams
+    const seen = new Set<string>()
     const kept: Array<Record<string, any>> = []
     const preview: Array<Record<string, any>> = []
     let offset = start
+    let after: string | undefined
     let pages = 0
+    let repeated = 0
     let last = pageOf(0, start, size)
     let total: number | undefined
     try {
       for (;;) {
-        // eslint-disable-next-line no-await-in-loop -- each page's offset comes from the one before
-        const read = await this.read(flags.table as string, {...queryParams, sysparm_limit: size, sysparm_offset: offset})
+        const query = after === undefined ? params.sysparm_query : `${userQuery ? `${userQuery}^` : ''}sys_id>${after}^ORDERBYsys_id`
+        // eslint-disable-next-line no-await-in-loop -- each page starts where the one before ended
+        const read = await this.read(flags.table as string, {...params, sysparm_limit: size, sysparm_offset: after === undefined ? offset : 0, sysparm_query: query})
         pages++
-        total = read.total
-        last = pageOf(read.records.length, offset, size, total)
-        if (file) file.write(read.records, fields)
-        else kept.push(...read.records)
-        for (const record of read.records) if (preview.length < 3) preview.push(record)
+        // The total of the first page is the number that matched; later pages by sys_id count only what is left.
+        if (pages === 1) total = read.total
+        last = pageOf(read.records.length, after === undefined ? offset : 0, size, read.total)
+        // Taken before the sys_id is removed from records whose --fields did not ask for it.
+        const lastId = referenceText(read.records.at(-1)?.sys_id)
+        const fresh: Array<Record<string, any>> = []
+        for (const record of read.records) {
+          const id = referenceText(record.sys_id)
+          if (id && seen.has(id)) {
+            repeated++
+            continue
+          }
+
+          if (id) seen.add(id)
+          if (addedSysId) delete record.sys_id
+          fresh.push(record)
+        }
+
+        if (file) file.write(fresh, fields)
+        else kept.push(...fresh)
+        for (const record of fresh) if (preview.length < 3) preview.push(record)
         if (!flags.all || !last.more || last.nextOffset === undefined) break
-        offset = last.nextOffset
-        // A total that grows while the pages are read would never end the loop: stop at what the first page counted.
-        if (pages > Math.ceil((total ?? 0) / size) + 10 && total !== undefined) break
+        if (bySysId) {
+          if (!lastId) break
+          after = lastId
+        } else {
+          offset = last.nextOffset
+        }
+
+        // A table that keeps growing would never end the loop: stop well past what the first page counted.
+        if (total !== undefined && pages > Math.ceil(total / size) + 10) break
       }
     } finally {
       file?.close()
     }
 
-    const next = last.more && last.nextOffset !== undefined ? this.nextPage(last.nextOffset) : undefined
+    // The next page of a single read is by offset, which is what --offset takes.
+    const next = !flags.all && last.more && last.nextOffset !== undefined ? this.nextPage(last.nextOffset) : undefined
+    if (repeated > 0) process.stderr.write(`${repeated} record${repeated === 1 ? ' was' : 's were'} read twice while the pages were read (the table changed meanwhile) and written once.\n`)
     const display = new QueryDisplayService()
     if (!file) {
-      const page = {...last, count: kept.length, offset: start}
+      const page = {...pageOf(kept.length, start, size, total), more: last.more}
       return display.formatTableResults(kept, flags.table as string, flags.json ?? false, {fields: flags.fields as string | undefined, limit: size, next, page, total})
     }
 
@@ -356,6 +393,7 @@ static summary = 'Read records from any table, filtered by an encoded query. The
       query: flags.query as string, table: flags.table as string, total, written: file.count,
     })
   }
+
 
   /** The lines for the one record with this sys_id, or undefined when the table returned no such record. */
   private async readRecord(table: string, sysId: string, options: {displayValue: boolean; fields?: string; json: boolean}): Promise<string[] | undefined> {
