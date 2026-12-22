@@ -645,6 +645,56 @@ nex flow debug --flow x_myapp.create_task_copy --inputs '{"table":"incident"}' -
   distinct from `flow details`, which reports on one past execution
 - JSON output for automation and CI/CD
 
+#### Author and manage flows
+
+Create, edit, export, publish, check, diagnose, test, copy and delete flows, and author custom actions. Every
+write is read back, versioned, and its update-set capture is reported on one line (a capture other than
+`captured` is a warning). nex never switches your update set; `--update-set <sys_id>` refuses a write unless it
+is your current one. Destructive commands preview without `--confirm <sys_id>`.
+
+```bash
+# Create a draft flow from a JSON manifest (--dry-run plans it and writes nothing)
+nex flow create --file flow.json --auth dev
+
+# Change it: preview the changes, then write them (--allow-published edits a published flow's working copy)
+nex flow update --flow "P1 incident note" --file changes.json --preview --auth dev
+nex flow update --flow "P1 incident note" --file changes.json --auth dev
+
+# Export it as a replayable manifest; feed an edited export back to update, or to create elsewhere
+nex flow export --flow "P1 incident note" --out flow.json --auth dev
+
+# Publish it, then check it can run (exit 1 when not ok); --instance checks this instance can publish at all
+nex flow publish --flow "P1 incident note" --auth dev
+nex flow health --flow "P1 incident note" --auth dev
+
+# Why did (or didn't) it run for this record? Then list and report its runs
+nex flow why --flow "P1 incident note" --record incident:INC0010001 --auth dev
+nex flow runs --flow "P1 incident note" --auth dev
+nex flow report --context-id <context sys_id> --auth dev
+
+# Test-run it against a record (runs it for real), and raise its reporting level while you do
+nex flow settings --flow "P1 incident note" --reporting FULL --write --auth dev
+nex flow test-record --flow "P1 incident note" --record <incident sys_id> --wait --auth dev
+
+# Copy with verification, release your own stale edit lease, delete (preview first)
+nex flow copy-verified --source "P1 incident note" --name "P1 incident note (copy)" --auth dev
+nex flow unlock --flow <sys_id> --confirm <sys_id> --auth dev
+nex flow delete --flow <sys_id> --auth dev
+nex flow delete --flow <sys_id> --confirm <sys_id> --auth dev
+
+# Custom actions
+nex flow action-type list-step-types --scope global --auth dev
+nex flow action-type create --scope global --file action.json --auth dev
+nex flow action-type show --sys-id <sys_id> --json --auth dev > action.json
+nex flow action-type update --sys-id <sys_id> --file action.json --auth dev
+nex flow action-type test --sys-id <sys_id> --inputs '{"message":"hi"}' --wait --auth dev
+nex flow action-type delete --sys-id <sys_id> --confirm <sys_id> --auth dev
+```
+
+`--read-only` refuses every write above and still allows export, health, why, runs, report, `update --preview`,
+`settings` without `--write`, and the previews of `delete` and `unlock`. `--deny-execute` refuses publish,
+test-record and custom-action saves and tests. See the [flow authoring guide](docs/flow-authoring.md).
+
 ### Bulk Record Operations
 
 Perform bulk updates and deletes on ServiceNow records matching a query.

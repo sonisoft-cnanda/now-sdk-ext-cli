@@ -1,0 +1,100 @@
+# Authoring flows with nex
+
+`nex flow create`, `update`, `export`, `publish`, `health`, `why`, `runs`, `report`, `test-record`, `settings`,
+`copy-verified`, `unlock`, `delete` and `nex flow action-type …` author and manage Flow Designer flows,
+subflows and custom actions. They call the same endpoints Workflow Studio uses while you edit, and core
+(`@sonisoft/now-sdk-ext-core`, from 6.20.0) checks every write by reading it back. The manifest format, the
+data pills and what has been verified on a live instance are described in core's guide, `docs/FlowAuthoring.md`.
+
+These commands write to the instance. Use a developer instance and a scratch update set.
+
+## Before you start: the update set
+
+Flow Designer captures a save in your **current** update set, some seconds after the save. So:
+
+1. Create or pick an In progress update set that is not a Default set, and make it current:
+   `nex update-set create …`, then `nex update-set use <sys_id>`.
+2. Keep it current until the command has reported the capture.
+
+nex never switches the update set inside these commands. Pass `--update-set <sys_id>` to have a write refused
+when your current set is not that one. Every write prints one capture line:
+
+```text
+Update set: captured in STORY-42 P1 incident flow (…) as sys_hub_flow_<id>, version <id>, after 3 poll(s)
+```
+
+or a warning such as `WARNING: update-set capture stale: …`. A warning does not change the exit code: the save
+itself succeeded.
+
+## Create, edit, publish, verify
+
+`flow.json`:
+
+```json
+{
+  "name": "P1 incident note",
+  "scope": "global",
+  "trigger": { "type": "record_create", "table": "incident", "condition": "priority=1" },
+  "actions": [
+    { "order": 1, "type": "Log", "inputs": { "log_level": "info", "log_message": "P1 opened: {{Created_1.current.number}}" } }
+  ]
+}
+```
+
+```bash
+# 1. Plan it, then create the draft
+nex flow create --file flow.json --dry-run --auth dev
+nex flow create --file flow.json --auth dev
+#   Created draft flow "P1 incident note" (<sys_id>)
+#   Version: Autosave <sys_id>
+#   Edit lease: released
+#   Update set: captured in …
+
+# 2. Edit it with a partial manifest; preview first
+echo '{"trigger":{"condition":"priority=2"}}' > changes.json
+nex flow update --flow "P1 incident note" --file changes.json --preview --auth dev
+#   trigger.condition: "priority=1" -> "priority=2"
+#   Preview only; nothing written.
+nex flow update --flow "P1 incident note" --file changes.json --auth dev
+
+# 3. Or edit an export and feed it back: only what you changed is written
+nex flow export --flow "P1 incident note" --out flow-export.json --auth dev
+nex flow update --flow "P1 incident note" --file flow-export.json --auth dev
+
+# 4. Publish it, and check it can run
+nex flow publish --flow "P1 incident note" --auth dev
+nex flow health --flow "P1 incident note" --auth dev
+
+# 5. Verify it on a record: why would it run, test it for real, and read the run
+nex flow why --flow "P1 incident note" --record incident:INC0010001 --auth dev
+nex flow test-record --flow "P1 incident note" --record <incident sys_id> --wait --auth dev
+nex flow runs --flow "P1 incident note" --auth dev
+nex flow report --context-id <context sys_id> --auth dev
+```
+
+A published flow is edited only with `--allow-published`: the edit changes its working copy, the published
+version keeps running, and `nex flow publish` makes the edit live.
+
+## Clean up
+
+```bash
+nex flow delete --flow <sys_id> --auth dev                      # preview: what it owns
+nex flow delete --flow <sys_id> --confirm <sys_id> --auth dev   # delete (add --allow-active for an active flow)
+```
+
+If `nex flow update` reports that an edit session exists and it is your own (a closed Flow Designer tab, an
+interrupted command), release it with `nex flow unlock --flow <sys_id> --confirm <sys_id>`.
+
+## Scripts and agents
+
+Every command takes `--json` and prints one JSON document: core's result, with large payloads (definitions,
+raw responses, patch documents) left out unless `--full`. Exit code 1 means: the flow was not created, a health
+check is not ok, a test run did not pass, an activation entry failed, or a settings write was not verified.
+Errors carry a `code` (for example `flow_published`, `lock_refused`, `update_set_mismatch`,
+`confirmation_mismatch`) and suggestions.
+
+## Policy
+
+`--read-only` refuses every write and allows `export`, `health`, `why`, `runs`, `report`, `update --preview`,
+`settings` without `--write`, and the previews of `delete` and `unlock`. `--deny-execute` refuses `publish`,
+`test-record`, and saving or testing a custom action, while still allowing draft authoring.

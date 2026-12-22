@@ -17,7 +17,7 @@
     "@servicenow/sdk-cli": "4.14.4",
     "@servicenow/sdk-cli-core": "3.0.3",
     "@servicenow/sdk-core": "4.14.4",
-    "@sonisoft/now-sdk-ext-core": "^6.19.0",
+    "@sonisoft/now-sdk-ext-core": "^6.20.0",
     "@sonisoft/sn-credstore": "^1.6.0",
     "@ts-morph/common": "^0.29.0",
     "chalk": "^4.1.2",
@@ -130,7 +130,12 @@
         "description": "Execute scripts remotely on a ServiceNow instance. Immitates using Scripts - Background from within ServiceNow."
       },
       "flow": {
-        "description": "Execute and manage Flow Designer flows, subflows, and actions on a ServiceNow instance."
+        "description": "Execute, author, publish and manage Flow Designer flows, subflows, and actions on a ServiceNow instance.",
+        "subtopics": {
+          "action-type": {
+            "description": "Author custom Flow Designer actions: list step types, show, create, update, test and delete."
+          }
+        }
       },
       "health": {
         "description": "Run consolidated health checks and diagnostics on a ServiceNow instance."
