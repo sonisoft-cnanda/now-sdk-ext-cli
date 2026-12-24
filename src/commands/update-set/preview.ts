@@ -25,6 +25,7 @@ unless --discard-decisions is given. Needs the sn_cicd.sys_ci_automation role.`
 
     const result = await this.follow(options => manager.preview(set.sysId, options), this.flags.timeout!)
     this.print(setLine(result.set), ...result.problems.map(problem => problemLine(problem)))
+    if (result.truncated) this.note('There are more than the 500 problems that were read, so this set cannot be committed with nex.')
     this.print(result.clean ? `No undecided problem. Next: nex update-set commit ${set.sysId}${this.connection()}`
       : `${result.undecided} undecided problem(s). Decide each with: nex update-set decide ${set.sysId} <problem> --skip or --accept${this.connection()}`)
     return result

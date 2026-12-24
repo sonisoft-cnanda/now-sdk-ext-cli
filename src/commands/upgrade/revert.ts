@@ -4,7 +4,7 @@ import {type SkippedDecisionResult, type SkippedReview, SkippedUpdateReview} fro
 import {PromotionCommand} from '../../common/promotion-command.js'
 import {yesFlag} from '../../common/record-command.js'
 import {cancelOnInterrupt, timeoutFlag} from '../../common/script-run.js'
-import {reviewLines} from './skipped.js'
+import {driftLines, reviewLines} from './skipped.js'
 
 export default class UpgradeRevert extends PromotionCommand<typeof UpgradeRevert> {
   static args = {
@@ -27,6 +27,7 @@ right one first (nex update-set). The run is recorded: nex exec rollback <execut
     this.requireId(this.args.finding, 'The finding')
     const upgrades = new SkippedUpdateReview(this.instance); const review = await upgrades.review(this.args.finding)
     this.print(...reviewLines(review))
+    for (const line of driftLines(review)) this.note(line)
     if (!this.flags.yes) {
       this.print('Nothing was changed.', ...(review.revert ? ['Add --yes to revert.'] : []))
       return review
@@ -34,6 +35,7 @@ right one first (nex update-set). The run is recorded: nex exec rollback <execut
 
     const result = await this.change(() => cancelOnInterrupt(line => this.note(line), signal => upgrades.revert(review, {signal, timeoutMs: this.flags.timeout! * 1000}), 'cancelling the revert on the instance'))
     this.print('Reverted, and the finding is marked; read back. Captured in your current update set.')
+    if (result.reverted && result.reverted.unverified.length > 0) this.note(`Not readable, so not checked: ${result.reverted.unverified.join(', ')}`)
     if (result.reverted?.executionId) this.note(`Undo: nex exec rollback ${result.reverted.executionId}${this.connection()}`)
     return result
   }

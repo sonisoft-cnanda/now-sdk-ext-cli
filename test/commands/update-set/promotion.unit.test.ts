@@ -217,7 +217,7 @@ describe('nex upgrade', () => {
   })
   it.each([['retain', UpgradeRetain], ['revert', UpgradeRevert]] as const)('%s changes nothing without --yes', async (method, Command) => {
     spy('review', review, on)
-    const decide = spy(method, {decision: method, finding, reverted: {executionId: RUN}}, on)
+    const decide = spy(method, {decision: method, finding, reverted: {executionId: RUN, unverified: ['sys_script.secret']}}, on)
     expect((await cli(Command, [PROBLEM])).stdout).toContain('Nothing was changed')
     expect(decide).not.toHaveBeenCalled()
     const {stderr, stdout} = await cli(Command, [PROBLEM, '--yes'])
@@ -225,6 +225,15 @@ describe('nex upgrade', () => {
     expect((decide.mock.calls[0] as unknown[])[0]).toBe(review)
     expect(stdout).toContain('read back')
     expect(stderr.includes(`nex exec rollback ${RUN}`)).toBe(method === 'revert')
+    expect(stderr.includes('not checked: sys_script.secret')).toBe(method === 'revert')
+  })
+  it('revert --json keeps stdout to the result, and still warns and says how to undo it', async () => {
+    spy('review', review, on)
+    spy('revert', {decision: 'revert', finding, reverted: {executionId: RUN, unverified: []}}, on)
+    const {stderr, stdout} = await cli(UpgradeRevert, [PROBLEM, '--yes', '--json'])
+    expect(JSON.parse(stdout)).toMatchObject({decision: 'revert'})
+    expect(stderr).toContain('overwritten by a revert: order')
+    expect(stderr).toContain(`nex exec rollback ${RUN}`)
   })
   it('keeps the reason of a refusal', async () => {
     spy('review', {...review, problem: 'No base.', revert: null}, on)

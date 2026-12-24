@@ -26,7 +26,7 @@ nex upgrade retain, or go back with nex upgrade revert.`
     if (this.args.finding) {
       this.requireId(this.args.finding, 'The finding')
       const review = await upgrades.review(this.args.finding)
-      this.print(...reviewLines(review))
+      this.print(...reviewLines(review), ...driftLines(review))
       return review
     }
 
@@ -40,6 +40,9 @@ export function reviewLines({finding, problem, revert}: SkippedReview): string[]
   if (!revert) return [findingLine(finding), `Cannot be reverted: ${clean(problem ?? '')}`]
   return [
     findingLine(finding), `In use:    ${versionLine(revert.from)}`, `Installed: ${versionLine(revert.to)}`, 'Changes, from the one in use to the installed one:', ...changeLines(revert.changes),
-    ...(revert.drift.length > 0 ? [`WARNING: changed without a version, and overwritten by a revert: ${revert.drift.join(', ')}`] : []),
   ]
 }
+
+/** Apart from the review: a revert has to say this with --json too. */
+export const driftLines = ({revert}: SkippedReview): string[] =>
+  revert && revert.drift.length > 0 ? [`WARNING: changed without a version, and overwritten by a revert: ${revert.drift.map(field => clean(field)).join(', ')}`] : []
