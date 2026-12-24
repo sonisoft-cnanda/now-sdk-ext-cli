@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable perfectionist/sort-objects */
-import {Args, Command, Flags} from '@oclif/core'
+import type { BackgroundScriptExecutionResult } from '@sonisoft/now-sdk-ext-core';
+
+import {Args, Command, Errors, Flags} from '@oclif/core'
 import {  BackgroundScriptExecutor , Logger, NowStringUtil , ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,6 +10,7 @@ import * as readline from 'node:readline';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { getCachedScopes } from '../../common/scope-autocomplete.js'
+import { cancelOnInterrupt, finishedAnyway, isScriptStopped, stoppedError, timeoutFlag } from '../../common/script-run.js'
 import { isScriptScopeError, scriptScopeSuggestions } from '../../common/script-scope-error.js'
 import { ScriptParameterService } from '../../services/script-parameter.service.js'
 
@@ -61,6 +64,11 @@ static description = 'Execute JavaScript on a ServiceNow instance remotely using
     '  Scripts - Background runs in "global" or in an application developed on the instance (sys_app).\n' +
     '  Installed store/repository apps (sys_store_app) cannot be used: run in global and call their\n' +
     '  APIs fully qualified (e.g. sn_app.Util). An unusable scope fails before the script is sent.\n\n' +
+    'Undo and cancel:\n' +
+    '  • --rollback records the run, so nex exec rollback <execution> can undo it\n' +
+    '  • Ctrl-C, and --timeout, cancel a running script on the instance (file mode)\n' +
+    '  • The execution id goes to stderr; stdout has only the script output and the lines above it\n' +
+    '  • Exit code 1 when the script fails, does not compile, or is stopped\n\n' +
     'REPL Controls:\n' +
     '  • Press Enter to add a new line\n' +
     '  • Type .exec or press Ctrl+D to execute the script\n' +
@@ -120,6 +128,10 @@ static examples = [
       command: '<%= config.bin %> <%= command.id %> global ./script.js --auth dev-instance --log-level debug',
     },
     {
+      description: 'Record the run so it can be undone, and cancel it on the instance after a minute',
+      command: '<%= config.bin %> <%= command.id %> global ./scripts/cleanup.js --rollback --timeout 60 --auth dev-instance',
+    },
+    {
       description: 'Execute with parameters for template replacement',
       command: '<%= config.bin %> <%= command.id %> global ./script.js --auth dev-instance --params \'{"token":"abc123","env":"dev"}\'',
     },
@@ -130,12 +142,22 @@ static flags = {
       description: 'JSON object of parameters to replace in script file. Use {paramName} syntax in your script.',
       required: false
     }),
+    'quota-managed': Flags.boolean({description: 'Run under the managed transaction quota, which ends a runaway script.'}),
+    rollback: Flags.boolean({description: 'Record the run for rollback, so nex exec rollback can undo it.'}),
+    sandbox: Flags.boolean({description: 'Evaluate one expression in the sandbox, which cannot write or print.'}),
+    scriptlet: Flags.boolean({description: 'Run as a scriptlet.'}),
+    timeout: timeoutFlag('Cancel the script on the instance after this many seconds. File mode and REPL.'),
   }
 
   // private _logger:Logger = new Logger("ExecCommand");
 
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Exec);
+
+    if (args.scope === 'rollback' || args.scope === 'fix-script') {
+      // oclif reads a flag placed before the subcommand as the end of the command name.
+      throw new Errors.CLIError(`Put the flags after the subcommand: nex exec ${args.scope} ${args.file ?? '<id or name>'} --auth <alias>. Nothing was sent.`, {exit: 2});
+    }
 
     if (NowStringUtil.isStringEmpty(args.scope)) {
       this.error("Scope is required.");
@@ -166,6 +188,11 @@ static flags = {
     ].filter(Boolean).join(' ');
   }
 
+  private connectionSuffix(): string {
+    const args = this.connectionArgs();
+    return args ? ` ${args}` : '';
+  }
+
   private async executeFromFile(filePath: string, scope: string, params?: string): Promise<void> {
     this.log(`Executing script from file: ${filePath}`);
     this.log(`Scope: ${scope}`);
@@ -188,32 +215,69 @@ static flags = {
         this.error(error.message, {exit: 2, suggestions: scriptScopeSuggestions(error, this.connectionArgs())});
       }
 
+      // Keeps its own exit code and suggestions.
+      if (error instanceof Errors.CLIError) throw error;
       this.error(error as Error);
     }
   }
 
-  private async executeScript(script: string, scope: string): Promise<void> {
+  private async executeScript(script: string, scope: string, repl = false): Promise<void> {
     this.log('Executing script...');
     this.log(`Scope: ${scope}`);
     
     try {
       const executor: BackgroundScriptExecutor = new BackgroundScriptExecutor(this.instance, scope);
-      const result = await executor.executeScript(script, scope, this.instance);
+      const {flags} = this;
+      const options = {
+        ...(flags.rollback ? {recordForRollback: true} : {}), ...(flags['quota-managed'] ? {quotaManagedTransaction: true} : {}),
+        ...(flags.sandbox ? {sandbox: true} : {}), ...(flags.scriptlet ? {scriptlet: true} : {}), ...(flags.timeout ? {timeoutMs: flags.timeout * 1000} : {}),
+      };
+      // The REPL has its own Ctrl-C.
+      const result = repl
+        ? await executor.executeScript(script, scope, this.instance, options)
+        : await cancelOnInterrupt(line => this.note(line), signal => executor.executeScript(script, scope, this.instance, {...options, signal}));
       
       this._logger.debug("Ran background script", result);
       
-      if (result && result.scriptResults && Array.isArray(result.scriptResults)) {
-        const {scriptResults} = result;
-        for (const scriptResult of scriptResults) {
-          console.log(scriptResult.line);
-          this._logger.debug(scriptResult.line);
-        }
-      } else {
-        throw new Error("Response from script execution was null or undefined. Please review logs to identify the problem.");
-      }
+      this.reportResult(result, repl);
     } catch (error) {
       this._logger.error("Error occurred when executing background script.", error as Error);
-      throw error;
+      const finished = finishedAnyway(error, line => this.note(line));
+      if (finished) {
+        this.reportResult(finished, repl);
+        return;
+      }
+
+      throw isScriptStopped(error) ? stoppedError(error, this.connectionSuffix()) : error;
+    }
+  }
+
+  /** To stderr, also with --json, which silences logToStderr: the execution id is what undoes a recorded run. */
+  private note(line: string): void {
+    console.error(line);
+  }
+
+  /** Output on stdout; the execution id and how to undo it on stderr, so piped output stays the script's. */
+  private reportResult(result: BackgroundScriptExecutionResult, repl: boolean): void {
+    if (!result || !Array.isArray(result.output)) {
+      throw new Error("Response from script execution was null or undefined. Please review logs to identify the problem.");
+    }
+
+    for (const line of result.output) {
+      console.log(line);
+      this._logger.debug(line);
+    }
+
+    if (result.executionHistoryId) {
+      this.note(`Execution: ${result.executionHistoryId}`);
+      if (result.rollbackRequested) this.note(`Undo: nex exec rollback ${result.executionHistoryId}${this.connectionSuffix()}`);
+    }
+
+    if (result.platformError || result.cancelledByPlatform) {
+      const problem = result.platformError ? 'The script failed; what it wrote before that stays.' : 'The platform ended the script before it finished; what it wrote before that stays.';
+      if (repl) throw new Error(problem);
+      this.note(problem);
+      process.exitCode = 1;
     }
   }
 
@@ -253,7 +317,7 @@ static flags = {
       this.log(`  ${'─'.repeat(63)}\n`);
 
       try {
-        await this.executeScript(script, scope);
+        await this.executeScript(script, scope, true);
         this.log(`\n  ${'─'.repeat(63)}`);
         this.log(`  ✓ Script executed successfully\n`);
       } catch (error) {
