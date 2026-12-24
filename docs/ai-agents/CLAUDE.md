@@ -163,6 +163,19 @@ Every command at a glance:
 | `nex flow error` | Get error details from a failed flow execution |
 | `nex flow cancel` | Cancel a running or paused flow execution |
 | `nex flow message` | Send a message to a paused flow execution |
+| `nex flow create` | Create a draft flow or subflow from a JSON manifest (`--dry-run` writes nothing) |
+| `nex flow update` | Change a flow from a partial manifest or edited export (`--preview`, `--allow-published`) |
+| `nex flow export` | Export a flow as a replayable JSON manifest (read-only) |
+| `nex flow publish` | Publish a flow or subflow; `--action` activates custom actions |
+| `nex flow health` | Can this flow run? (`--instance`: can this instance publish?) Exit 1 when not ok |
+| `nex flow why` | Why a flow did or did not run for one record (read-only) |
+| `nex flow runs` / `nex flow report` | List flow runs; report one run with its failed steps (read-only) |
+| `nex flow test-record` | Test-run a flow against a record, or a subflow with inputs (runs it for real) |
+| `nex flow settings` | Read or set reporting/logging levels (preview unless `--write`) |
+| `nex flow copy-verified` | Copy a flow and prove the copy is saved, versioned and captured |
+| `nex flow unlock` | Release your own stale edit lease (`--confirm <sys_id>`) |
+| `nex flow delete` | Delete a flow (preview without `--confirm <sys_id>`; `--allow-active`) |
+| `nex flow action-type list-step-types` / `show` / `create` / `update` / `test` / `delete` | Author custom actions |
 | **Health** | |
 | `nex health check` | Run a consolidated instance health check |
 | **Log** | |
