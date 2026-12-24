@@ -17,58 +17,45 @@
 nex query -t incident --auth dev
 nex flow test -f <id> -o '{}' --auth prod
 
-# Auth aliases are configured via the ServiceNow SDK CLI:
-now-sdk auth --add dev12345.service-now.com --alias dev --type oauth
+# Auth aliases are configured with nex itself:
+nex auth add dev12345 --alias dev --type oauth
+
+# Or import the aliases you already use with now-sdk (4.14 or later):
+nex auth import --from now-sdk
 ```
 
-### Headless sessions: add `--cred-store`
+### Credential store and headless sessions
 
-**If you are running without an interactive desktop session — over SSH, from a
-systemd unit, in CI, or as an autonomous agent — add `--cred-store` to every
-command:**
+`nex` reads credentials from its bundled store (`@sonisoft/sn-credstore`) by
+default. It needs no extra flag, separate install or unlocked desktop keyring, so
+SSH sessions, systemd units, CI and autonomous agents work the same way as a
+terminal. Many concurrent agents can share the store, and expired OAuth tokens
+are renewed without a browser.
+
+Adding an OAuth alias opens a browser, so do it once from an interactive session.
+Import from a session that can read the SDK store. For SDK 4.13 or earlier, use
+`nex auth import --from keyring`.
+
+**An alias that worked before an upgrade and is now not found** is probably still
+in the ServiceNow SDK store, which `nex` no longer reads by default. Import it, or
+set `SN_CRED_STORE_DISABLE=1` to keep using the SDK store for connections. The SDK
+store may need a desktop session to unlock the OS keyring.
+
+Diagnose which store you are on before assuming credentials are missing:
 
 ```bash
-nex query -t incident --auth dev --cred-store
-```
-
-The ServiceNow SDK stores credentials in the OS keyring, and a non-interactive
-session cannot unlock it *even running as the same user*. The failure is silent
-and actively misleading — you get:
-
-```
-Could not find stored credentials for alias: dev
-```
-
-which reads as a missing alias rather than a locked keyring, so the obvious next
-step (re-adding the alias) does not help. `--cred-store` reads from
-`@sonisoft/sn-credstore` instead, a store that many concurrent agents can share
-safely.
-
-To avoid passing the flag on every command, set it once in the environment:
-
-```bash
-export SN_CRED_STORE_ENABLE=1
-```
-
-Diagnose which path you are on before assuming credentials are missing:
-
-```bash
-nex auth doctor    # active store, whether the shim is on, what is stored
-nex auth list      # aliases in the credential store
+nex auth doctor    # selected store, backend, and what is stored
+nex auth list      # aliases in the bundled store
 nex auth open -a <alias>   # dedicated Edge window, already logged in
 ```
 
-One-time setup, which **must** be run from a desktop session on a TTY because the
-keyring will prompt to unlock:
+`STORE_DECRYPT_FAILED` with "not a systemd-creds envelope" means the existing
+store is an unencrypted file. Select that backend with
+`nex auth backend --set file` or `SN_CRED_STORE=file`.
 
-```bash
-npm install -g @sonisoft/sn-credstore
-sn-credstore import --from keyring
-```
-
-Without `--cred-store` (and without `SN_CRED_STORE_ENABLE`), `nex` uses the OS
-keyring exactly as the stock SDK does. That is the default on purpose, so nothing
-changes for interactive use.
+`--cred-store` and `SN_CRED_STORE_ENABLE=1` are still accepted and select the
+bundled store, which is already the default. `SN_CRED_STORE_DISABLE=1` takes
+precedence over both.
 
 ## Global Flags
 
@@ -79,7 +66,7 @@ These flags are available on every command:
 | `--auth` | `-a` | string | Auth alias for the target ServiceNow instance (required) |
 | `--log-level` | | string | Logging verbosity: `debug`, `info`, `warn`, `error`, `trace` (default: `info`) |
 | `--json` | `-j` | boolean | Output results as structured JSON instead of formatted text |
-| `--cred-store` | | boolean | Read credentials from `@sonisoft/sn-credstore` instead of the OS keyring. **Required in headless sessions** — see Authentication above. |
+| `--cred-store` | | boolean | Select the bundled credential store. Already the default, so it is not needed — see Authentication above. |
 | `--elevate` | | string (repeatable) | Elevate this run's sessions to an elevated privilege role, e.g. `security_admin`. Lasts for this run only. Not refused by `--read-only` (it changes no data); what the session then changes is. |
 
 ## Output Patterns
@@ -501,7 +488,7 @@ Write an owner-only Playwright storage-state file from the stored alias. JSON
 output is metadata/path only.
 
 ```bash
-nex auth browser-session -a <alias> --cred-store --output playwright/.auth/session.json --json
+nex auth browser-session -a <alias> --output playwright/.auth/session.json --json
 ```
 
 #### `nex auth delete`
@@ -2023,10 +2010,10 @@ nex store install -a <id> -v 4.2.0 --no-wait --auth dev
 | Error | Cause | Resolution |
 |-------|-------|------------|
 | `Missing required flag: --auth` | No auth alias provided | Add `--auth <alias>` to the command |
-| `Auth alias "xxx" not found` | Alias not configured | Run `now-sdk auth add --alias xxx --host https://...` |
+| `Auth alias "xxx" not found` | Alias not configured | Run `nex auth doctor`, then `nex auth add <instance> --alias xxx` or `nex auth import --from now-sdk` |
 | `Invalid context ID format` | Context ID not 32-char hex | Use the full 32-character sys_id from the execution result |
 | `ECONNREFUSED` | Instance unreachable | Check instance URL and network connectivity |
-| `401 Unauthorized` | Invalid credentials | Reconfigure auth: `now-sdk auth add --alias <alias>` |
+| `401 Unauthorized` | Invalid credentials | Sign in again: `nex auth add <instance> --alias <alias>` |
 | `ACL restriction` | Insufficient permissions | Ensure the authenticated user has required roles |
 
 ### REPL Mode

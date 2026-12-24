@@ -65,31 +65,21 @@ Before your agent can use `nex` commands, ensure:
 
 2. **Auth aliases are configured** for your ServiceNow instances
    ```bash
-   now-sdk auth --add dev12345.service-now.com --alias dev --type oauth
-   now-sdk auth --add prod12345.service-now.com --alias prod --type oauth
+   nex auth add dev12345 --alias dev --type oauth
+   nex auth add prod12345 --alias prod --type oauth
    ```
 
 3. **Node.js 26+** is available in the environment
 
-4. **For headless agents**, `@sonisoft/sn-credstore` is installed and the
-   credentials imported — otherwise the agent cannot read them at all
-   ```bash
-   npm install -g @sonisoft/sn-credstore
+4. **Headless agents need no extra setup.** They read the same bundled store and
+   renew expired OAuth tokens without a browser. The agent must run as the same
+   user, with write access to the store. On a host without `systemd-creds`, set
+   `SN_CRED_STORE=file` for both the sign-in and the agent.
 
-   # Run this from a desktop session on a TTY; the keyring will prompt to unlock.
-   sn-credstore import --from keyring
-   ```
-
-   Then either add `--cred-store` to each command, or set it once:
-   ```bash
-   export SN_CRED_STORE_ENABLE=1
-   ```
-
-   This matters because the failure without it is silent and misleading. The OS
-   keyring cannot be unlocked from a non-interactive session even as the same
-   user, and the SDK reports it as `Could not find stored credentials for alias:
-   dev` — which looks like a missing alias, so the obvious fix does not help.
-   `nex auth doctor` tells the two apart.
+   Upgrading from a release that read the ServiceNow SDK's store? Import those
+   aliases once with `nex auth import --from now-sdk` (`--from keyring` for SDK 4.13
+   or earlier). An alias that is suddenly "not found" usually needs this step.
+   `nex auth doctor` shows which store is in use.
 
 ## Table behavior and ATF planning
 

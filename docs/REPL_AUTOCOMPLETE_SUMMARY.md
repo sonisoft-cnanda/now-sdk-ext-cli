@@ -376,7 +376,7 @@ Potential improvements:
 ### REPL Not Starting
 ```bash
 # Check auth
-now-sdk auth --list
+nex auth list
 
 # Try with explicit auth
 nex exec global --auth your-instance

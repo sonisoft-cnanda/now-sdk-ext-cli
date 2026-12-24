@@ -245,9 +245,9 @@ The command handles various error scenarios:
 ### Authentication Issues
 
 If you get authentication errors:
-1. Verify your authentication is configured: `now-sdk auth --list`
-2. Set a default authentication profile: `now-sdk auth --use <alias>`
-3. Ensure credentials are valid by deleting and re-adding: `now-sdk auth --delete <alias>` then `now-sdk auth --add <instance> --type basic --alias <alias>`
+1. Verify your authentication is configured: `nex auth list`
+2. Set a default authentication profile: `nex auth use <alias>`
+3. If the credentials are no longer valid, sign in again: `nex auth add <instance> --type basic --alias <alias>`
 
 ### Test Not Found
 
