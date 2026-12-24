@@ -22,6 +22,18 @@ export class BulkDisplayService {
     if (result.dryRun) {
       lines.push(`  Records matching query:  ${result.matchCount}`);
       lines.push("");
+      if (result.cascade) {
+        const { cascade } = result;
+        lines.push(`  Would delete in all (the platform's estimate, for every match):`);
+        for (const entry of cascade.tables) lines.push(`    ${entry.table}: ${entry.count}`);
+        if (cascade.moreLevels) lines.push("  The platform reports deeper levels that it did not count.");
+        if (cascade.job.status !== 'deleted') lines.push(`  LEFT BEHIND: preview job ${cascade.job.number} (sys_dm_delete ${cascade.job.sysId}); remove it. ${cascade.job.problem ?? ''}`);
+        lines.push("");
+      } else if (result.cascadeError) {
+        lines.push(`  What else would be deleted is UNKNOWN: ${result.cascadeError}`);
+        lines.push("");
+      }
+
       lines.push("  No records were deleted (dry run).");
       lines.push("  Re-run with --confirm to execute the delete.");
     } else {

@@ -727,6 +727,12 @@ nex bulk update --table incident --query "active=true^priority=4" --data '{"prio
 # Dry-run: preview which records would be deleted
 nex bulk delete --table u_temp_records --query "sys_created_on<2024-01-01" --auth dev
 
+# Also show what the delete would take with it
+nex bulk delete --table incident --query "active=false" --preview-cascade --auth dev
+
+# Restore a deleted record (preview without --yes)
+nex record undelete --table incident --sys-id <id> --with-related --yes --auth dev
+
 # Confirm bulk delete with limit
 nex bulk delete --table u_temp_records --query "sys_created_on<2024-01-01" --confirm --limit 500 --auth dev
 
