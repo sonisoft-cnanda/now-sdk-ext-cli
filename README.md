@@ -15,7 +15,7 @@
 - **⚡ Fast Development**: Interactive REPL mode for rapid script development and testing
 - **🔧 DevOps Ready**: Built for CI/CD with JSON output, exit codes, and scriptable operations
 - **🎯 Developer Friendly**: Intuitive commands, autocomplete, and extensive documentation
-- **🔒 Secure**: Uses ServiceNow SDK's secure keychain storage for credentials
+- **🔒 Secure**: Supports OAuth and basic authentication through the bundled credential store
 
 ### Key Features
 
@@ -119,30 +119,6 @@ Discover business rules, UI actions, client scripts, UI/data policies, workflows
 - [Documentation](#-documentation)
 - [Support & Contributing](#-support--contributing)
 
-## ⚠️ Breaking Change — v2.0.0 (ServiceNow SDK 4.3.0)
-
-> **If you are upgrading from v1.x, read this first.**
->
-> This version upgrades the underlying ServiceNow SDK dependencies from **4.2.x to 4.3.0** and the core library to **@sonisoft/now-sdk-ext-core 3.4.0**. ServiceNow 4.3.0 **changed how credential aliases are stored**, replacing the previous `keytar`-based credential store with a new implementation.
->
-> **What this means for you:**
-> - Credential aliases created with ServiceNow SDK 4.2.x **cannot be read** by SDK 4.3.x
-> - You **must re-create all instance aliases** after upgrading
->
-> **Migration steps:**
-> ```bash
-> # 1. Update the global CLI
-> npm install -g @servicenow/sdk@4.3.0
->
-> # 2. Re-add each instance alias
-> npx @servicenow/sdk auth --add https://dev12345.service-now.com --alias dev --type oauth
->
-> # 3. Verify your aliases work
-> npx @servicenow/sdk auth --list
-> ```
->
-> All CLI commands and API surfaces remain unchanged — only the underlying authentication storage has changed.
-
 ## 💾 Installation
 
 ### Global Installation (Recommended)
@@ -166,26 +142,6 @@ nex --help
 
 ## 📚 Prerequisites
 
-### ServiceNow SDK
-
-**Required**: This CLI extension leverages the official ServiceNow SDK for authentication management. You must install and configure the ServiceNow SDK first.
-
-```bash
-npm install -g @servicenow/sdk
-```
-
-Verify installation:
-
-```bash
-now-sdk --version
-```
-
-Create credentials with the ServiceNow SDK (`now-sdk auth`). Use `nex auth` commands to inspect aliases, diagnose credential access, and select a default alias. This provides:
-- Secure credential storage in your system's keychain
-- Centralized authentication management across ServiceNow tools
-- Support for multiple instance profiles
-- OAuth and basic authentication methods
-
 ### Node.js
 
 - **Minimum Version**: Node.js 26.0.0 or higher
@@ -203,75 +159,114 @@ Create credentials with the ServiceNow SDK (`now-sdk auth`). Use `nex auth` comm
 
 ### 1. Configure Authentication
 
-First, set up your ServiceNow instance credentials using the ServiceNow SDK:
+Install the CLI, then sign in to your ServiceNow instance. The credential store
+and ServiceNow SDK libraries are bundled with the CLI.
 
 ```bash
-# Add credentials (interactive - will prompt for username/password)
-now-sdk auth --add your-instance.service-now.com --type basic --alias my-dev-instance
-
-# Set as default (optional)
-now-sdk auth --use my-dev-instance
-
-# List configured authentication profiles
-now-sdk auth --list
+nex auth add dev12345 --alias dev --type oauth
+nex auth list
+nex health check --auth dev
 ```
 
-**Note**: Credentials configured via `now-sdk auth` are automatically available to `nex` commands through the `--auth` flag.
+Omit `--auth` to use the bundled store's default alias. Adding an alias makes it the default.
+Run `nex auth use <alias>` to change it.
 
-#### Headless and non-interactive use
-
-`now-sdk` keeps credentials behind the OS keyring, which a non-interactive session
-cannot unlock — even running as the same user. Up to SDK 4.13 the whole credential
-blob lives in the keyring and the failure is silent: the SDK's
-`KeyChain.getPassword()` swallows the error and returns `null`, so you get
-`Default Credential has not been set` rather than a keyring error. From SDK 4.14
-the credentials live in `~/.now-sdk/credentials.enc`, encrypted with a key kept
-in the keyring, and `nex` reports `NEX_AUTH_STORE_UNAVAILABLE` when the file
-cannot be read (with `--json`, as `error.code`). The lookup leaves the stored
-credentials unchanged — do not run `now-sdk auth --delete all`, which the SDK
-suggests and which deletes them. In an interactive terminal (an SSH session with
-a TTY, say) the SDK may instead offer to reset them: decline, for the same reason.
-
-If you run `nex` over SSH, from a systemd service, from CI, or from an AI agent,
-install [`@sonisoft/sn-credstore`](https://github.com/sonisoft-cnanda/sn-credstore)
-and pass `--cred-store`. The SDK then reads from a headless-safe store that many
-concurrent processes can share:
+For basic auth, use `--type basic` and follow the prompts. In an automated job,
+pass a password to standard input from your secret provider or a protected file.
 
 ```bash
-npm install -g @sonisoft/sn-credstore
-
-# One-time migration of existing credentials.
-# Run this from a desktop session — the keyring will prompt to unlock.
-sn-credstore import --from now-sdk   # now-sdk 4.14+ (~/.now-sdk/credentials.enc exists)
-sn-credstore import --from keyring   # now-sdk 4.13 and older
-
-nex auth doctor                                    # confirm what is where
-nex aggregate count --table incident --auth my-dev-instance --cred-store
+nex auth add dev12345 --alias dev --type basic --username svc_nex \
+  --password-stdin < /run/secrets/sn-password
 ```
 
-**This is opt-in.** Without `--cred-store`, `nex` uses the ServiceNow SDK's own
-credential storage exactly as it always has, whether or not sn-credstore is installed. To
-opt in for a whole session instead of per command, export
-`SN_CRED_STORE_ENABLE=1`.
+#### Import existing SDK aliases
 
-By default the store is encrypted with `systemd-creds --user`, which binds it to
-this host. Containers without systemd should set `SN_CRED_STORE=file`.
+**Upgrading from an earlier release?** Nex now uses the bundled store by
+default. Your SDK aliases stay in the SDK store until you import them.
+On a host without `systemd-creds`, select the unencrypted owner-only file
+backend with `nex auth backend --set file` or set `SN_CRED_STORE=file` before
+importing. Clear any `SN_CRED_STORE` override before saving the preference.
+To keep using the SDK store for connections, set `SN_CRED_STORE_DISABLE=1`.
+The `nex auth` commands still manage the bundled store.
+
+Run the import where your existing credential store can be unlocked. Use
+`--from now-sdk` for the encrypted SDK 4.14+ store and `--from keyring` for SDK
+4.13 or earlier. Preview the import before copying aliases.
+
+```bash
+nex auth import --from now-sdk --dry-run
+nex auth import --from now-sdk
+nex auth doctor
+```
+
+#### Credential storage and headless use
+
+The bundled store uses host-bound encryption with `systemd-creds` by default.
+On hosts without that backend or for an existing unencrypted store, explicitly
+set `SN_CRED_STORE=file` and choose a private path for the owner-only file.
+Use the same backend and path in each process that shares the store.
+`nex auth backend --set file` saves the backend preference in your user config.
+Unset backend environment overrides when saving the preference. The command
+changes the configuration and leaves existing credential data in place.
 
 | Variable | Description |
 |---|---|
-| `SN_CRED_STORE_ENABLE` | Opt in without passing `--cred-store` on every command |
-| `SN_CRED_STORE_DISABLE` | Hard off switch; wins over the flag and everything else |
-| `SN_CRED_STORE` | Backend: `systemd-creds` (default), `file`, or `auto` |
-| `SN_CRED_STORE_PATH` | Override the store location |
-| `SN_CRED_STORE_DEBUG` | Verbose diagnostics on stderr |
+| `SN_CRED_STORE` | Backend selection. Use `systemd-creds` (default), `file`, or `auto`. |
+| `SN_CRED_STORE_PATH` | Override the bundled store location. |
+| `SN_CRED_STORE_ALLOW_PLAINTEXT` | Permit `auto` to fall back to the unencrypted file backend. |
+| `SN_CRED_STORE_DISABLE=1` | Use ServiceNow SDK credentials for instance connections. Auth management commands continue to manage the bundled store. |
+| `SN_CRED_STORE_DEBUG` | Write credential diagnostics to stderr. |
 
-#### Managing stored credentials
+The existing `--cred-store` flag and `SN_CRED_STORE_ENABLE=1` setting still select
+the bundled store, which is already the default. `SN_CRED_STORE_DISABLE=1` takes
+precedence.
+
+##### Use a signed-in user's OAuth alias
+
+Sign in once with `nex auth add dev12345 --alias dev --type oauth` from an
+interactive session, or import the OAuth alias from an existing `now-sdk`
+sign-in using the steps above. Give the agent access to the same writable
+bundled store and configure its backend and path for the account that runs
+`nex`. A host-bound store must be readable on the host where the agent runs.
 
 ```bash
-nex auth list                # list aliases (secrets are never printed)
-nex auth use my-dev-instance # set the default alias
-nex auth delete old-alias    # remove one alias
-nex auth doctor              # diagnose credential storage
+nex auth doctor --json
+nex query --auth dev --table incident --limit 1 --read-only --json
+```
+
+The agent can run this command without a browser, display, terminal, SDK
+keyring, or machine client secret. The bundled store refreshes the OAuth
+grant as needed and saves rotated tokens for later processes. If you signed
+in with a custom SDK OAuth application, set the same `SDK_OAUTH_APP_CLIENT_ID`
+for the agent. A rejected refresh grant (`NEX_AUTH_REAUTH_REQUIRED`) requires
+signing in again. After importing, use the bundled copy for this grant so
+another store cannot rotate the same refresh token independently.
+
+##### Use a machine identity with OAuth client credentials
+
+If your instance has an OAuth application configured for `client_credentials`,
+set a distinct `SN_CRED_STORE_CLIENT_ALIAS`, the HTTPS
+`SN_CRED_STORE_INSTANCE_URL`, and `SN_CRED_STORE_CLIENT_ID`. Supply either
+`SN_CRED_STORE_CLIENT_SECRET` in the service environment or
+`SN_CRED_STORE_CLIENT_SECRET_FILE` pointing to a protected secret file.
+Select the machine identity explicitly with `--auth`.
+
+```bash
+nex query --auth "$SN_CRED_STORE_CLIENT_ALIAS" --table incident --limit 1 --read-only --json
+```
+
+Machine aliases use bearer authentication for supported REST APIs on their
+configured instance. Use a user alias for commands that need a browser session,
+role elevation, or other user session state. The client secret and short-lived
+tokens stay out of the vault and command arguments.
+
+```bash
+nex auth list                 # show aliases and the configured environment client
+nex auth backend              # show active and available bundled backends
+nex auth backend --set file   # save the file backend preference
+nex auth doctor --json        # diagnose credential selection and access
+nex auth use dev              # set the stored default
+nex auth delete old-alias     # remove one stored alias
 ```
 
 ### 2. Run Your First Command
@@ -809,9 +804,12 @@ rather than silently denying nothing.
 * [`nex attachment get`](#nex-attachment-get)
 * [`nex attachment list`](#nex-attachment-list)
 * [`nex attachment upload`](#nex-attachment-upload)
+* [`nex auth add INSTANCE`](#nex-auth-add-instance)
+* [`nex auth backend`](#nex-auth-backend)
 * [`nex auth browser-session`](#nex-auth-browser-session)
 * [`nex auth delete [ALIAS]`](#nex-auth-delete-alias)
 * [`nex auth doctor`](#nex-auth-doctor)
+* [`nex auth import`](#nex-auth-import)
 * [`nex auth list`](#nex-auth-list)
 * [`nex auth open`](#nex-auth-open)
 * [`nex auth use ALIAS`](#nex-auth-use-alias)
@@ -1090,8 +1088,7 @@ FLAGS
       --type=<value>       ACL type: record, ui_page, rest_endpoint, client_callable_script_include, …
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1179,8 +1176,7 @@ FLAGS
   -a, --auth=<value>  Auth alias to use.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1274,8 +1270,7 @@ FLAGS
   -t, --table=<value>  (required) ServiceNow table name to count records in
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1342,8 +1337,7 @@ FLAGS
       --sum=<value>...       Comma-separated field names to compute SUM on per group
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1411,8 +1405,7 @@ FLAGS
       --sum=<value>...  Comma-separated field names to compute SUM on
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1473,8 +1466,7 @@ FLAGS
   -u, --uninstall              Uninstall the app
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1539,8 +1531,7 @@ FLAGS
   -d, --definitionPath=<value>  Path to JSON batch definition file containing applications to install
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1615,8 +1606,7 @@ FLAGS
       --poll-interval=<value>  [default: 5000] Polling interval in milliseconds (default: 5000)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1701,8 +1691,7 @@ FLAGS
   -n, --installable   Show only applications that can be installed (not yet installed)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1779,8 +1768,7 @@ FLAGS
   -s, --scope=<value>          (required) Scope of application
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1857,8 +1845,7 @@ FLAGS
       --performance              Run as performance test
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1931,8 +1918,7 @@ FLAGS
   -s, --sys-id=<value>  (required) Sys ID of the attachment
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -1981,8 +1967,7 @@ FLAGS
       --limit=<value>      [default: 20] Maximum number of attachments to return
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2032,8 +2017,7 @@ FLAGS
       --content-type=<value>  MIME content type of the file
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2065,32 +2049,90 @@ EXAMPLES
 
 _See code: [src/commands/attachment/upload.ts](https://github.com/sonisoft-cnanda/now-sdk-ext-cli/blob/v5.17.0/src/commands/attachment/upload.ts)_
 
+## `nex auth add INSTANCE`
+
+Sign in to an instance, save the credential in the bundled store, and make its alias the default.
+
+```
+USAGE
+  $ nex auth add INSTANCE [--cred-store] [--alias <value>] [--password-stdin] [--type oauth|basic] [--username
+    <value>]
+
+ARGUMENTS
+  INSTANCE  Instance name or HTTPS origin
+
+FLAGS
+  --alias=<value>     Alias to save
+  --password-stdin    Read a basic-auth password from standard input
+  --type=<option>     Authentication method
+                      <options: oauth|basic>
+  --username=<value>  Basic-auth username
+
+GLOBAL FLAGS
+  --cred-store  Use the bundled credential store (the default). Retained for compatibility.
+
+DESCRIPTION
+  Sign in to an instance, save the credential in the bundled store, and make its alias the default.
+
+EXAMPLES
+  Sign in interactively with OAuth
+
+    $ nex auth add dev12345 --alias dev --type oauth
+
+  Read a basic-auth password from a protected file
+
+    $ nex auth add dev12345 --alias dev --type basic --username admin --password-stdin < /run/secrets/sn-password
+```
+
+_See code: [src/commands/auth/add.ts](https://github.com/sonisoft-cnanda/now-sdk-ext-cli/blob/v5.17.0/src/commands/auth/add.ts)_
+
+## `nex auth backend`
+
+Show the bundled credential store backend and probe available alternatives.
+
+```
+USAGE
+  $ nex auth backend [--cred-store] [--set file|systemd-creds]
+
+FLAGS
+  --set=<option>  Persist a backend preference for the bundled store.
+                  <options: file|systemd-creds>
+
+GLOBAL FLAGS
+  --cred-store  Use the bundled credential store (the default). Retained for compatibility.
+
+DESCRIPTION
+  Show the bundled credential store backend and probe available alternatives.
+```
+
+_See code: [src/commands/auth/backend.ts](https://github.com/sonisoft-cnanda/now-sdk-ext-cli/blob/v5.17.0/src/commands/auth/backend.ts)_
+
 ## `nex auth browser-session`
 
-Create a verified Playwright cookie session using a stored SDK alias.
+Create a verified Playwright cookie session using a stored credential alias.
 
 ```
 USAGE
   $ nex auth browser-session -a <value> --output <value> [--json] [--cred-store] [--force]
 
 FLAGS
-  -a, --auth=<value>    (required) Stored SDK credential alias.
-      --cred-store      Use the headless credential store.
+  -a, --auth=<value>    (required) Stored credential alias.
       --force           Replace an existing regular output file.
       --output=<value>  (required) Owner-only Playwright storage-state file.
 
 GLOBAL FLAGS
-  --json  Format output as json.
+  --cred-store  Use the bundled credential store (the default). Retained for compatibility.
+  --json        Format output as json.
 
 DESCRIPTION
-  Create a verified Playwright cookie session using a stored SDK alias.
+  Create a verified Playwright cookie session using a stored credential alias.
 ```
 
 _See code: [src/commands/auth/browser-session.ts](https://github.com/sonisoft-cnanda/now-sdk-ext-cli/blob/v5.17.0/src/commands/auth/browser-session.ts)_
 
 ## `nex auth delete [ALIAS]`
 
-Remove a credential from the store.
+Remove a credential from the bundled store.
 
 ```
 USAGE
@@ -2103,13 +2145,10 @@ FLAGS
   --all  Remove every stored credential
 
 GLOBAL FLAGS
-  --cred-store  Accepted for symmetry with other commands and ignored — the auth commands always use
-                @sonisoft/sn-credstore.
+  --cred-store  Use the bundled credential store (the default). Retained for compatibility.
 
 DESCRIPTION
-  Remove a credential from the store.
-
-  This does not touch the OS keyring — a copy stored there before migrating remains.
+  Remove a credential from the bundled store.
 
 EXAMPLES
   Remove one alias
@@ -2125,19 +2164,18 @@ _See code: [src/commands/auth/delete.ts](https://github.com/sonisoft-cnanda/now-
 
 ## `nex auth doctor`
 
-Diagnose credential storage: whether the SDK shim is active, which backend is in use, and what is stored.
+Report the credential source for this process and diagnose the bundled store.
 
 ```
 USAGE
   $ nex auth doctor [--json] [--cred-store]
 
 GLOBAL FLAGS
-  --cred-store  Accepted for symmetry with other commands and ignored — the auth commands always use
-                @sonisoft/sn-credstore.
+  --cred-store  Use the bundled credential store (the default). Retained for compatibility.
   --json        Format output as json.
 
 DESCRIPTION
-  Diagnose credential storage: whether the SDK shim is active, which backend is in use, and what is stored.
+  Report the credential source for this process and diagnose the bundled store.
 
 EXAMPLES
   Check credential storage health
@@ -2151,26 +2189,53 @@ EXAMPLES
 
 _See code: [src/commands/auth/doctor.ts](https://github.com/sonisoft-cnanda/now-sdk-ext-cli/blob/v5.17.0/src/commands/auth/doctor.ts)_
 
+## `nex auth import`
+
+Copy credentials from the ServiceNow SDK into the bundled store.
+
+```
+USAGE
+  $ nex auth import --from now-sdk|keyring [--cred-store] [--allow-stale] [--dry-run] [--overwrite]
+
+FLAGS
+  --allow-stale    Allow a legacy keyring import when a newer SDK store exists
+  --dry-run        Preview the import without writing credentials
+  --from=<option>  (required) Source store. Use now-sdk for SDK 4.14+ or keyring for older versions.
+                   <options: now-sdk|keyring>
+  --overwrite      Replace existing aliases with the imported credentials
+
+GLOBAL FLAGS
+  --cred-store  Use the bundled credential store (the default). Retained for compatibility.
+
+DESCRIPTION
+  Copy credentials from the ServiceNow SDK into the bundled store.
+
+EXAMPLES
+  Preview an import from the encrypted SDK store
+
+    $ nex auth import --from now-sdk --dry-run
+
+  Import aliases from a legacy keyring
+
+    $ nex auth import --from keyring
+```
+
+_See code: [src/commands/auth/import.ts](https://github.com/sonisoft-cnanda/now-sdk-ext-cli/blob/v5.17.0/src/commands/auth/import.ts)_
+
 ## `nex auth list`
 
-List credentials in the headless-safe credential store.
+List aliases in the bundled store and the environment OAuth client, if configured.
 
 ```
 USAGE
   $ nex auth list [--json] [--cred-store]
 
 GLOBAL FLAGS
-  --cred-store  Accepted for symmetry with other commands and ignored — the auth commands always use
-                @sonisoft/sn-credstore.
+  --cred-store  Use the bundled credential store (the default). Retained for compatibility.
   --json        Format output as json.
 
 DESCRIPTION
-  List credentials in the headless-safe credential store.
-
-  These are the credentials the ServiceNow SDK reads via the sn-credstore shim, which works in non-interactive sessions
-  where the OS keyring cannot be unlocked.
-
-  Secrets are never printed.
+  List aliases in the bundled store and the environment OAuth client, if configured.
 
 EXAMPLES
   List stored credentials
@@ -2186,7 +2251,7 @@ _See code: [src/commands/auth/list.ts](https://github.com/sonisoft-cnanda/now-sd
 
 ## `nex auth open`
 
-Open a verified UI session in a dedicated desktop browser using a stored SDK alias.
+Open a verified UI session in a dedicated desktop browser using a stored credential alias.
 
 ```
 USAGE
@@ -2194,19 +2259,19 @@ USAGE
     [--output <value>]
 
 FLAGS
-  -a, --auth=<value>      (required) Stored SDK credential alias.
+  -a, --auth=<value>      (required) Stored credential alias.
       --browser=<option>  [default: edge] Desktop browser to launch. Ignored when --cdp is set.
                           <options: edge|chrome|brave>
       --cdp=<value>       Existing DevTools URL. Skips launching a browser.
-      --cred-store        Use the headless credential store.
       --force             Replace an existing regular output file.
       --output=<value>    Optional owner-only Playwright storage-state file.
 
 GLOBAL FLAGS
-  --json  Format output as json.
+  --cred-store  Use the bundled credential store (the default). Retained for compatibility.
+  --json        Format output as json.
 
 DESCRIPTION
-  Open a verified UI session in a dedicated desktop browser using a stored SDK alias.
+  Open a verified UI session in a dedicated desktop browser using a stored credential alias.
 
 EXAMPLES
   Open the alias in Edge
@@ -2226,7 +2291,7 @@ _See code: [src/commands/auth/open.ts](https://github.com/sonisoft-cnanda/now-sd
 
 ## `nex auth use ALIAS`
 
-Set the default credential alias.
+Set the default alias in the bundled credential store.
 
 ```
 USAGE
@@ -2236,13 +2301,12 @@ ARGUMENTS
   ALIAS  Alias to make the default
 
 GLOBAL FLAGS
-  --cred-store  Accepted for symmetry with other commands and ignored — the auth commands always use
-                @sonisoft/sn-credstore.
+  --cred-store  Use the bundled credential store (the default). Retained for compatibility.
 
 DESCRIPTION
-  Set the default credential alias.
+  Set the default alias in the bundled credential store.
 
-  Commands run without --auth use this alias.
+  Commands in bundled-store mode use this alias when --auth is omitted.
 
 EXAMPLES
   Make dev206299 the default
@@ -2298,8 +2362,7 @@ FLAGS
       --transaction   Stop on first error (transactional)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2347,8 +2410,7 @@ FLAGS
       --stop-on-error  Stop processing on first error
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2413,8 +2475,7 @@ FLAGS
       --sys-id=<value>...         Metadata source sys_id to include; repeat for multiple records
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2464,8 +2525,7 @@ FLAGS
       --scope=<value>             Transaction scope for flow definition reads
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2511,8 +2571,7 @@ FLAGS
       --confirm        Execute the delete (without this flag, performs a dry run)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2581,8 +2640,7 @@ FLAGS
       --confirm        Execute the update (without this flag, performs a dry run)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2647,8 +2705,7 @@ FLAGS
   -a, --auth=<value>  Auth alias to use.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2703,8 +2760,7 @@ FLAGS
   -p, --params=<value>  JSON object of parameters to replace in script file. Use {paramName} syntax in your script.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2845,8 +2901,7 @@ FLAGS
       --scope=<value>   Scope context for script execution
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2900,8 +2955,7 @@ FLAGS
       --scope=<value>       Scope context for script execution
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -2953,8 +3007,7 @@ FLAGS
                                 sys_ids)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3026,8 +3079,7 @@ FLAGS
       --timeout=<value>   [default: 60] Seconds to wait for the run to pause again or end.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3081,8 +3133,7 @@ FLAGS
       --remove=<value>   Remove the breakpoints at these steps.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3130,8 +3181,7 @@ FLAGS
   -c, --context=<value>  (required) Root context id that nex flow debug start printed.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3177,8 +3227,7 @@ FLAGS
       --step=<value>     Only this step's inputs and outputs.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3225,8 +3274,7 @@ FLAGS
       --limit=<value>       [default: 50] At most this many.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3274,8 +3322,7 @@ FLAGS
       --timeout=<value>  [default: 60] Seconds to wait for the run to pause again or end.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3325,8 +3372,7 @@ FLAGS
       --timeout=<value>   [default: 60] Seconds to wait for the run to pause again or end.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3378,8 +3424,7 @@ FLAGS
       --timeout=<value>  [default: 60] Seconds to wait for the run to pause again or end.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3425,8 +3470,7 @@ FLAGS
       --timeout=<value>   [default: 60] Seconds to wait for the run to pause again or end.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3482,8 +3526,7 @@ FLAGS
       --timeout=<value>  [default: 60] Seconds to wait for the run to pause again or end.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3535,8 +3578,7 @@ FLAGS
                         artifact's own scope when omitted.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3610,8 +3652,7 @@ FLAGS
       --scope=<value>       Scope sys_id for the ProcessFlow API transaction scope parameter
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3675,8 +3716,7 @@ FLAGS
       --scope=<value>       Scope context for script execution
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3724,8 +3764,7 @@ FLAGS
                             <options: asc|desc>
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3787,8 +3826,7 @@ FLAGS
       --scope=<value>       Scope context for script execution
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3839,8 +3877,7 @@ FLAGS
       --scope=<value>       Scope context for script execution
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3894,8 +3931,7 @@ FLAGS
       --scope=<value>   Scope context for script execution (e.g. global, x_myapp)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -3960,8 +3996,7 @@ FLAGS
       --scope=<value>       Scope context for script execution
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4013,8 +4048,7 @@ FLAGS
       --scope=<value>   Scope context for script execution
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4076,8 +4110,7 @@ FLAGS
       --[no-]synchronous    Run test synchronously (default: true)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4145,8 +4178,7 @@ FLAGS
       --stuck-job-threshold=<value>      [default: 30] Minutes threshold for a job to be considered stuck
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4239,8 +4271,7 @@ FLAGS
       --no-color           Disable colored output
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4355,8 +4386,7 @@ FLAGS
       --table=<value>     (required) Table name.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4415,8 +4445,7 @@ FLAGS
       --value=<value>             (required) The stored value of the choice to remove. No ^ or javascript:.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4478,8 +4507,7 @@ FLAGS
                                   javascript:.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4547,8 +4575,7 @@ FLAGS
                                   update-set use).
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4617,8 +4644,7 @@ FLAGS
                                        captures follow it.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4689,8 +4715,7 @@ FLAGS
       --view=<value>              Form view name.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4747,8 +4772,7 @@ FLAGS
       --view=<value>              Form view name.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4788,8 +4812,7 @@ FLAGS
       --section=<value>  (required) sys_ui_section sys_id.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4841,8 +4864,7 @@ FLAGS
                                   set (nex update-set use).
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4890,8 +4912,7 @@ FLAGS
       --view=<value>   View name. Omit for the Default view.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -4948,8 +4969,7 @@ FLAGS
       --view=<value>              View name. Omit for the Default view.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5013,8 +5033,7 @@ FLAGS
       --view=<value>              Form view name.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5382,8 +5401,7 @@ FLAGS
   -t, --table=<value>   (required) ServiceNow table name to query
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5447,8 +5465,7 @@ FLAGS
   -s, --search=<value>  (required) Application name search term
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5503,8 +5520,7 @@ FLAGS
   -t, --table=<value>   (required) ServiceNow table name to list columns for
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5562,8 +5578,7 @@ FLAGS
   -q, --query=<value>  ServiceNow encoded query string for filtering syslog records
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5627,8 +5642,7 @@ FLAGS
       --include-ui-policies     Include UI policies in the schema output
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5686,8 +5700,7 @@ FLAGS
   -t, --table=<value>  (required) ServiceNow table name
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5736,8 +5749,7 @@ FLAGS
   -s, --sys-id=<value>  (required) Catalog item sys_id to validate
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5785,8 +5797,7 @@ FLAGS
   -l, --list          List all available applications
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5836,8 +5847,7 @@ FLAGS
   -a, --auth=<value>    Auth alias to use.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5887,8 +5897,7 @@ FLAGS
                         <options: sys_script_include|sys_script|sys_ui_script|sys_ui_action|sys_script_client>
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -5951,8 +5960,7 @@ FLAGS
                        <options: sys_script_include|sys_script|sys_ui_script|sys_ui_action|sys_script_client>
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6015,8 +6023,7 @@ FLAGS
                            <options: sys_script_include|sys_script|sys_ui_script|sys_ui_action|sys_script_client>
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6080,8 +6087,7 @@ FLAGS
       --table=<value>         Table name to search within (requires --search-group)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6149,8 +6155,7 @@ FLAGS
   -t, --table=<value>          (required) Table name to add to the search group
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6210,8 +6215,7 @@ FLAGS
   -a, --auth=<value>  Auth alias to use.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6264,8 +6268,7 @@ FLAGS
   -g, --search-group=<value>  (required) Search group name to list tables for
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6325,8 +6328,7 @@ FLAGS
       --timeout=<value>        [default: 1800000] Installation timeout in milliseconds
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6384,8 +6386,7 @@ FLAGS
                                before it runs.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6447,8 +6448,7 @@ FLAGS
                        <options: available_for_you|installed|updates>
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6503,8 +6503,7 @@ FLAGS
       --timeout=<value>        [default: 1800000] Update timeout in milliseconds
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6554,8 +6553,7 @@ FLAGS
   -f, --file=<value>  (required) Path to batch definition JSON file
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6598,8 +6596,7 @@ FLAGS
   -n, --number=<value>    (required) Change request number (e.g., CHG0010001)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6656,8 +6653,7 @@ FLAGS
       --table=<value>   [default: task] ServiceNow table name
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6720,8 +6716,7 @@ FLAGS
       --notes=<value>       (required) Close notes
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6779,8 +6774,7 @@ FLAGS
       --work-note        Add as work note instead of comment
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6841,8 +6835,7 @@ FLAGS
       --table=<value>   [default: task] ServiceNow table name
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6903,8 +6896,7 @@ FLAGS
       --notes=<value>       (required) Resolution notes
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -6959,8 +6951,7 @@ FLAGS
       --confirm                 Confirm submission of the kill request.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7009,8 +7000,7 @@ FLAGS
       --timeout-ms=<value>        Collection timeout in milliseconds. Core default: 60000.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7058,8 +7048,7 @@ FLAGS
       --limit=<value>  [default: 20] Maximum number of update sets to return
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7110,8 +7099,7 @@ FLAGS
   -s, --source=<value>  (required) Source update set sys_id
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7161,8 +7149,7 @@ FLAGS
       --expected-captures=<value>  (required) The number of captures you reviewed in the set.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7213,8 +7200,7 @@ FLAGS
                              application. The set's application is verified after creation.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7268,8 +7254,7 @@ FLAGS
   -s, --set=<value>   sys_id of an In progress update set to make the working set
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7330,8 +7315,7 @@ FLAGS
       --include-incomplete  Export a set (or batch members) that is not Complete: a snapshot of unfinished work.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7384,8 +7368,7 @@ FLAGS
   -s, --sys-id=<value>  (required) sys_id of the update set to inspect
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7434,8 +7417,7 @@ FLAGS
       --target=<value>   (required) Target update set sys_id
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7489,8 +7471,7 @@ FLAGS
       --target=<value>   (required) The In progress, non-Default set of the same application to move it to.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7536,8 +7517,7 @@ FLAGS
       --update-set=<value>   (required) previous.updateSet: the update set sys_id.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7581,8 +7561,7 @@ FLAGS
   -a, --auth=<value>  Auth alias to use.
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7645,8 +7624,7 @@ FLAGS
       --y=<value>             Canvas y position
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7705,8 +7683,7 @@ FLAGS
       --reconnect         Join its single incoming and outgoing transitions so the flow stays connected
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7759,8 +7736,7 @@ FLAGS
       --y=<value>          Canvas y position
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7810,8 +7786,7 @@ FLAGS
       --force         Take over a checkout held by another user
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7866,8 +7841,7 @@ FLAGS
       --order=<value>      Evaluation order
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7917,8 +7891,7 @@ FLAGS
   -w, --workflow=<value>  Workflow name or sys_id (uses your checked-out draft)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -7967,8 +7940,7 @@ FLAGS
       --rename=<value>     New exit name
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8021,8 +7993,7 @@ FLAGS
                            <options: current|published|draft>
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8077,8 +8048,7 @@ FLAGS
   -s, --spec=<value>  (required) Path to workflow JSON specification file
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8133,8 +8103,7 @@ FLAGS
       --usage             With a type: show how published workflows on this instance configure it
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8195,8 +8164,7 @@ FLAGS
   -v, --version=<value>  Draft version sys_id
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8244,8 +8212,7 @@ FLAGS
                           <options: current|published|draft>
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8304,8 +8271,7 @@ FLAGS
       --limit=<value>  [default: 50] Maximum number of workflows to list
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8356,8 +8322,7 @@ FLAGS
       --condition-type=<value>  Trigger condition type (e.g. run_match)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8412,8 +8377,7 @@ FLAGS
                           <options: current|published|draft>
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8474,8 +8438,7 @@ FLAGS
       --allow-warnings          Publish even when validation reports warnings
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8537,8 +8500,7 @@ FLAGS
       --[no-]vars        Include activity variable values
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8591,8 +8553,7 @@ FLAGS
       --to=<value>        (required) Target activity (name or sys_id)
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8640,8 +8601,7 @@ FLAGS
       --transition=<value>  Transition sys_id
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8690,8 +8650,7 @@ FLAGS
   -v, --version=<value>  Workflow version sys_id
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8739,8 +8698,7 @@ FLAGS
   -t, --table=<value>   (required) Table name of the record to export
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -8800,8 +8758,7 @@ FLAGS
   -t, --table=<value>  (required) Target table to import records into
 
 GLOBAL FLAGS
-  --cred-store          Read credentials from @sonisoft/sn-credstore instead of the OS keyring. Use this in headless
-                        sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.
+  --cred-store          Use the bundled credential store (the default). Retained for compatibility.
   --deny-execute        Refuse background scripts, creating or updating scheduled jobs (deleting one needs only write),
                         flow runs and ATF runs for this invocation.
   --deny-write          Refuse any change to instance data for this invocation.
@@ -9064,70 +9021,21 @@ $ nex exec --auth dev x_acme_app
 
 ## 🔐 Authentication
 
-### How Authentication Works
-
-`now-sdk-ext-cli` uses the ServiceNow SDK's authentication system. You configure credentials once using the `now-sdk auth` command, and they're automatically available to all `nex` commands.
-
-### Setting Up Authentication
-
-```bash
-# Add credentials interactively (will prompt for username/password)
-now-sdk auth --add your-instance.service-now.com --type basic --alias prod
-
-# For OAuth authentication
-now-sdk auth --add your-instance.service-now.com --type oauth --alias prod-oauth
-
-# List all configured authentication profiles
-now-sdk auth --list
-
-# Set default authentication profile (optional)
-now-sdk auth --use prod
-
-# Delete an authentication profile
-now-sdk auth --delete old-instance
-```
-
-### Credential Storage
-
-Credentials are securely stored in your operating system's keychain:
-- **macOS**: Keychain
-- **Linux**: Secret Service API (libsecret)
-- **Windows**: Credential Vault
-
-Only authentication metadata (alias, instance URL, type) is stored in plain text configuration files.
-
 ### Using Authentication in Commands
 
 ```bash
-# Use specific authentication profile via --auth flag
-nex atf --test-id xyz123 --auth prod
+# Use a stored alias
+nex atf --test-id xyz123 --auth dev
 
-# Use default profile (if set with --use)
+# Use the stored default
 nex atf --test-id xyz123
 
-# All commands support the --auth flag
-nex exec global ./script.js --auth prod
-nex app uninstall -i app-id -s x_scope --auth prod
+# Open a verified UI session
+nex auth open --auth dev
 ```
 
-### Environment Variables for CI/CD
-
-For automated environments, you can use environment variables:
-
-```bash
-# Set credentials in environment
-export NOWSDK_INSTANCE=your-instance.service-now.com
-export NOWSDK_USER=admin
-export NOWSDK_PASSWORD=your-password
-
-# Add authentication profile (will use environment variables)
-now-sdk auth --add $NOWSDK_INSTANCE --type basic --alias ci
-```
-
-### For ServiceNow SDK Documentation
-
-For complete authentication documentation, see:
-**ServiceNow SDK CLI Commands**: https://www.servicenow.com/docs/bundle/zurich-application-development/page/build/servicenow-sdk/reference/servicenow-sdk-cli-commands.html
+See [Configure Authentication](#1-configure-authentication) for credential
+storage, SDK import, and headless setup for user and machine OAuth grants.
 
 ## 🔄 CI/CD Integration
 
@@ -9154,23 +9062,19 @@ jobs:
         with:
           node-version: '26'
       
-      - name: Install Dependencies
-        run: |
-          npm install -g @servicenow/sdk
-          npm install -g @sonisoft/now-sdk-ext-cli
-      
-      - name: Configure ServiceNow Authentication
-        env:
-          NOWSDK_INSTANCE: ${{ secrets.SN_INSTANCE }}
-          NOWSDK_USER: ${{ secrets.SN_USER }}
-          NOWSDK_PASSWORD: ${{ secrets.SN_PASSWORD }}
-        run: |
-          now-sdk auth --add $NOWSDK_INSTANCE --type basic --alias ci-instance
-      
+      - name: Install nex
+        run: npm install -g @sonisoft/now-sdk-ext-cli
+
       - name: Run ATF Test Suite
+        env:
+          SN_CRED_STORE_CLIENT_ALIAS: ci-instance
+          SN_CRED_STORE_INSTANCE_URL: ${{ vars.SN_INSTANCE_URL }}
+          SN_CRED_STORE_CLIENT_ID: ${{ secrets.SN_CLIENT_ID }}
+          SN_CRED_STORE_CLIENT_SECRET: ${{ secrets.SN_CLIENT_SECRET }}
+          TEST_SUITE_ID: ${{ vars.TEST_SUITE_ID }}
         run: |
           nex atf \
-            --suite-id ${{ vars.TEST_SUITE_ID }} \
+            --suite-id "$TEST_SUITE_ID" \
             --auth ci-instance \
             --json > test-results.json
       
@@ -9184,15 +9088,17 @@ jobs:
 
 ### GitLab CI Example
 
+Set `SN_CRED_STORE_INSTANCE_URL`, `SN_CRED_STORE_CLIENT_ID`, and
+`SN_CRED_STORE_CLIENT_SECRET` in the project's CI/CD variables.
+
 ```yaml
 servicenow-tests:
   image: node:26
   stage: test
+  variables:
+    SN_CRED_STORE_CLIENT_ALIAS: ci
   before_script:
-    - npm install -g @servicenow/sdk
     - npm install -g @sonisoft/now-sdk-ext-cli
-    - export NOWSDK_INSTANCE=$SN_INSTANCE NOWSDK_USER=$SN_USER NOWSDK_PASSWORD=$SN_PASSWORD
-    - now-sdk auth --add $SN_INSTANCE --type basic --alias ci
   script:
     - nex atf --suite-id $TEST_SUITE_ID --auth ci --json > test-results.json
   artifacts:
@@ -9210,18 +9116,17 @@ pipeline {
     agent any
     
     environment {
-        SN_INSTANCE = credentials('servicenow-instance')
-        SN_CREDENTIALS = credentials('servicenow-credentials')
+        SN_CRED_STORE_INSTANCE_URL = credentials('servicenow-instance-url')
+        SN_CRED_STORE_CLIENT_ID = credentials('servicenow-client-id')
+        SN_CRED_STORE_CLIENT_SECRET = credentials('servicenow-client-secret')
+        SN_CRED_STORE_CLIENT_ALIAS = 'jenkins'
     }
     
     stages {
         stage('Setup') {
             steps {
                 sh '''
-                    npm install -g @servicenow/sdk
                     npm install -g @sonisoft/now-sdk-ext-cli
-                    export NOWSDK_INSTANCE=$SN_INSTANCE NOWSDK_USER=$SN_CREDENTIALS_USR NOWSDK_PASSWORD=$SN_CREDENTIALS_PSW
-                    now-sdk auth --add $SN_INSTANCE --type basic --alias jenkins
                 '''
             }
         }
@@ -9463,16 +9368,13 @@ nex atf --suite-name "Data Validation" --auth target
 #### Authentication Errors
 
 ```bash
-# List all configured authentication profiles
-now-sdk auth --list
-
-# Delete and re-add credentials if needed
-now-sdk auth --delete your-alias
-now-sdk auth --add instance.service-now.com --type basic --alias your-alias
-
-# Set as default
-now-sdk auth --use your-alias
+nex auth doctor
+nex auth list
+nex auth add dev12345 --type oauth --alias dev
 ```
+
+In SDK mode, run `nex auth doctor` to confirm the selected source. To move your
+SDK aliases into the bundled store, use `nex auth import`.
 
 #### Command Not Found
 
@@ -9686,7 +9588,7 @@ MIT License - see [LICENSE](LICENSE) file for details.
 
 | Feature | REST API | With `nex` |
 |---------|----------|------------|
-| Authentication | Manage yourself | Uses ServiceNow SDK (secure keychain) |
+| Authentication | Manage yourself | Bundled credential store, shared with the MCP server |
 | ATF Execution | Complex multi-step process | Single command |
 | Progress Monitoring | Manual polling | Automatic with progress display |
 | Error Handling | Parse HTTP responses | Clear error messages |
@@ -9719,22 +9621,22 @@ Made with ❤️ for the ServiceNow Developer Community
 ## Open a desktop UI session
 
 ```bash
-nex auth open -a bcbsscdev --cred-store
+nex auth open -a bcbsscdev
 ```
 
-Mints a verified cookie session from the stored SDK alias and opens it in a
+Mints a verified cookie session from the stored alias and opens it in a
 dedicated Edge window. See [docs/AUTH_OPEN.md](docs/AUTH_OPEN.md) for macOS,
 Windows, and WSL. This is not your daily browser profile; close the window
 when finished. `--browser chrome|brave` and `--cdp http://127.0.0.1:9222` are
 optional.
 
-## Playwright sessions from SDK aliases
+## Playwright sessions from stored aliases
 
 ```bash
-nex auth browser-session -a dev206299 --cred-store --output playwright/.auth/dev.json --json
+nex auth browser-session -a dev206299 --output playwright/.auth/dev.json --json
 ```
 
-Uses SDK OAuth refresh and exports cookie-only Playwright storage state. Output is
+Refreshes OAuth credentials and exports cookie-only Playwright storage state. Output is
 metadata/path only; the file contains secrets and is written atomically with mode
 0600. Existing output requires `--force`; symlinks are refused. Ignore the auth
 directory in Git and exclude it from test artifacts.
@@ -9750,8 +9652,8 @@ operations can renew credentials. Read-only authentication failures can retry on
 writes and stateful workflows are not automatically replayed. nex permission flags
 do not constrain actions performed later by Playwright.
 
-Use the same backend/path for `now-sdk-x` and `nex --cred-store`. Plain now-sdk
-normally uses the keyring and does not synchronize a separate credential store.
+Configure the same backend and path when sharing a store between `now-sdk-x` and `nex`.
+Use `nex auth import` to copy credentials from the vendor SDK store.
 
 When upgrading a shared store, stop all clients first, upgrade every client
 (including standalone `now-sdk-x`) to sn-credstore 1.1.1 or later, then restart.

@@ -460,10 +460,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
+
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '26'
       
       - name: Setup
         run: |
-          npm install -g @servicenow/sdk
           npm install -g @sonisoft/now-sdk-ext-cli
           
       - name: Configure Auth
@@ -472,7 +475,11 @@ jobs:
           NOWSDK_USER: ${{ secrets.SN_USER }}
           NOWSDK_PASSWORD: ${{ secrets.SN_PASSWORD }}
         run: |
-          now-sdk auth --add $NOWSDK_INSTANCE --type basic --alias ci
+          # Hosted runners have no systemd-creds: use the owner-only file store, in every step
+          echo "SN_CRED_STORE=file" >> "$GITHUB_ENV"
+          export SN_CRED_STORE=file
+          printf '%s' "$NOWSDK_PASSWORD" | nex auth add "$NOWSDK_INSTANCE" \
+            --type basic --username "$NOWSDK_USER" --password-stdin --alias ci
           
       - name: Deploy with Parameters
         env:

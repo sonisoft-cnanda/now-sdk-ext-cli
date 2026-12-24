@@ -5,6 +5,8 @@ import { logger as sdkLogger } from '@servicenow/sdk-cli/dist/logger/index.js';
 import { configureLogging, flushLogs, isPolicyRefusal, Logger, redactValue, resolveSessionCredentials, type RoleElevationError, ServiceNowInstance, ServiceNowSettingsInstance } from '@sonisoft/now-sdk-ext-core';
 
 import { LogFactory } from '../util/log-factory.js';
+import {credStoreFlag} from './cred-store-flag.js';
+import {credentialAlias, credentialMigration, usesNativeCredentials} from './credential-mode.js';
 import { installCliPolicy, type PolicyFlags } from './policy.js';
 
 
@@ -16,16 +18,7 @@ export abstract class AuthenticatedCommand<T extends typeof Command> extends Com
 //   // define flags that can be inherited by any command that extends BaseCommand
   static baseFlags = {
     'auth': Flags.string({char: 'a', description: 'Auth alias to use.', required: false}),
-    // Declared so it appears in --help and is not rejected as unknown. It is
-    // ACTED ON in bin/credstore-boot.js, which reads argv directly: the shim has
-    // to be installed before init() resolves credentials, and that runs before
-    // oclif has parsed anything.
-    'cred-store': Flags.boolean({
-      description: 'Read credentials from @sonisoft/sn-credstore instead of the OS keyring. ' +
-        'Use this in headless sessions (SSH, systemd, CI, agents) where the keyring cannot be unlocked.',
-      helpGroup: 'GLOBAL',
-      required: false,
-    }),
+    ...credStoreFlag,
     // Changes are PERMITTED by default; these take permission away.
     //
     // Deliberately deny-direction rather than `--allow-write`. With a permissive
@@ -217,20 +210,12 @@ protected instance!:ServiceNowInstance;
     // A command working offline (from a file) must not demand credentials it will not use.
     if (!this.needsInstance()) return;
 
-    // const wrapper:CredentialWrapper = new CredentialWrapper();
-    // const credential:Creds = await (flags.auth ? wrapper.getStoredCredentialsByAlias(flags.auth) : wrapper.getStoredCredentialsByAlias( 'fluent-default'));
-    // const credentialArgs = {"_": "get-credentials", auth: flags.auth || "fluent-default"};
-   
-    const alias = flags.auth || "fluent-default";
-
+    let alias = flags.auth || (usesNativeCredentials() ? '<default>' : 'fluent-default');
     let credential;
     try {
+      alias = await credentialAlias(flags.auth);
       credential = await resolveSessionCredentials(alias);
     } catch (error) {
-      // getCredentials throws for an unknown alias, but it also throws when the
-      // store itself is unreachable. Those need different remediation, and
-      // sn-credstore's errors carry their own — so pass it through rather than
-      // replacing it with a generic "check your alias".
       this.failAuth(alias, error);
     }
 
@@ -254,7 +239,7 @@ protected instance!:ServiceNowInstance;
     const elevatedRoles = [...new Set([...((this.ctor as unknown as typeof AuthenticatedCommand).elevatedRoles ?? []),
       ...((this.flags.elevate as string[] | undefined) ?? [])])]
     return {
-      alias: this.flags.auth as string | undefined,
+      alias: usesNativeCredentials() ? alias : this.flags.auth as string | undefined,
       credential,
       credentialProvider: () => resolveSessionCredentials(alias),
       ...(elevatedRoles.length > 0 ? {elevatedRoles} : {}),
@@ -279,49 +264,31 @@ protected instance!:ServiceNowInstance;
     return this.argv.some((a) => a === '--log-level' || a.startsWith('--log-level='))
   }
 
-  /**
-   * Fail with remediation the user can act on.
-   *
-   * The keyring failure mode this guards against is easy to misread: in a
-   * non-interactive session the keyring cannot be unlocked. Up to SDK 4.13,
-   * `KeyChain.getPassword()` swallows that and the SDK reports "no credentials",
-   * indistinguishable from genuinely having none; from 4.14 the keyring holds the
-   * key to ~/.now-sdk/credentials.enc, and the file cannot be decrypted. Core
-   * classifies the 4.14 failures (NEX_AUTH_ALIAS_NOT_FOUND,
-   * NEX_AUTH_STORE_UNAVAILABLE) and its remediation leads; this adds what only the
-   * CLI knows, the --cred-store flag.
-   */
+  /** Keep credential errors coded and show the remediation returned by the store. */
   private failAuth(alias: string, cause?: unknown): never {
-    const shimActive = process.env.NOW_SDK_KEYCHAIN_PATCHED === '1';
     const suggestions = [
-      'Run "nex auth list" to see stored credentials.',
+      'Run "nex auth list" to see credentials in the bundled store.',
       'Run "nex auth doctor" to check credential storage.',
     ];
 
-    if (!shimActive) {
-      // Not necessarily wrong — the keyring is the default and works fine in a
-      // desktop session. But it is the likeliest explanation for "no credentials"
-      // when there is no terminal to unlock the keyring from, and that is exactly
-      // when nobody is around to reason it out.
+    if (!usesNativeCredentials()) {
       suggestions.unshift(
-        'If this is a headless session (SSH, systemd, CI, an agent), the OS keyring cannot be ' +
-        'unlocked, so the SDK cannot read stored credentials: up to SDK 4.13 it reports none, and ' +
-        'from 4.14 it cannot decrypt ~/.now-sdk/credentials.enc. Pass --cred-store to read from ' +
-        '@sonisoft/sn-credstore instead, after importing once from a desktop session with ' +
-        '"sn-credstore import --from now-sdk" (or "--from keyring" if only now-sdk 4.13 or older ' +
-        'has stored them).',
+        'SN_CRED_STORE_DISABLE selects ServiceNow SDK credentials. To use the bundled store, unset it. ' +
+        'Copy existing aliases with "nex auth import --from now-sdk" or use "--from keyring" for SDK 4.13 and older.',
       );
     }
 
     // sn-credstore errors carry actionable remediation; a bare message loses it.
     // Core's SessionAuthError uses its remediation as its message: print it once.
-    const detail = cause instanceof Error ? cause.message : `No credentials found for alias "${alias}".`;
-    const {code, remediation} = (cause ?? {}) as {code?: unknown; remediation?: string};
-    if (remediation && remediation !== detail) suggestions.unshift(remediation);
+    const {code, remediation} = (cause ?? {}) as {code?: string; remediation?: string};
+    const detail = remediation ?? (cause instanceof Error ? cause.message : `No credentials found for alias "${alias}".`);
 
+    this.authLogger.warn('Credential lookup failed.', {alias, code: typeof code === 'string' ? code : undefined});
     // Keep core's code (NEX_AUTH_STORE_UNAVAILABLE, NEX_AUTH_ALIAS_NOT_FOUND, ...):
     // it is what a --json caller branches on, and the message alone cannot carry it.
-    this.error(detail, {code: typeof code === 'string' ? code : undefined, suggestions});
+    // Keep this advice in the message too, since JSON clients may only read error.message.
+    const migration = credentialMigration(cause);
+    this.error(migration ? `${detail} ${migration.advice}` : detail, {code: typeof code === 'string' ? code : undefined, suggestions});
   }
 }
 

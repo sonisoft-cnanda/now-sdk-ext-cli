@@ -32,6 +32,7 @@ describe('findSecretArgument', () => {
 
         it.each([
             '--password=hunter2',
+            '--password-stdin=hunter2',
             '--client-secret=abc123',
             '--token=eyJhbGciOi',
             '--api-key=key',
@@ -92,6 +93,10 @@ describe('findSecretArgument', () => {
 
         it('does not match a short flag, which is too easily something else', () => {
             expect(findSecretArgument(['-p', 'value'])).toBeNull()
+        })
+
+        it('allows the standalone password stdin switch before the instance name', () => {
+            expect(findSecretArgument(['auth', 'add', '--password-stdin', 'dev12345'])).toBeNull()
         })
 
         it('does not match a partial or unrelated long flag', () => {

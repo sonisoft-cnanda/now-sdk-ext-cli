@@ -1,15 +1,14 @@
-import {Args, Command, Flags} from '@oclif/core'
+import {Args, Flags} from '@oclif/core'
 import {deleteAlias, deleteAllAliases} from '@sonisoft/sn-credstore'
 
 import {credStoreFlag} from '../../common/cred-store-flag.js'
+import {CredentialStoreCommand} from '../../common/credential-store-cli.js'
 
-export class AuthDelete extends Command {
+export class AuthDelete extends CredentialStoreCommand {
   static args = {
     alias: Args.string({description: 'Alias to remove', required: false}),
   }
-static description =
-    'Remove a credential from the store.\n\n' +
-    'This does not touch the OS keyring — a copy stored there before migrating remains.'
+static description = 'Remove a credential from the bundled store.'
 static examples = [
     {command: '<%= config.bin %> <%= command.id %> dev206299', description: 'Remove one alias'},
     {command: '<%= config.bin %> <%= command.id %> --all', description: 'Remove every stored credential'},

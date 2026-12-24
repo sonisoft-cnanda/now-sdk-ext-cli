@@ -16,17 +16,13 @@ This guide will help you get started with `now-sdk-ext-cli` (command: `nex`) and
 
 Before installing `now-sdk-ext-cli`, ensure you have:
 
-1. **Node.js 18.0.0 or higher** (Node.js 22.x LTS recommended)
-   ```bash
-   node --version
-   ```
+**Node.js 26.0.0 or higher**
 
-2. **ServiceNow SDK CLI** (for credential management)
-   ```bash
-   npm install @servicenow/sdk
-   ```
-   
-   You can use the SDK locally with `npx now-sdk` or install it globally with `-g` flag.
+```bash
+node --version
+```
+
+The ServiceNow SDK libraries that `nex` needs are installed with it.
 
 ### Install now-sdk-ext-cli
 
@@ -45,29 +41,24 @@ nex --help
 
 ## Setting Up Authentication
 
-`now-sdk-ext-cli` leverages the ServiceNow SDK for authentication management. Before using any commands, you must configure authentication profiles using the ServiceNow SDK CLI.
+`nex` manages its own authentication profiles, called aliases. Configure one before using any command that connects to an instance.
 
 ### Understanding Authentication
 
-This CLI extension does not manage credentials directly. Instead, it uses authentication profiles configured via the **ServiceNow SDK CLI** (`snc` command). This approach:
-- Provides secure credential storage in your system's keychain
-- Enables centralized authentication management
-- Allows multiple instance profiles
-- Supports both interactive and non-interactive configuration
-
-### Prerequisites
-
-Ensure you have the ServiceNow SDK installed:
+Credentials are kept in a store bundled with the CLI, so there is nothing else to install. On Linux hosts with `systemd-creds` they are encrypted. Elsewhere, select the unencrypted owner-only file store once:
 
 ```bash
-npm install -g @servicenow/sdk
+nex auth backend --set file
 ```
 
-Verify installation:
+**Upgrading, or already using `now-sdk`?** `nex` no longer reads the ServiceNow SDK's store by default. Import your aliases once:
 
 ```bash
-now-sdk --version
+nex auth import --from now-sdk    # SDK 4.14 or later
+nex auth import --from keyring    # SDK 4.13 or earlier
 ```
+
+To keep connecting with the SDK's store instead, set `SN_CRED_STORE_DISABLE=1`.
 
 ### Step 1: Add Authentication Credentials
 
@@ -76,16 +67,16 @@ now-sdk --version
 The easiest way to add credentials is using the interactive mode:
 
 ```bash
-now-sdk auth --add your-instance.service-now.com --type basic --alias my-dev
+nex auth add your-instance --type basic --alias my-dev
 ```
 
 This will prompt you for:
 - **Username**
-- **Password** (input is hidden and stored securely in system keychain)
+- **Password** (input is hidden)
 
 **Non-Interactive Setup**
 
-For automation and CI/CD, you can provide credentials via environment variables:
+For automation and CI/CD, pass the password on standard input so it does not appear in the process list:
 
 ```bash
 # Set credentials in environment
@@ -93,8 +84,9 @@ export NOWSDK_INSTANCE=your-instance.service-now.com
 export NOWSDK_USER=your.username  
 export NOWSDK_PASSWORD=your-password
 
-# Add profile (will use environment variables if available)
-now-sdk auth --add $NOWSDK_INSTANCE --type basic --alias my-dev
+# Add the profile
+printf '%s' "$NOWSDK_PASSWORD" | nex auth add "$NOWSDK_INSTANCE" \
+  --type basic --username "$NOWSDK_USER" --password-stdin --alias my-dev
 ```
 
 **OAuth Authentication**
@@ -102,15 +94,15 @@ now-sdk auth --add $NOWSDK_INSTANCE --type basic --alias my-dev
 For OAuth-based authentication:
 
 ```bash
-now-sdk auth --add your-instance.service-now.com --type oauth --alias my-dev-oauth
+nex auth add your-instance --type oauth --alias my-dev-oauth
 ```
 
 ### Step 2: Set a Default Profile (Optional)
 
-If you primarily work with one instance, set it as the default:
+Adding an alias makes it the default. To choose another:
 
 ```bash
-now-sdk auth --use my-dev
+nex auth use my-dev
 ```
 
 With a default profile set, you can omit the `--auth` flag in commands.
@@ -119,25 +111,29 @@ With a default profile set, you can omit the `--auth` flag in commands.
 
 ```bash
 # List all configured authentication profiles
-now-sdk auth --list
+nex auth list
+
+# Check which store is used and that it can be read
+nex auth doctor
 ```
 
-Example output:
+Example `nex auth list` output:
 ```
-Available authentication credentials:
-  * my-dev (default)
-    production
-    test-instance
+* my-dev
+    host = https://your-instance.service-now.com
+    type = basic
+  production
+    host = https://production.service-now.com
+    type = oauth
 ```
 
 ### Credential Storage
 
-Credentials are securely stored in your operating system's keychain/credential manager:
-- **macOS**: Keychain
-- **Linux**: Secret Service API (libsecret)
-- **Windows**: Credential Vault
+The bundled store is a single file that only your user can read, by default under `~/.local/state/sn-credstore`. Its backend decides how the contents are protected:
+- **`systemd-creds`** (default): encrypted and tied to the Linux host
+- **`file`**: not encrypted, protected by file permissions only
 
-Only authentication metadata (alias, instance URL, type) is stored in plain text configuration files.
+`nex auth doctor` shows the backend and path in use. `nex auth list` never prints secrets.
 
 ## Your First Commands
 
@@ -276,11 +272,10 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v3
         with:
-          node-version: '20'
+          node-version: '26'
       
       - name: Install Tools
         run: |
-          npm install @servicenow/sdk
           npm install -g @sonisoft/now-sdk-ext-cli
       
       - name: Configure ServiceNow Authentication
@@ -289,7 +284,11 @@ jobs:
           NOWSDK_USER: ${{ secrets.SN_USER }}
           NOWSDK_PASSWORD: ${{ secrets.SN_PASSWORD }}
         run: |
-          now-sdk auth --add $NOWSDK_INSTANCE --type basic --alias ci
+          # Hosted runners have no systemd-creds: use the owner-only file store, in every step
+          echo "SN_CRED_STORE=file" >> "$GITHUB_ENV"
+          export SN_CRED_STORE=file
+          printf '%s' "$NOWSDK_PASSWORD" | nex auth add "$NOWSDK_INSTANCE" \
+            --type basic --username "$NOWSDK_USER" --password-stdin --alias ci
       
       - name: Run Tests
         run: |
@@ -407,14 +406,13 @@ npm config get prefix
 **Solution:**
 ```bash
 # List all configured authentication profiles
-now-sdk auth --list
+nex auth list
 
-# Delete and re-add credentials if needed
-now-sdk auth --delete my-dev
-now-sdk auth --add your-instance.service-now.com --type basic --alias my-dev
+# Check which store is used and that it can be read
+nex auth doctor
 
-# Set as default if needed
-now-sdk auth --use my-dev
+# Sign in again if needed; this replaces the saved credential
+nex auth add your-instance --type basic --alias my-dev
 ```
 
 ### Issue: "Permission denied" when executing scripts

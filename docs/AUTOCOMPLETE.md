@@ -176,7 +176,7 @@ The cache is stored in memory and clears when:
 
 1. **Verify authentication**:
    ```bash
-   now-sdk auth --list
+   nex auth list
    ```
    Make sure your auth alias exists.
 
@@ -284,7 +284,7 @@ GET /api/now/table/sys_scope?
 
 ### Security
 
-- Credentials are retrieved securely from the ServiceNow SDK keychain
+- Credentials come from the store that `nex` is configured to use (`nex auth doctor`)
 - No credentials are cached or stored by the autocomplete feature
 - Authentication is performed on each query (respecting cache TTL)
 - OAuth tokens are used if configured, falling back to basic auth

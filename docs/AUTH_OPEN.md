@@ -1,15 +1,15 @@
 # Open a UI session (`nex auth open`)
 
-Mint a ServiceNow UI session from a stored SDK alias and open it in a dedicated
+Mint a ServiceNow UI session from a stored credential alias and open it in a dedicated
 desktop browser. Same command on macOS, Windows, and WSL:
 
 ```bash
-nex auth open -a <alias> --cred-store
+nex auth open -a <alias>
 ```
 
-`--cred-store` is required in WSL, SSH, and other headless sessions. On an
-interactive macOS or Windows desktop with an unlocked OS keyring, you can omit
-it.
+The command reads the bundled credential store by default. Add an alias with
+`nex auth add` or copy SDK aliases using `nex auth import`. To keep reading aliases
+from the ServiceNow SDK store, set `SN_CRED_STORE_DISABLE=1`.
 
 ## What you get
 
@@ -25,10 +25,12 @@ if the dedicated window or its process is still around, `nex` reuses it.
 ## macOS
 
 Install Edge (default), Chrome, or Brave under `/Applications`.
+Before configuring aliases in the bundled store on macOS, run
+`nex auth backend --set file` to select the unencrypted owner-only file backend,
+or set `SN_CRED_STORE=file` in the shell that runs `nex`.
 
 ```bash
-nex auth open -a <alias>                 # unlocked Keychain
-nex auth open -a <alias> --cred-store    # headless / CI / SSH
+nex auth open -a <alias>
 nex auth open -a <alias> --browser chrome
 ```
 
@@ -38,14 +40,16 @@ Isolated profile: `~/.local/state/nex/ui-profiles/<alias>/`
 ## Windows
 
 Run `nex` from PowerShell or cmd. Edge is resolved from Program Files.
+Before configuring aliases in the bundled store on Windows, run
+`nex auth backend --set file` to select the unencrypted owner-only file backend,
+or set `SN_CRED_STORE=file` in the shell that runs `nex`.
 
 ```powershell
-nex auth open -a <alias> --cred-store
+nex auth open -a <alias>
 nex auth open -a <alias> --browser chrome
 ```
 
-`--cred-store` if Credential Vault is locked or you are not on an interactive
-desktop. Isolated profile: `%USERPROFILE%\.local\state\nex\ui-profiles\<alias>\`.
+Isolated profile: `%USERPROFILE%\.local\state\nex\ui-profiles\<alias>\`.
 
 Daily Edge can stay open. Do not expect this command to log into that everyday
 profile — it always uses the isolated one unless you pass `--cdp`.
@@ -56,12 +60,12 @@ Use this path when `nex` runs in the Linux distro and the browser is Windows
 Edge/Chrome/Brave.
 
 ```bash
-nex auth open -a <alias> --cred-store
+nex auth open -a <alias>
 ```
 
 You need:
 
-1. A stored alias (`nex auth list --cred-store`)
+1. A stored alias (`nex auth list`)
 2. Edge (or Chrome/Brave) installed on **Windows**
 3. Node.js installed on **Windows** — `nex` starts a short-lived localhost
    relay so WSL can reach Edge's DevTools port (Windows binds it on
@@ -113,7 +117,7 @@ chat. Replace an existing file with `--force`.
 ## JSON
 
 ```bash
-nex auth open -a <alias> --cred-store --json
+nex auth open -a <alias> --json
 ```
 
 Stdout is metadata only: `alias`, `instanceUrl`, `browser`, `cdpUrl`, and
@@ -123,7 +127,7 @@ optional `path`. Cookie values are never printed.
 
 | Symptom | What to do |
 |---|---|
-| `credential store is inactive` | Unset `SN_CRED_STORE_DISABLE` and run `nex auth doctor` |
+| Stored alias unavailable | Check the credential source with `nex auth doctor` |
 | `Could not find Edge` | Install Edge, or pass `--browser chrome` / `--browser brave`, or `--cdp` |
 | `DevTools endpoint did not become ready` | On WSL, install Node.js on Windows. Quit a leftover dedicated Edge (the `nex\\ui-profiles` process), then retry |
 | Landed in a new window, not your daily Edge | Expected. Close that window when finished |

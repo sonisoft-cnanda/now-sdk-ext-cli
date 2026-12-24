@@ -51,10 +51,12 @@ jest.unstable_mockModule('../../../src/services/desktop-browser.service.js', () 
 
 const {default: AuthOpen} = await import('../../../src/commands/auth/open.js')
 
-const originalPatched = process.env.NOW_SDK_KEYCHAIN_PATCHED
+const nativeMode = Symbol.for('@sonisoft/now-sdk-ext-core.native-credentials')
+const credentialMode = globalThis as Record<symbol, unknown>
+const originalMode = credentialMode[nativeMode]
 
 beforeEach(() => {
-  process.env.NOW_SDK_KEYCHAIN_PATCHED = '1'
+  delete credentialMode[nativeMode]
   createBrowserSession.mockClear()
   injectBrowserSessionCdp.mockClear()
   writeBrowserSession.mockClear()
@@ -67,8 +69,8 @@ beforeEach(() => {
   disposeBridge.mockClear()
 })
 afterEach(() => {
-  if (originalPatched === undefined) delete process.env.NOW_SDK_KEYCHAIN_PATCHED
-  else process.env.NOW_SDK_KEYCHAIN_PATCHED = originalPatched
+  if (originalMode === undefined) delete credentialMode[nativeMode]
+  else credentialMode[nativeMode] = originalMode
 })
 
 describe('nex auth open', () => {
@@ -176,12 +178,12 @@ describe('nex auth open', () => {
     })
   })
 
-  it('refuses --cred-store when the shim is inactive', async () => {
-    delete process.env.NOW_SDK_KEYCHAIN_PATCHED
+  it('fails before authentication when the bundled core lacks native support', async () => {
+    credentialMode[nativeMode] = true
     const {error} = await captureOutput(async () => {
       await AuthOpen.run(['-a', 'fixture', '--cred-store'], process.cwd())
     })
-    expect(error?.message).toMatch(/credential store is inactive/)
+    expect(error?.message).toMatch(/lack native credential support/)
     expect(createBrowserSession).not.toHaveBeenCalled()
   })
 

@@ -1,27 +1,14 @@
 import { expect, describe, it, beforeEach, afterEach, beforeAll, afterAll } from '@jest/globals'
 import { runCommand } from '@oclif/test'
 import { loadConfig } from '@sonisoft/sn-credstore'
+import { execFile } from 'node:child_process'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
 
-/**
- * These run against the REAL credential store, pointed at a temp file, rather
- * than a mocked one.
- *
- * Not a stylistic choice: the auth commands reach sn-credstore through a dynamic
- * `import()` (the package is not published yet, so a static import would break
- * command discovery for every command). Under jest's ESM mode that import
- * resolves through Node, not the module registry, so `jest.mock` silently does
- * not apply — the command quietly reads the developer's real credentials and the
- * assertions end up describing whatever happens to be on the machine.
- *
- * Driving the real store through SN_CRED_STORE_PATH also exercises the wiring
- * these tests exist to cover, which a mock would have stubbed out.
- *
- * The file backend is used deliberately: systemd-creds needs a running systemd,
- * which CI containers do not have.
- */
+// Exercise the actual file backend using only fabricated aliases in a run-owned vault.
+const execute = promisify(execFile)
 
 // Seconds, the SDK's unit — and deliberately far in the future.
 //
@@ -35,6 +22,22 @@ const OAUTH_EXPIRES_AT = 2_000_000_000 // 2033-05-18
 let dir: string
 let blobPath: string
 let savedEnv: Record<string, string | undefined>
+
+async function runNex(args: string[], env: NodeJS.ProcessEnv = {}) {
+  const {stdout} = await execute(process.execPath, [resolve('bin/run.js'), ...args], {
+    env: {
+      HOME: dir,
+      PATH: process.env.PATH,
+      SN_CRED_STORE: 'file',
+      SN_CRED_STORE_PATH: blobPath,
+      XDG_CONFIG_HOME: join(dir, 'config'),
+      XDG_STATE_HOME: join(dir, 'state'),
+      ...env,
+    },
+    timeout: 30_000,
+  })
+  return stdout
+}
 
 function seedStore(): void {
   writeFileSync(
@@ -86,12 +89,13 @@ afterAll(() => {
 
 beforeEach(async () => {
   savedEnv = {
-    NOW_SDK_KEYCHAIN_PATCHED: process.env.NOW_SDK_KEYCHAIN_PATCHED,
     SN_CRED_STORE: process.env.SN_CRED_STORE,
     SN_CRED_STORE_PATH: process.env.SN_CRED_STORE_PATH,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
   }
   process.env.SN_CRED_STORE = 'file'
   process.env.SN_CRED_STORE_PATH = blobPath
+  process.env.XDG_CONFIG_HOME = join(dir, 'config')
   seedStore()
 
   // Prove the sandbox took effect before any test is allowed to mutate.
@@ -135,6 +139,14 @@ describe('auth commands', () => {
       expect(stdout).toContain('dev206299')
       expect(stdout).toContain('sandbox')
       expect(stdout).toContain('* dev206299')
+    })
+
+    it('identifies the SDK connection source and the bundled alias list in SDK mode', async () => {
+      const stdout = await runNex(['auth', 'list'], {SN_CRED_STORE_DISABLE: '1'})
+      expect(stdout).toContain('Credential source: ServiceNow SDK (SN_CRED_STORE_DISABLE is set).')
+      expect(stdout).toContain('Aliases in the bundled store:')
+      expect(stdout).toContain('* dev206299')
+      expect(stdout).not.toContain('not-a-real')
     })
 
     it('never prints a secret', async () => {
@@ -234,20 +246,18 @@ describe('auth commands', () => {
   })
 
   describe('auth doctor', () => {
-    it('reports the shim as active when it is', async () => {
-      process.env.NOW_SDK_KEYCHAIN_PATCHED = '1'
-      const { result } = await runCommand(['auth', 'doctor', '--json'])
-
-      expect(result).toMatchObject({ shimActive: true })
+    it('reports the bundled source and vault when no opt-out is set', async () => {
+      const report = JSON.parse(await runNex(['auth', 'doctor', '--json']))
+      expect(report).toMatchObject({nativeSupported: true, path: blobPath, source: 'sn-credstore'})
+      expect(report).not.toHaveProperty('shimActive')
     })
 
-    it('reports the shim as inactive when it is not', async () => {
-      // This is the diagnosis that matters: with the shim off, the SDK is on the
-      // keyring path that non-interactive sessions cannot unlock.
-      delete process.env.NOW_SDK_KEYCHAIN_PATCHED
-      const { result } = await runCommand(['auth', 'doctor', '--json'])
-
-      expect(result).toMatchObject({ shimActive: false })
+    it('reports the SDK source when SN_CRED_STORE_DISABLE is set', async () => {
+      const report = JSON.parse(await runNex(['auth', 'doctor', '--json', '--cred-store'], {
+        SN_CRED_STORE_DISABLE: '1',
+      }))
+      expect(report).toMatchObject({nativeSupported: true, path: blobPath, source: 'sdk'})
+      expect(report).not.toHaveProperty('shimActive')
     })
 
     it('still reports when the store cannot be read', async () => {

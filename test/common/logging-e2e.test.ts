@@ -31,7 +31,16 @@ async function nex(
   // Jest sets NODE_ENV=test and JEST_WORKER_ID, and oclif reads those to decide it
   // should load TypeScript sources through ts-node instead of dist/. Inheriting them
   // means testing something the user never runs, and it fails on a missing .js import.
-  const childEnv = {...process.env, ...env}
+  const childEnv = {
+    ...process.env,
+    HOME: cwd,
+    SN_CRED_STORE: 'file',
+    SN_CRED_STORE_DISABLE: '',
+    SN_CRED_STORE_PATH: path.join(cwd, 'credentials.json'),
+    SN_CRED_STORE_CLIENT_ALIAS: '',
+    XDG_CONFIG_HOME: path.join(cwd, 'config'),
+    ...env,
+  }
   delete childEnv.NODE_ENV
   for (const key of Object.keys(childEnv)) {
     if (key.startsWith('JEST_')) delete childEnv[key]
@@ -130,6 +139,7 @@ for (const load of [require, coreRequire]) {
 `)
     const {stdout, stderr} = await nex(workdir, ['behavior', '--table', 'incident', '--auth', 'mock-refresh', '--json'], {
       NODE_OPTIONS: `--import=${preload}`,
+      SN_CRED_STORE_DISABLE: '1',
       XDG_STATE_HOME: stateHome,
     })
     expect(stdout).not.toContain('[now-sdk]')

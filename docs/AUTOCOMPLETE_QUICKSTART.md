@@ -69,7 +69,7 @@ sn> // Now in REPL mode!
 ## Troubleshooting
 
 **No scopes showing?**
-- Check: `now-sdk auth --list` (make sure auth alias exists)
+- Check: `nex auth list` (make sure auth alias exists)
 - Verify user has read access to `sys_scope` table
 - Try running the command normally first to test connectivity
 

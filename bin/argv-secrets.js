@@ -65,6 +65,10 @@ export function findSecretArgument(argv) {
 
         const equals = arg.indexOf('=')
         const name = (equals === -1 ? arg : arg.slice(0, equals)).toLowerCase()
+        // This boolean flag is safe on its own. An inline value cannot be read on stdin.
+        if (name === '--password-stdin' && equals !== -1 && arg.length > equals + 1) {
+            return {flag: name, form: 'inline'}
+        }
         if (!SECRET_FLAGS.has(name)) continue
 
         if (equals !== -1) {
@@ -95,9 +99,9 @@ export function secretArgumentMessage(found) {
         `\nThat value is already in your shell history and was visible in the process\n` +
         `list while this command started. Treat it as compromised and rotate it.\n` +
         `\nRemediation: store credentials once instead of passing them per command.\n` +
-        `  now-sdk auth --add <instance>     # add a credential\n` +
+        `  nex auth add <instance>           # add a credential\n` +
         `  nex auth list                     # see what is stored\n` +
         `  nex --auth <alias> ...            # select one per command\n` +
-        `\nFor non-interactive use, set the value in the environment rather than argv.\n`
+        `\nFor non-interactive basic auth, pipe the password to nex auth add --password-stdin.\n`
     )
 }
