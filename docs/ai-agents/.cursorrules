@@ -51,7 +51,7 @@ nex bulk update -t incident -q "active=true" -d '{"priority":"4"}' --auth dev
 | `nex schema field -t <table> -f <field>` | Explain a field | |
 | `nex schema validate-catalog -s <id>` | Validate catalog item | |
 
-### Flow (13 commands)
+### Flow
 
 | Command | Description | Key Flags |
 |---------|-------------|-----------|
@@ -68,6 +68,20 @@ nex bulk update -t incident -q "active=true" -d '{"priority":"4"}' --auth dev
 | `nex flow error -c <ctx>` | Get error details | |
 | `nex flow cancel -c <ctx>` | Cancel execution | `-r` reason |
 | `nex flow message -c <ctx> -m <msg>` | Send message to paused flow | `-p` payload |
+| `nex flow create -f <manifest.json>` | Create a draft flow from a manifest | `--dry-run`, `--scope`, `--update-set`, `--full` |
+| `nex flow update --flow <id\|name> -f <file>` | Change a flow from a partial manifest or edited export | `--preview`, `--allow-published`, `--update-set` |
+| `nex flow export -f <id\|name>` | Export a replayable manifest (read-only) | `--out`, `--for-create`, `--action-type-by` |
+| `nex flow publish -f <id\|name>` | Publish a flow or subflow | `--action <sys_id>` (repeatable), `--allow-script-fallback`, `--no-verify-capture` |
+| `nex flow health -f <id\|name>` | Runnability checks; exit 1 when not ok | `--instance` (publish readiness) |
+| `nex flow why -f <id\|name> --record <table>:<id>` | Why a flow did or did not run for a record | `--limit` |
+| `nex flow runs` | List flow runs | `-f`, `--record`, `--active`, `--limit` |
+| `nex flow report -c <ctx>` | One run: state, snapshot, failed steps | |
+| `nex flow test-record -f <id\|name> --record <sys_id>` | Test-run against a record (real run) | `--inputs` (subflow), `--wait`, `--timeout` |
+| `nex flow settings -f <id\|name>` | Reporting/logging levels | `--reporting`, `--logging`, `--write`, `--action` |
+| `nex flow copy-verified -s <id\|name> -n <name>` | Verified copy | `-t` target scope, `--update-set` |
+| `nex flow unlock -f <id\|name>` | Release your own stale edit lease | `--confirm <sys_id>` |
+| `nex flow delete -f <id\|name>` | Delete a flow (preview without confirm) | `--confirm <sys_id>`, `--allow-active`, `--keep-snapshots` |
+| `nex flow action-type list-step-types\|show\|create\|update\|test\|delete` | Custom actions | `--scope`, `-i` sys_id, `-f` definition file, `--confirm` |
 
 ### Flow Diagnostic Decision Tree
 
@@ -81,6 +95,9 @@ nex bulk update -t incident -q "active=true" -d '{"priority":"4"}' --auth dev
 | Debug trail | `flow logs -c <ctx> --order asc` |
 | Latest error | `flow logs -c <ctx> --limit 5 --order desc` |
 | What is the flow made of? | `flow definition -i <sys_id>` (design-time, no run) |
+| Why didn't it run for this record? | `flow why -f <flow> --record <table>:<number>` |
+| Can it run at all? | `flow health -f <flow>` |
+| Which step failed in a run? | `flow report -c <ctx>` |
 
 ### Script Execution
 

@@ -1,7 +1,7 @@
 {
   "name": "@sonisoft/now-sdk-ext-cli",
   "description": "A CLI extending the functionality of the ServiceNow SDK.",
-  "version": "5.18.0",
+  "version": "5.20.0",
   "author": "Chris Nanda",
   "bin": {
     "nex": "./bin/run.js"
@@ -17,7 +17,7 @@
     "@servicenow/sdk-cli": "4.15.0",
     "@servicenow/sdk-cli-core": "3.0.3",
     "@servicenow/sdk-core": "4.15.0",
-    "@sonisoft/now-sdk-ext-core": "^6.21.0",
+    "@sonisoft/now-sdk-ext-core": "^6.29.0",
     "@sonisoft/sn-credstore": "^1.7.0",
     "@ts-morph/common": "^0.29.0",
     "chalk": "^4.1.2",
@@ -130,7 +130,12 @@
         "description": "Execute scripts remotely on a ServiceNow instance. Immitates using Scripts - Background from within ServiceNow."
       },
       "flow": {
-        "description": "Execute and manage Flow Designer flows, subflows, and actions on a ServiceNow instance."
+        "description": "Execute, author, publish and manage Flow Designer flows, subflows, and actions on a ServiceNow instance.",
+        "subtopics": {
+          "action-type": {
+            "description": "Author custom Flow Designer actions: list step types, show, create, update, test and delete."
+          }
+        }
       },
       "health": {
         "description": "Run consolidated health checks and diagnostics on a ServiceNow instance."
