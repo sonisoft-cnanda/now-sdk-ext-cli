@@ -24,6 +24,10 @@ static examples = [
       command: '<%= config.bin %> <%= command.id %> --table u_temp_import --query "sys_created_on<2024-01-01" --auth dev',
     },
     {
+      description: 'Dry run that also shows what the delete would take with it',
+      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=false" --preview-cascade --auth dev',
+    },
+    {
       description: 'Execute the delete (requires --confirm)',
       command: '<%= config.bin %> <%= command.id %> --table u_temp_import --query "sys_created_on<2024-01-01" --confirm --auth dev',
     },
@@ -51,6 +55,12 @@ static flags = {
       description: 'Execute the delete (without this flag, performs a dry run)',
       required: false,
       default: false,
+    }),
+    'preview-cascade': Flags.boolean({
+      description: 'In a dry run, also show what the delete would take with it, by table. Creates and removes a preview job, so it needs write permission',
+      required: false,
+      default: false,
+      exclusive: ['confirm'],
     }),
     'limit': Flags.integer({
       char: 'l',
@@ -84,6 +94,7 @@ static flags = {
         query: flags.query,
         confirm: flags.confirm,
         limit: flags.limit,
+        ...(flags['preview-cascade'] ? { previewCascade: true } : {}),
         onProgress: (message: string) => {
           this.log(`  ${message}`);
         },
@@ -93,6 +104,9 @@ static flags = {
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
+
+      // The dry run is complete, but something is unknown or was left on the instance.
+      if (result.cascadeError || (result.cascade && result.cascade.job.status !== 'deleted')) process.exitCode = 1;
 
     } catch (error) {
       this._logger.error("Error occurred during bulk delete.", error as Error);
