@@ -143,6 +143,13 @@ Always run without `--confirm` first to preview, then add `--confirm` to execute
 | `nex record versions -t <tbl> -s <id>` | Versions of a customization | `--diff N` |
 | `nex record revert -t <tbl> -s <id>` | Go back to a version | `--to N`, `--yes` |
 | `nex record history\|journal -t <tbl> -s <id>` | Field changes / work notes | `--field`, `--since` |
+| `nex update-set load <file>` | Load a set's XML on the target | `--dry-run` |
+| `nex update-set preview\|problems <set>` | Preview it / list its problems | |
+| `nex update-set decide <set> <problem>` | Decide one problem | `--accept` or `--skip`, `--yes` |
+| `nex update-set commit <set...>` | Commit it | `--yes`, `--ordered` |
+| `nex update-set compare --source <alias>` | Did the sets arrive? | `--since`, `--set` |
+| `nex upgrade skipped [finding]` | What upgrades skipped | then `nex upgrade retain\|revert <finding> --yes` |
+| `nex upgrade customizations` | Every customized file | `--kind`, `--application`, `--since` |
 
 ### Batch Operations
 

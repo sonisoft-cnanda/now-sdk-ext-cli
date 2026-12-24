@@ -218,6 +218,12 @@ Every command at a glance:
 | `nex update-set inspect` | Inspect update set components |
 | `nex update-set clone` | Clone an update set and its records |
 | `nex update-set move` | Move records between update sets |
+| `nex update-set load` / `retrieve` | Bring a set onto a target instance, from its XML file or from a source instance |
+| `nex update-set preview` / `problems` / `decide` / `commit` | Preview it, decide each problem, commit it |
+| `nex update-set retrieved` / `compare` | Retrieved sets and what they hold / whether sets arrived on another instance |
+| `nex update-set recapture` | Capture a record anew, in full, into the current set |
+| `nex upgrade skipped` / `retain` / `revert` | Customized files that upgrades skipped, and the decision about each |
+| `nex upgrade customizations` | Every customized file of an instance |
 | **Workflow** (legacy Workflow Editor workflows) | |
 | `nex workflow list` / `show` | Find workflows; show a version's activities, exits, variables and transitions |
 | `nex workflow definitions` | Activity types as the instance defines them (`--script`, `--usage`) |
@@ -1557,6 +1563,29 @@ nex transaction list --json --auth dev | jq '.transactions[].sys_id'
 
 Manage ServiceNow update sets for change tracking and deployment.
 
+#### Moving a set to another instance
+
+`--auth` is always the instance that is changed: the target.
+
+```bash
+nex update-set export <set> --output sprint.xml --auth dev        # a Complete set
+nex update-set load sprint.xml --dry-run                          # what the file holds; needs no instance
+nex update-set load sprint.xml --auth test                        # or: nex update-set retrieve <set> --source Dev --auth test
+nex update-set preview "Sprint 12" --auth test                    # lists the problems
+nex update-set decide "Sprint 12" <problem> --skip --auth test    # shows the effect; --yes records it; or --accept
+nex update-set commit "Sprint 12" --auth test                     # shows what it applies; --yes commits
+nex update-set compare --source dev --auth test --since 14d       # did everything arrive? exit 1 when not
+```
+
+- **A commit applies everything the set holds**, scripts included, and overwrites what the target has. Show the user the
+  plan and the name of the instance, and pass `--yes` only when they agree.
+- Each problem is the user's decision. `--accept` applies the update in spite of the problem; `--skip` leaves it out. Never
+  decide problems just to get a set committed. Previewing again discards decisions and needs `--discard-decisions`.
+- Several sets need `--ordered` and are committed in the given order.
+- Error code `outcome_unknown`: it may have been applied or still be running. Look with `nex update-set retrieved <set>`.
+  Do not run it again to find out.
+- `compare` says `UNKNOWN` when something could not be read; that is neither missing nor fine.
+
 #### `nex update-set`
 
 List update sets on the instance.
@@ -1637,6 +1666,18 @@ nex update-set move --target <target-id> --source <source-id> --auth dev
 ```
 
 ---
+
+### Upgrade
+
+```bash
+nex upgrade customizations --kind modified --auth dev      # every changed installed file; --application, --since, --baseline
+nex upgrade skipped --auth dev                             # what upgrades skipped and nobody reviewed
+nex upgrade skipped <finding> --auth dev                   # what going back to the installed version would change
+nex upgrade retain <finding> --yes --auth dev              # keep the customization; only marks the finding
+nex upgrade revert <finding> --yes --auth dev              # overwrite it; captured in the current update set
+```
+
+The decision is the user's. `revert` can be undone with the `nex exec rollback` command it prints.
 
 ### Workflow
 

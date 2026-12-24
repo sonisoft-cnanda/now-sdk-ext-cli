@@ -725,6 +725,12 @@ nex bulk delete --table u_temp_records --query "sys_created_on<2024-01-01" --aut
 # Also show what the delete would take with it
 nex bulk delete --table incident --query "active=false" --preview-cascade --auth dev
 
+# Move an update set to another instance (--auth is the target; decide and commit show a plan without --yes)
+nex update-set load sprint.xml --auth test
+nex update-set preview "Sprint 12" --auth test
+nex update-set commit "Sprint 12" --yes --auth test
+nex update-set compare --source dev --auth test
+
 # Restore a deleted record (preview without --yes)
 nex record undelete --table incident --sys-id <id> --with-related --yes --auth dev
 

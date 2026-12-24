@@ -17,7 +17,7 @@
     "@servicenow/sdk-cli": "4.15.0",
     "@servicenow/sdk-cli-core": "3.0.3",
     "@servicenow/sdk-core": "4.15.0",
-    "@sonisoft/now-sdk-ext-core": "^6.29.2",
+    "@sonisoft/now-sdk-ext-core": "^6.33.0",
     "@sonisoft/sn-credstore": "^1.7.0",
     "@ts-morph/common": "^0.29.0",
     "chalk": "^4.1.2",
@@ -181,6 +181,9 @@
       },
       "workflow": {
         "description": "Create and manage ServiceNow workflows."
+      },
+      "upgrade": {
+        "description": "List customized files, and review what upgrades skipped because it was customized."
       },
       "xml": {
         "description": "Export and import ServiceNow records as XML."
