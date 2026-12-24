@@ -661,6 +661,10 @@ Execute JavaScript on a ServiceNow instance using Scripts - Background. Full Gli
 | Flag | Short | Type | Required | Default | Description |
 |------|-------|------|----------|---------|-------------|
 | `--params` | `-p` | string | no | — | JSON object for parameter substitution in script file |
+| `--rollback` | | boolean | no | `false` | Record the run so `nex exec rollback` can undo it |
+| `--timeout` | | integer | no | none | Cancel the script on the instance after this many seconds (1-14400) |
+| `--quota-managed` | | boolean | no | `false` | Run under the managed transaction quota |
+| `--sandbox` / `--scriptlet` | | boolean | no | `false` | The form's options of the same name |
 
 ```bash
 # Execute a script file
@@ -672,6 +676,22 @@ nex exec global ./scripts/query.js -p '{"table":"incident","query":"active=true"
 # Start interactive REPL
 nex exec global --auth dev
 ```
+
+**A script that changes records**: record it, and undo it if it was wrong.
+
+```bash
+nex exec global ./fix.js --rollback --timeout 60 --auth dev   # stderr: Execution: <id>, Undo: nex exec rollback <id> ...
+nex exec rollback <id> --auth dev                             # what would be reverted; changes nothing
+nex exec rollback <id> --yes --auth dev                       # inserts deleted, updates restored, deletes brought back
+nex exec fix-script "Backfill groups" --auth dev              # shows the stored script; --yes runs it
+```
+
+- stdout has the script's output as plain lines; the execution id and hints go to stderr. Exit code 1 when the script
+  fails, does not compile or is stopped.
+- Put flags after the subcommand: `nex exec rollback <id> --auth dev`.
+- Ctrl-C (file mode) and `--timeout` cancel the script on the instance. If the message says it may still be running, do not run it
+  again: look for it with `nex transaction list`.
+- If a rollback's outcome is unknown, check the record it names. Do not start it again to find out.
 
 **Scope rules.** Scripts - Background only runs in `global` or in an application developed on the instance (`sys_app`). An unusable scope fails *before* the script is sent, with exit code 2, a message saying what the scope is (e.g. an installed store app) and suggestions:
 
@@ -686,21 +706,6 @@ To use a store app's API, run in `global` and call it fully qualified (`x_acme_u
 ### Flow
 
 Execute and manage Flow Designer flows, subflows, and actions. This is the most comprehensive topic, covering the full flow development lifecycle, including step-by-step debugging (`nex flow debug`).
-
-**A script that changes records**: record it, and undo it if it was wrong.
-
-```bash
-nex exec global ./fix.js --rollback --timeout 60 --auth dev   # stderr: Execution: <id>, Undo: nex exec rollback <id> ...
-nex exec rollback <id> --auth dev                             # what would be reverted; changes nothing
-nex exec rollback <id> --yes --auth dev                       # inserts deleted, updates restored, deletes brought back
-nex exec fix-script "Backfill groups" --auth dev              # shows the stored script; --yes runs it
-```
-
-- stdout has the script's output as plain lines; the execution id and hints go to stderr. Exit code 1 when the script
-  fails, does not compile or is stopped.
-- Ctrl-C and `--timeout` cancel the script on the instance. If the message says it may still be running, do not run it
-  again: look for it with `nex transaction list`.
-- If a rollback's outcome is unknown, check the record it names. Do not start it again to find out.
 
 #### `nex flow run`
 

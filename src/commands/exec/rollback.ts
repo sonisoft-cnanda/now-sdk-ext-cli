@@ -22,7 +22,7 @@ names before trying again.`
     '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef --yes --auth dev',
   ]
   static flags = {
-    timeout: timeoutFlag('Seconds to follow the rollback. It carries on by itself after that.', 120),
+    timeout: timeoutFlag('Seconds to follow the rollback. It carries on by itself after that.', 120, 3600),
     yes: Flags.boolean({char: 'y', description: 'Roll back. Without it only the plan is shown.'}),
   }
 

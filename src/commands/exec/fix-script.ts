@@ -2,7 +2,7 @@ import {Args, Errors, Flags} from '@oclif/core'
 import {type FixScriptPlan, FixScriptRunner, type FixScriptRunResult} from '@sonisoft/now-sdk-ext-core'
 
 import {AuthenticatedCommand} from '../../common/authenticated-command.js'
-import {cancelOnInterrupt, isScriptStopped, stoppedError, timeoutFlag} from '../../common/script-run.js'
+import {cancelOnInterrupt, finishedAnyway, isScriptStopped, stoppedError, timeoutFlag} from '../../common/script-run.js'
 import {isScriptScopeError, scriptScopeSuggestions} from '../../common/script-scope-error.js'
 
 export default class ExecFixScript extends AuthenticatedCommand<typeof ExecFixScript> {
@@ -42,13 +42,15 @@ platform's Run Fix Script with "Proceed in Background".`
     try {
       result = await cancelOnInterrupt(line => this.logToStderr(line), signal => runner.run(plan, {signal, timeoutMs: this.flags.timeout! * 1000}))
     } catch (error) {
-      if (isScriptStopped(error)) {
-        for (const line of error.result?.output ?? []) this.print(line)
-        throw stoppedError(error, connection)
+      const finished = finishedAnyway(error, line => this.logToStderr(line))
+      if (!finished) {
+        if (isScriptStopped(error)) throw stoppedError(error, connection)
+        if (isScriptScopeError(error)) throw new Errors.CLIError(error.message, {exit: 2, suggestions: scriptScopeSuggestions(error, connection)})
+        throw error
       }
 
-      if (isScriptScopeError(error)) throw new Errors.CLIError(error.message, {exit: 2, suggestions: scriptScopeSuggestions(error, connection)})
-      throw error
+      const {cancelledByPlatform, executionHistoryId, output, platformError} = finished
+      result = {...plan, cancelledByPlatform, executionHistoryId, output, platformError, warnings: []}
     }
 
     for (const line of result.output) this.print(line)

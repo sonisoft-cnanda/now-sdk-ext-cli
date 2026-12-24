@@ -1,4 +1,4 @@
-import type {ScriptRollbackPlan, ScriptStoppedError} from '@sonisoft/now-sdk-ext-core'
+import type {BackgroundScriptExecutionResult, ScriptRollbackPlan, ScriptStoppedError} from '@sonisoft/now-sdk-ext-core'
 
 import {Errors, Flags} from '@oclif/core'
 
@@ -13,20 +13,25 @@ export const isScriptStopped = (error: unknown): error is ScriptStoppedError => 
 export const isRollbackUnknown = (error: unknown): error is Error => code(error) === ROLLBACK_UNKNOWN_CODE
 
 /** `--timeout` in whole seconds; out of range fails when the flags are parsed, before any request. */
-export const timeoutFlag = (description: string, defaultSeconds?: number) =>
-  Flags.integer({description, max: 14_400, min: 1, ...(defaultSeconds === undefined ? {} : {default: defaultSeconds})})
+export const timeoutFlag = (description: string, defaultSeconds?: number, max = 14_400) =>
+  Flags.integer({description, max, min: 1, ...(defaultSeconds === undefined ? {} : {default: defaultSeconds})})
+
+/**
+ * The result of a script that completed although it was stopped: the cancel came too late. It ran, so it is reported as
+ * any other run and never as one to repeat. Undefined for every other error.
+ */
+export function finishedAnyway(error: unknown, note: (line: string) => void): BackgroundScriptExecutionResult | undefined {
+  if (!isScriptStopped(error) || error.cancel.status !== 'finished' || !error.result) return undefined
+  note(`${error.reason === 'timeout' ? 'The timeout passed' : 'Interrupted'}, but the script had already completed. Do not run it again.`)
+  return error.result
+}
 
 /** What is known about a script that was stopped, in one sentence, with how to go on. */
 export function stoppedError(error: ScriptStoppedError, connection: string): Errors.CLIError {
-  const outcome = {
-    cancelled: 'The instance cancelled it. Anything it wrote before that stays.',
-    failed: `The cancel request failed (${error.cancel.message}). It may still be running: do not run it again yet.`,
-    finished: 'It finished before it could be cancelled; its output is above.',
-    not_confirmed: 'The cancel was not confirmed. It may still be running: do not run it again yet.',
-  }[error.cancel.status]
   const why = error.reason === 'timeout' ? `The script did not finish in ${(error.timeoutMs ?? 0) / 1000} s.` : 'Interrupted.'
-  const running = error.cancel.status === 'failed' || error.cancel.status === 'not_confirmed'
-  return new Errors.CLIError(`${why} ${outcome}`, {exit: 1, ...(running ? {suggestions: [`Look for it with: nex transaction list${connection}`]} : {})})
+  if (error.cancel.status === 'cancelled') return new Errors.CLIError(`${why} The instance cancelled it. Anything it wrote before that stays.`, {exit: 1})
+  const cancel = error.cancel.status === 'failed' ? `The cancel request failed (${error.cancel.message}).` : 'The cancel was not confirmed.'
+  return new Errors.CLIError(`${why} ${cancel} It may still be running: do not run it again yet.`, {exit: 1, suggestions: [`Look for it with: nex transaction list${connection}`]})
 }
 
 /**

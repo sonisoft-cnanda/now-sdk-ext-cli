@@ -371,7 +371,7 @@ sn> var gr = new GlideRecord('sys_user');
 ... gs.info('Active users: ' + gr.getRowCount());
 ... .exec
 
-*** Script: Active users: 142
+Active users: 142
 
 sn> .exit
 ```

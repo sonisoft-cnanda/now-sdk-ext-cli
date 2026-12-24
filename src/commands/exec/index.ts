@@ -10,7 +10,7 @@ import * as readline from 'node:readline';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { getCachedScopes } from '../../common/scope-autocomplete.js'
-import { cancelOnInterrupt, isScriptStopped, stoppedError, timeoutFlag } from '../../common/script-run.js'
+import { cancelOnInterrupt, finishedAnyway, isScriptStopped, stoppedError, timeoutFlag } from '../../common/script-run.js'
 import { isScriptScopeError, scriptScopeSuggestions } from '../../common/script-scope-error.js'
 import { ScriptParameterService } from '../../services/script-parameter.service.js'
 
@@ -154,6 +154,11 @@ static flags = {
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Exec);
 
+    if (args.scope === 'rollback' || args.scope === 'fix-script') {
+      // oclif reads a flag placed before the subcommand as the end of the command name.
+      throw new Errors.CLIError(`Put the flags after the subcommand: nex exec ${args.scope} ${args.file ?? '<id or name>'} --auth <alias>. Nothing was sent.`, {exit: 2});
+    }
+
     if (NowStringUtil.isStringEmpty(args.scope)) {
       this.error("Scope is required.");
     } else if (!NowStringUtil.isStringEmpty(args.file) && args.file) {
@@ -230,20 +235,26 @@ static flags = {
       // The REPL has its own Ctrl-C.
       const result = repl
         ? await executor.executeScript(script, scope, this.instance, options)
-        : await cancelOnInterrupt(line => this.logToStderr(line), signal => executor.executeScript(script, scope, this.instance, {...options, signal}));
+        : await cancelOnInterrupt(line => this.note(line), signal => executor.executeScript(script, scope, this.instance, {...options, signal}));
       
       this._logger.debug("Ran background script", result);
       
       this.reportResult(result, repl);
     } catch (error) {
       this._logger.error("Error occurred when executing background script.", error as Error);
-      if (isScriptStopped(error)) {
-        for (const line of error.result?.output ?? []) console.log(line);
-        throw stoppedError(error, this.connectionSuffix());
+      const finished = finishedAnyway(error, line => this.note(line));
+      if (finished) {
+        this.reportResult(finished, repl);
+        return;
       }
 
-      throw error;
+      throw isScriptStopped(error) ? stoppedError(error, this.connectionSuffix()) : error;
     }
+  }
+
+  /** To stderr, also with --json, which silences logToStderr: the execution id is what undoes a recorded run. */
+  private note(line: string): void {
+    console.error(line);
   }
 
   /** Output on stdout; the execution id and how to undo it on stderr, so piped output stays the script's. */
@@ -258,14 +269,14 @@ static flags = {
     }
 
     if (result.executionHistoryId) {
-      this.logToStderr(`Execution: ${result.executionHistoryId}`);
-      if (result.rollbackRequested) this.logToStderr(`Undo: nex exec rollback ${result.executionHistoryId}${this.connectionSuffix()}`);
+      this.note(`Execution: ${result.executionHistoryId}`);
+      if (result.rollbackRequested) this.note(`Undo: nex exec rollback ${result.executionHistoryId}${this.connectionSuffix()}`);
     }
 
     if (result.platformError || result.cancelledByPlatform) {
       const problem = result.platformError ? 'The script failed; what it wrote before that stays.' : 'The platform ended the script before it finished; what it wrote before that stays.';
       if (repl) throw new Error(problem);
-      this.logToStderr(problem);
+      this.note(problem);
       process.exitCode = 1;
     }
   }

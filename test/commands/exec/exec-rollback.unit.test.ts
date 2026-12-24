@@ -82,15 +82,39 @@ describe('nex exec', () => {
   })
 
   it.each([
-    ['cancelled', /did not finish in 5 s\. The instance cancelled it/, false], ['finished', /finished before it could be cancelled/, false],
+    ['cancelled', /did not finish in 5 s\. The instance cancelled it/, false],
     ['not_confirmed', /may still be running/, true], ['failed', /cancel request failed \(502\)/, true],
   ] as const)('a stop that is %s says so', async (status, message, running) => {
-    execute.mockRejectedValue(new ScriptStoppedError({cancel: {message: '502', status}, reason: 'timeout', timeoutMs: 5000, ...(status === 'finished' ? {result: result()} : {})}))
-    const {error, stdout} = await cli(Exec, ['global', file, '--timeout', '5'])
+    execute.mockRejectedValue(new ScriptStoppedError({cancel: {message: '502', status}, reason: 'timeout', timeoutMs: 5000}))
+    const {error} = await cli(Exec, ['global', file, '--timeout', '5'])
     expect(error?.message).toMatch(message)
     expect((error as unknown as {oclif: {exit: number}}).oclif.exit).toBe(1)
     expect(JSON.stringify((error as unknown as {suggestions?: string[]}).suggestions ?? []).includes('nex transaction list')).toBe(running)
-    expect(stdout.includes('two')).toBe(status === 'finished')
+  })
+
+  it.each([[{}, undefined], [{platformError: 'Script execution error: x'}, 1]])('a script that completed before the cancel is reported as a run, %j', async (extra, exitCode) => {
+    execute.mockRejectedValue(new ScriptStoppedError({cancel: {message: 'ok', status: 'finished'}, reason: 'timeout', result: result({rollbackRequested: true, ...extra}), timeoutMs: 5000}))
+    const {error, stderr, stdout} = await cli(Exec, ['global', file, '--timeout', '5'])
+    expect(error).toBeUndefined()
+    expect(stdout).toContain('two')
+    expect(stderr).toContain('had already completed. Do not run it again.')
+    expect(stderr).toContain(`Undo: nex exec rollback ${RUN}`)
+    expect(process.exitCode).toBe(exitCode)
+  })
+
+  it('with --json stdout is only the script output, and stderr still has the execution id', async () => {
+    execute.mockResolvedValue(result({rollbackRequested: true}))
+    const {stderr, stdout} = await cli(Exec, ['global', file, '--rollback', '--json'])
+    expect(stdout.trim()).toBe('one\ntwo')
+    expect(stderr).toContain(`Execution: ${RUN}`)
+    expect(stderr).toContain(`Undo: nex exec rollback ${RUN}`)
+  })
+
+  it.each(['rollback', 'fix-script'])('a flag before the subcommand, which oclif reads as the scope "%s", is explained and sends nothing', async name => {
+    const {error} = await cli(Exec, ['--auth', 'dev', name, 'x'])
+    expect(error?.message).toContain(`nex exec ${name} x --auth`)
+    expect((error as unknown as {oclif: {exit: number}}).oclif.exit).toBe(2)
+    expect(execute).not.toHaveBeenCalled()
   })
 
   it('Ctrl-C aborts the signal core was given, and nex keeps running to hear the outcome', async () => {
@@ -126,6 +150,11 @@ describe('nex exec rollback', () => {
     expect(preview).toHaveBeenCalledWith(RUN)
     expect(run).toHaveBeenCalledWith(plan, {timeoutMs: 30_000})
     expect(stdout).toContain('Rolled back 2 recorded operation(s)')
+  })
+
+  it('--timeout beyond what core follows fails when parsed', async () => {
+    expect((await cli(ExecRollback, [RUN, '--yes', '--timeout', '3601'])).error).toBeDefined()
+    expect(preview).not.toHaveBeenCalled()
   })
 
   it('refuses a malformed id before any request, and reports an unknown outcome as an error', async () => {
@@ -166,5 +195,10 @@ describe('nex exec fix-script', () => {
     expect(process.exitCode).toBe(1)
     run.mockRejectedValue(new ScriptStoppedError({cancel: {message: 'ok', status: 'cancelled'}, reason: 'timeout', timeoutMs: 240_000}))
     expect((await cli(ExecFixScript, ['Backfill', '--yes'])).error?.message).toContain('did not finish in 240 s')
+    process.exitCode = undefined
+    run.mockRejectedValue(new ScriptStoppedError({cancel: {message: 'ok', status: 'finished'}, reason: 'interrupt', result: result()}))
+    const {error, stderr, stdout} = await cli(ExecFixScript, ['Backfill', '--yes'])
+    expect([error, process.exitCode, stdout.trim()]).toEqual([undefined, undefined, 'one\ntwo'])
+    expect(stderr).toContain('had already completed')
   })
 })
