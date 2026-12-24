@@ -1,7 +1,7 @@
 {
   "name": "@sonisoft/now-sdk-ext-cli",
   "description": "A CLI extending the functionality of the ServiceNow SDK.",
-  "version": "5.20.0",
+  "version": "5.21.0",
   "author": "Chris Nanda",
   "bin": {
     "nex": "./bin/run.js"
@@ -17,7 +17,7 @@
     "@servicenow/sdk-cli": "4.15.0",
     "@servicenow/sdk-cli-core": "3.0.3",
     "@servicenow/sdk-core": "4.15.0",
-    "@sonisoft/now-sdk-ext-core": "^6.29.0",
+    "@sonisoft/now-sdk-ext-core": "^6.29.2",
     "@sonisoft/sn-credstore": "^1.7.0",
     "@ts-morph/common": "^0.29.0",
     "chalk": "^4.1.2",
@@ -145,6 +145,9 @@
       },
       "policy": {
         "description": "Inspect what this invocation may change on the instance."
+      },
+      "record": {
+        "description": "Restore deleted records, find what refers to a record, and see or revert its changes."
       },
       "query": {
         "description": "Query ServiceNow tables, search applications, list columns, and read syslog records."

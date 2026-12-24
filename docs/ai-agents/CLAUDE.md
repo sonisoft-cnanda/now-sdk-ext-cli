@@ -131,7 +131,11 @@ Every command at a glance:
 | `nex batch create` | Batch create records from a JSON file |
 | `nex batch update` | Batch update records from a JSON file |
 | **Bulk** | |
-| `nex bulk delete` | Bulk delete records matching a query (dry-run by default) |
+| `nex bulk delete` | Bulk delete records matching a query (dry-run by default; `--preview-cascade` shows what else goes) |
+| `nex record deleted` / `undelete` | List deleted records / restore one, optionally with what its delete took with it |
+| `nex record references` | What refers to a record, before you delete or retire it |
+| `nex record versions` / `revert` | A customization's versions and what changed / go back to one |
+| `nex record history` / `journal` | A record's field changes / its comments and work notes |
 | `nex bulk update` | Bulk update records matching a query (dry-run by default) |
 | **Exec** | |
 | `nex exec` | Execute JavaScript on an instance (file or REPL mode); `--rollback` records it so it can be undone, `--timeout` cancels it on the instance |
@@ -1089,6 +1093,29 @@ nex query syslog -q "level=error" -l 20 --auth dev
 ```
 
 ---
+
+### Record
+
+Look before you delete, and get back what was lost. The `nex record` commands take `-t <table> -s <sys_id>` and `--json`, and change nothing without `--yes`. `--preview-cascade` creates and removes a preview job, so it needs write permission.
+
+```bash
+nex bulk delete -t incident -q "active=false" --preview-cascade --auth dev   # dry run, with what the delete takes with it
+nex record references -t sys_user_group -s <id> --auth dev                    # what points at it; --where configuration [--scripts]
+nex record deleted -t incident --since 2h --auth dev                          # deletions, newest first
+nex record undelete -t incident -s <id> [--with-related] --yes --auth dev     # restore; without --yes a preview
+nex record versions -t sys_script -s <id> [--diff 2] --auth dev               # who changed it, and what changed since version 2
+nex record revert -t sys_script -s <id> --to 2 --yes --auth dev               # without --yes a preview
+nex record history -t incident -s <id> --field state --since 7d --auth dev    # audit log, also for a deleted record
+nex record journal -t incident -s <id> --field work_notes --auth dev
+```
+
+- Show the user the preview, and pass `--yes` only when they agree.
+- `PARTIAL` from `references` means that something was not searched. "None found" then does not mean none.
+- An empty `deleted` or `history` proves nothing; the output says why. Pass the record's own class (`incident`, not `task`).
+- `undelete --with-related` works only when the delete recorded its cascade. A delete by a script, form or list does; one
+  through the REST API does not.
+- `revert` is captured in the current update set: select the right one first. `nex exec rollback <id>` undoes it.
+- If an outcome is unknown, look at the record. Do not run the command again to find out.
 
 ### Schema
 

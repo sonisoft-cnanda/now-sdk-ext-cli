@@ -136,7 +136,13 @@ Always run without `--confirm` first to preview, then add `--confirm` to execute
 | Command | Description | Key Flags |
 |---------|-------------|-----------|
 | `nex bulk update -t <tbl> -q <q> -d '{...}'` | Update matching records | `--confirm`, `-l` limit |
-| `nex bulk delete -t <tbl> -q <q>` | Delete matching records | `--confirm`, `-l` limit |
+| `nex bulk delete -t <tbl> -q <q>` | Delete matching records | `--confirm`, `-l` limit, `--preview-cascade` |
+| `nex record references -t <tbl> -s <id>` | What refers to a record | `--where configuration`, `--scripts` |
+| `nex record deleted` | List deleted records | `-t`, `--since`, `--by` |
+| `nex record undelete -t <tbl> -s <id>` | Restore a deleted record | `--with-related`, `--yes` |
+| `nex record versions -t <tbl> -s <id>` | Versions of a customization | `--diff N` |
+| `nex record revert -t <tbl> -s <id>` | Go back to a version | `--to N`, `--yes` |
+| `nex record history\|journal -t <tbl> -s <id>` | Field changes / work notes | `--field`, `--since` |
 
 ### Batch Operations
 
