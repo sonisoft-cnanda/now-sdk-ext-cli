@@ -1,5 +1,5 @@
 import {Command, Errors, Flags} from '@oclif/core'
-import {FlowCaptureVerifier, FlowUpdater, type FlowUpdateTarget, flushLogs} from '@sonisoft/now-sdk-ext-core'
+import {FlowCaptureVerifier, FlowUpdater, type FlowUpdateTarget, flushLogs, REDACTED} from '@sonisoft/now-sdk-ext-core'
 import {readFile} from 'node:fs/promises'
 
 import {FlowAuthoringDisplayService, isFlowAuthoringError, projectFlowAuthoringError} from '../services/flow-authoring-display.service.js'
@@ -56,6 +56,36 @@ export async function readJsonObject(path: string, label = '--file'): Promise<Re
   }
 
   return value as Record<string, unknown>
+}
+
+/**
+ * Refuse a document that still holds a `[redacted]` placeholder (nex flow export and the MCP tools write them for
+ * values that may be credentials): it would be saved in place of the real value.
+ */
+export function assertNoPlaceholders(document: unknown, label = '--file'): void {
+  const pending: Array<{path: string; value: unknown}> = [{path: '', value: document}]
+  while (pending.length > 0) {
+    const {path, value} = pending.pop()!
+    if (value === REDACTED) {
+      throw new Errors.CLIError(`The ${label} document still has the placeholder ${REDACTED} at ${path.slice(1)}; nothing was sent.`, {
+        code: 'redacted_placeholder', exit: 1, suggestions: ['Put the real value there, or remove the entry (an update keeps what the manifest leaves out).'],
+      })
+    }
+
+    if (value !== null && typeof value === 'object') {
+      for (const [key, item] of Object.entries(value)) pending.push({path: `${path}.${key}`, value: item})
+    }
+  }
+}
+
+/**
+ * oclif's parse errors quote argv and, with --json, serialize the parse input. When --inputs was given, a
+ * CLIError of the same exit status that holds none of it.
+ */
+export function parseErrorHidingInputs(error: unknown, message = 'The flags could not be parsed. Details are not shown because they would include the --inputs value.',
+  help = 'nex flow test-record --help'): Errors.CLIError {
+  const exit = (error as {oclif?: {exit?: number}}).oclif?.exit ?? 2
+  return new Errors.CLIError(message, {exit, suggestions: [`See ${help}.`]})
 }
 
 async function readStdin(): Promise<string> {

@@ -1,7 +1,7 @@
 import {Errors, Flags} from '@oclif/core'
 import {type CreateFlowFromManifestResult, FlowAuthoringManager, type FlowManifest, toCreateManifest} from '@sonisoft/now-sdk-ext-core'
 
-import {fileFlag, FlowAuthoringCommand, fullFlag, isExportResult, readJsonObject, slim, updateSetFlag} from '../../common/flow-authoring-command.js'
+import {assertNoPlaceholders, fileFlag, FlowAuthoringCommand, fullFlag, isExportResult, readJsonObject, slim, updateSetFlag} from '../../common/flow-authoring-command.js'
 import {FlowAuthoringDisplayService} from '../../services/flow-authoring-display.service.js'
 
 export default class FlowCreate extends FlowAuthoringCommand<typeof FlowCreate> {
@@ -39,6 +39,7 @@ Exit code 1 when the flow was not created (the result says where it stopped and 
     // Catch blocks, which only toCreateManifest turns into the errorHandling a create takes. A manifest
     // without those blocks comes back unchanged.
     const document = (isExportResult(input) ? input.manifest : input) as FlowManifest
+    assertNoPlaceholders(document)
     const manifest = {...toCreateManifest(document)} as FlowManifest & Record<string, unknown>
     if (flags.scope !== undefined) {
       if (manifest.scope !== undefined && manifest.scope !== flags.scope) {

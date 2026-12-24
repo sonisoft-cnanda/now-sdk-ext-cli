@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, jest} from '@jest/globals'
 import {captureOutput} from '@oclif/test'
 import {
-  ActionDesignError, ActionDesigner, FlowAuthoringManager, FlowCaptureVerifier, FlowCopier, FlowExecutionReporter,
+  ActionDesignError, ActionDesigner, exportDefinitionToManifest, FlowAuthoringManager, FlowCaptureVerifier, FlowCopier, FlowExecutionReporter,
   FlowExecutionSettings, FlowHealth, FlowManifestExporter, FlowManifestUpdater, FlowPublisher, FlowRecordTester, FlowRemover,
   FlowSafeEdit, FlowUpdateError, FlowUpdater, FlowWhy, refusalFor, ServiceNowInstance,
 } from '@sonisoft/now-sdk-ext-core'
@@ -71,6 +71,9 @@ async function cli(Class: {run(argv: string[], opts: string): Promise<unknown>},
   // this.log goes out through console.log, which jest decorates; write it to the stream captureOutput reads.
   jest.spyOn(console, 'log').mockImplementation((...parts: unknown[]) => {
     process.stdout.write(parts.map(String).join(' ') + '\n')
+  })
+  jest.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => {
+    process.stderr.write(parts.map(String).join(' ') + '\n')
   })
   return captureOutput(async () => Class.run(argv, ROOT), {stripAnsi: true})
 }
@@ -344,7 +347,7 @@ describe('nex flow export', () => {
     const write = jest.spyOn(process.stdout, 'write').mockImplementation(() => true)
     const cmd = injected(FlowExport, {'action-type-by': 'name', flow: 'P1 note'}, false)
     await cmd.run()
-    expect(exportCall).toHaveBeenCalledWith(FLOW, {actionTypeBy: 'name'})
+    expect(exportCall).toHaveBeenCalledWith(FLOW, {actionTypeBy: 'name', maskSensitive: true})
     expect(JSON.parse(String(write.mock.calls[0][0]))).toEqual(exported.manifest)
     expect(cmd.errors).toEqual(['WARNING: w1'])
     expect(cmd.lines).toEqual([])
@@ -356,6 +359,29 @@ describe('nex flow export', () => {
     const result = await injected(FlowExport, {'action-type-by': 'sysId', flow: FLOW, out}).run()
     expect(JSON.parse(await readFile(out, 'utf8'))).toEqual(exported.manifest)
     expect(result).toMatchObject({success: true, warnings: ['w1']})
+  })
+
+  it('masks a neutral-named password input through the real exporter, in both modes, and create/update refuse the file', async () => {
+    const definition = {actionInstances: [{actionTypeSysId: ACTION, inputs: [{name: 'pin', parameter: {type: 'password2'}, value: {value: 'sentinel-export-1'}},
+      {name: 'note', parameter: {type: 'string'}, value: {value: 'plain'}}], order: 1}], name: 'P1', triggerInstances: [], type: 'flow'}
+    jest.spyOn(FlowManifestExporter.prototype, 'export').mockImplementation(async (_id, options) =>
+      ({source: 'processflow', success: true, ...exportDefinitionToManifest(definition, {}, {maskSensitive: options?.maskSensitive})}))
+    const create = jest.spyOn(FlowAuthoringManager.prototype, 'createFlowFromManifest')
+    const update = jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest')
+    for (const extra of [[], ['--for-create'], ['--json']]) {
+      const {stderr, stdout} = await cli(FlowExport, ['--flow', FLOW, ...extra])
+      expect(stdout + stderr).not.toContain('sentinel-export-1')
+      const document = JSON.parse(stdout)
+      expect((document.manifest ?? document).actions[0].inputs).toEqual({note: 'plain', pin: '[redacted]'})
+      if (extra[0] === '--json') expect(document.masked).toEqual(['action 1 input "pin"'])
+      else expect(stderr).toContain('action 1 input "pin"')
+      const path = await file('masked.json', stdout)
+      await expect(injected(FlowCreate, {file: path}).run()).rejects.toMatchObject({code: 'redacted_placeholder'})
+      await expect(injected(FlowUpdate, {file: path, flow: FLOW, preview: true}).run()).rejects.toThrow('actions.0.inputs.pin')
+    }
+
+    expect(create).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
   })
 
   it('maps a failed export to its reason with exit 1', async () => {
@@ -538,7 +564,7 @@ describe('nex flow test-record', () => {
       inputs: {api_key: SENTINEL, nested: {pin: 4321, tag: 'x'}},
       outputs: {api_key: SENTINEL, echoed: {pin: 4321, tag: 'x'}, embedded: `Bearer ${SENTINEL}`, json: JSON.stringify({api_key: SENTINEL}),
         ticket: 'INC0010001'},
-      outputsReadError: `outputs had ${SENTINEL}`, passed: false, rawResponse: {data: {outputMap: {api_key: SENTINEL}}}, status: 'completed', success: true})
+      outputsReadError: `outputs had ${SENTINEL}`, passed: false, rawResponse: {data: {outputMap: {api_key: SENTINEL}}}, status: 'completed', sensitiveOutputs: [], success: true})
     const json = await cli(FlowTestRecord, ['-f', FLOW, '-i', `@${inputs}`, '--wait', '--json'])
     expect(json.stdout).not.toContain(SENTINEL)
     const document = JSON.parse(json.stdout) as Record<string, unknown>
@@ -560,7 +586,7 @@ describe('nex flow test-record', () => {
   it('hideTestInputs keeps an output key named __proto__ as an ordinary key', async () => {
     const {hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
     const outputs = JSON.parse('{"__proto__": {"polluted": true}, "plain": 1}') as Record<string, unknown>
-    const report = hideTestInputs({outputs, success: true} as never, {token: 'sentinel-123'})
+    const report = hideTestInputs({outputs, sensitiveOutputs: [], success: true} as never, {token: 'sentinel-123'})
     const masked = (report as {outputs: Record<string, unknown>}).outputs
     expect(Object.getPrototypeOf(masked)).toBe(Object.prototype)
     expect(Object.keys(masked)).toEqual(['__proto__', 'plain'])
@@ -569,7 +595,7 @@ describe('nex flow test-record', () => {
 
   it('masks a JSON-escaped input string and a short value only where it appears', async () => {
     const {hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
-    const report = hideTestInputs({errorMessage: 'got "a\\"b"', outputs: {count: 7, other: 8, quote: 'a"b'}, success: false},
+    const report = hideTestInputs({errorMessage: 'got "a\\"b"', outputs: {count: 7, other: 8, quote: 'a"b'}, sensitiveOutputs: [], success: false},
       {count: 7, quote: 'a"b'})
     expect(report.outputs).toEqual({count: '[hidden: --inputs value]', other: 8, quote: '[hidden: --inputs value]'})
     expect(report.errorMessage).toBe('got "[hidden: --inputs value]"')
@@ -579,7 +605,7 @@ describe('nex flow test-record', () => {
     const SENTINEL = 'sentinel-123'
     const outputs = {[`${SENTINEL}-b`]: 2, [SENTINEL]: 1, data: {[SENTINEL]: true, keep: 'k', [`x ${SENTINEL}`]: false}, plain: 3}
     jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({dispatched: true, outputs, passed: true, status: 'completed',
-      success: true})
+      sensitiveOutputs: [], success: true})
     const json = await cli(FlowTestRecord, ['-f', FLOW, '-i', JSON.stringify({token: SENTINEL}), '--json'])
     expect(json.stdout).not.toContain(SENTINEL)
     expect((JSON.parse(json.stdout) as {outputs: unknown}).outputs).toEqual({
@@ -591,19 +617,19 @@ describe('nex flow test-record', () => {
     expect(text.stdout).toContain('output plain: 3')
     const {hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
     // A key that is already the marker is kept, and a masked key is numbered past it.
-    expect(hideTestInputs({outputs: {'[hidden: --inputs value]': 1, [SENTINEL]: 2}, success: true}, {token: SENTINEL}).outputs)
+    expect(hideTestInputs({outputs: {'[hidden: --inputs value]': 1, [SENTINEL]: 2}, sensitiveOutputs: [], success: true}, {token: SENTINEL}).outputs)
       .toEqual({'[hidden: --inputs value]': 1, '[hidden: --inputs value] 2': 2})
   })
 
   it('keeps the outputs map an object, and does not match empty values', async () => {
     const {hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
-    expect(hideTestInputs({outputs: {}, success: true}, {options: {}}).outputs).toEqual({})
-    expect(hideTestInputs({outputs: {a: {}, b: [], c: ''}, success: true}, {e: '', l: [], o: {}}).outputs).toEqual({a: {}, b: [], c: ''})
-    expect(hideTestInputs({outputs: {a: 1}, success: true}, {a: 1}).outputs).toEqual({a: '[hidden: --inputs value]'})
-    expect(hideTestInputs({outputs: {opts: {deep: [1, 'x']}, other: {deep: [1]}}, success: true}, {options: {deep: [1, 'x']}}).outputs)
+    expect(hideTestInputs({outputs: {}, sensitiveOutputs: [], success: true}, {options: {}}).outputs).toEqual({})
+    expect(hideTestInputs({outputs: {a: {}, b: [], c: ''}, sensitiveOutputs: [], success: true}, {e: '', l: [], o: {}}).outputs).toEqual({a: {}, b: [], c: ''})
+    expect(hideTestInputs({outputs: {a: 1}, sensitiveOutputs: [], success: true}, {a: 1}).outputs).toEqual({a: '[hidden: --inputs value]'})
+    expect(hideTestInputs({outputs: {opts: {deep: [1, 'x']}, other: {deep: [1]}}, sensitiveOutputs: [], success: true}, {options: {deep: [1, 'x']}}).outputs)
       .toEqual({opts: '[hidden: --inputs value]', other: {deep: [1]}})
     jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({dispatched: true, outputs: {}, passed: true, status: 'completed',
-      success: true})
+      sensitiveOutputs: [], success: true})
     const text = await cli(FlowTestRecord, ['-f', FLOW, '-i', '{"options":{}}'])
     expect(text.stdout).not.toContain('output ')
   })
@@ -611,11 +637,11 @@ describe('nex flow test-record', () => {
   it('masks in one pass over the original text, and short values only where a whole text equals one', async () => {
     const {HIDDEN_INPUT, hideTestInputs} = await import('../../../src/services/flow-authoring-display.service.js')
     const long = 'a hidden value'.repeat(200)
-    const report = hideTestInputs({errorMessage: long, outputs: {short: 'e', text: 'see here'}, success: false},
+    const report = hideTestInputs({errorMessage: long, outputs: {short: 'e', text: 'see here'}, sensitiveOutputs: [], success: false},
       {a: 'e', b: 'd', c: 'i', h: 'hidden', n: '[hid'})
     expect(report.errorMessage).toBe(`a ${HIDDEN_INPUT} value`.repeat(200))
     expect(report.outputs).toEqual({short: HIDDEN_INPUT, text: 'see here'})
-    expect(hideTestInputs({errorMessage: 'xx-abcd-abcdef-yy', success: false}, {a: 'abcd', b: 'abcdef'}).errorMessage)
+    expect(hideTestInputs({errorMessage: 'xx-abcd-abcdef-yy', sensitiveOutputs: [], success: false}, {a: 'abcd', b: 'abcdef'}).errorMessage)
       .toBe(`xx-${HIDDEN_INPUT}-${HIDDEN_INPUT}-yy`)
   })
 
@@ -829,7 +855,7 @@ describe('nex flow action-type', () => {
   })
 
   it('test passes inputs, wait and timeout', async () => {
-    const test = jest.spyOn(ActionDesigner.prototype, 'testAction').mockResolvedValue({contextId: CTX, outputs: {result: {hasValue: true, value: 'seen hi'}},
+    const test = jest.spyOn(ActionDesigner.prototype, 'testAction').mockResolvedValue({contextId: CTX, outputs: {result: {hasValue: true, value: 'seen hi'}}, sensitiveOutputs: [],
       state: 'COMPLETE', status: 'complete'})
     const cmd = injected(FlowActionTypeTest, {inputs: '{"message":"hi"}', 'sys-id': ACTION, timeout: 20, wait: true}, false)
     await cmd.run()
@@ -837,8 +863,53 @@ describe('nex flow action-type', () => {
     expect(cmd.lines).toContain('  result: "seen hi"')
   })
 
+  it('test masks sensitive outputs by declared type and echoed inputs, in text and --json', async () => {
+    const run = jest.spyOn(ActionDesigner.prototype, 'testAction').mockResolvedValue({contextId: CTX, outputs: {
+      echo: {displayValue: 'got sentinel-in-1', hasValue: true, value: 'got sentinel-in-1'}, note: {hasValue: true, value: 'fine'},
+      pin: {displayValue: 'sentinel-out-1', hasValue: true, value: 'sentinel-out-1'},
+    }, sensitiveOutputs: ['pin'], state: 'COMPLETE', status: 'complete'})
+    const args = ['--sys-id', ACTION, '--wait', '--inputs', '{"message":"sentinel-in-1"}']
+    const text = await cli(FlowActionTypeTest, args)
+    const json = await cli(FlowActionTypeTest, [...args, '--json'])
+    for (const {stderr, stdout} of [text, json]) expect(stdout + stderr).not.toContain('sentinel')
+    expect(text.stdout).toContain('pin: "[redacted]"')
+    expect(text.stdout).toContain('note: "fine"')
+    expect(JSON.parse(json.stdout).outputs).toMatchObject({echo: {value: 'got [hidden: --inputs value]'}, note: {value: 'fine'}, pin: '[redacted]'})
+    // Without a classification nothing is shown.
+    run.mockResolvedValue({contextId: CTX, outputs: {note: {hasValue: true, value: 'fine'}}, state: 'COMPLETE', status: 'complete'})
+    expect(JSON.parse((await cli(FlowActionTypeTest, [...args, '--json'])).stdout).outputs).toEqual({note: '[redacted]'})
+  })
+
+  it('test never shows --inputs in an instance error or a flag error', async () => {
+    jest.spyOn(ActionDesigner.prototype, 'testAction').mockRejectedValue(new ActionDesignError('action_test_failed',
+      {contextId: CTX, providerMessage: 'Script error: sentinel-in-1 rejected'}))
+    const args = ['--sys-id', ACTION, '--inputs', '{"message":"sentinel-in-1"}']
+    for (const argv of [args, [...args, '--json'], [...args, '--nope'], [...args, 'sentinel-in-1', '--json']]) {
+      const {error, stderr, stdout} = await cli(FlowActionTypeTest, argv)
+      expect(stdout + stderr + String(error?.message) + JSON.stringify(error ?? {})).not.toContain('sentinel')
+    }
+
+    const {error, stdout} = await cli(FlowActionTypeTest, args)
+    expect(String(error?.message) + stdout).toContain('Script error: [hidden: --inputs value] rejected')
+  })
+
+  it('create and update refuse a definition with a placeholder before any call', async () => {
+    const save = jest.spyOn(ActionDesigner.prototype, 'updateAction')
+    const path = await file('masked-action.json', {inputs: [{default_value: '[redacted]', name: 'pin'}], name: 'A'})
+    await expect(injected(FlowActionTypeCreate, {file: path, scope: 'global'}).run()).rejects.toMatchObject({code: 'redacted_placeholder'})
+    await expect(injected(FlowActionTypeUpdate, {file: path, 'sys-id': ACTION}).run()).rejects.toMatchObject({code: 'redacted_placeholder'})
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('delete does not claim that no step instances remain when they could not be checked', async () => {
+    const display = new FlowAuthoringDisplayService()
+    const base = {deleted: true as const, scope: 'global', stepInstancesRemaining: [], sysId: ACTION, warnings: []}
+    expect(display.actionDelete({...base, stepInstancesChecked: true}).join()).toContain('remaining: none')
+    expect(display.actionDelete({...base, stepInstancesChecked: false}).join()).toMatch(/could not be checked; some may remain/)
+  })
+
   it('delete requires --confirm equal to the sys_id before any call', async () => {
-    const remove = jest.spyOn(ActionDesigner.prototype, 'deleteAction').mockResolvedValue({deleted: true, scope: 'global', stepInstancesRemaining: [], sysId: ACTION, warnings: []})
+    const remove = jest.spyOn(ActionDesigner.prototype, 'deleteAction').mockResolvedValue({deleted: true, scope: 'global', stepInstancesChecked: true, stepInstancesRemaining: [], sysId: ACTION, warnings: []})
     await expect(injected(FlowActionTypeDelete, {confirm: OTHER, 'sys-id': ACTION}).run()).rejects.toMatchObject({code: 'confirmation_mismatch'})
     expect(remove).not.toHaveBeenCalled()
     await injected(FlowActionTypeDelete, {confirm: ACTION, 'sys-id': ACTION}).run()

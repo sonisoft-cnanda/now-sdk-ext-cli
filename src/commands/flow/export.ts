@@ -17,7 +17,11 @@ export default class FlowExport extends FlowAuthoringCommand<typeof FlowExport> 
 Without --out the manifest is the only thing on stdout, so it can be piped; warnings and what cannot be
 replayed go to stderr. --out writes it to a file instead. --for-create turns a trailing Top Level Try/Catch
 back into errorHandling, ready for nex flow create. The export can be edited and fed to nex flow update.
-With --json the whole result (flow, manifest, unsupported, warnings, source) is printed.`
+With --json the whole result (flow, manifest, unsupported, warnings, masked, source) is printed.
+
+A value of a password type, with a credential-like name or of unknown type is written as [redacted] and listed
+on stderr; nex flow create and update refuse a manifest that still has one. Text inside other values (scripts,
+URLs, comments) is not searched, so treat an export as sensitive.`
   static examples = [
     '<%= config.bin %> <%= command.id %> --flow 0123456789abcdef0123456789abcdef --auth dev > flow.json',
     '<%= config.bin %> <%= command.id %> -f "P1 incident note" --out flow.json --for-create --auth dev',
@@ -34,7 +38,7 @@ With --json the whole result (flow, manifest, unsupported, warnings, source) is 
   public async run(): Promise<FlowExportResult> {
     const {flags} = this
     const sysId = await this.resolveFlowSysId(flags.flow)
-    const result = await new FlowManifestExporter(this.instance).export(sysId, {actionTypeBy: flags['action-type-by']})
+    const result = await new FlowManifestExporter(this.instance).export(sysId, {actionTypeBy: flags['action-type-by'], maskSensitive: true})
     if (!result.success || !result.manifest) {
       const reason = result.failureReason ?? 'unreadable'
       throw new Errors.CLIError(`Could not export flow ${sysId} [${reason}]: ${result.errorMessage ?? 'no manifest'}`, {

@@ -86,6 +86,12 @@ nex flow runs --flow "P1 incident note" --auth dev
 nex flow report --context-id <context sys_id> --auth dev
 ```
 
+An export writes a value as `[redacted]` when its field is of a password type, has a credential-like name or
+has no known type, and lists them on stderr (`masked` in `--json`). `flow create` and `flow update` refuse a file
+that still has one: put the real value there, or remove the entry (an update keeps what the file leaves out). A
+value that is just a data pill is kept. Text inside other values (scripts, URLs, comments) is not searched, so
+treat exports, and `action-type show --json`, as sensitive.
+
 A published flow is edited only with `--allow-published`: the edit changes its working copy, the published
 version keeps running, and `nex flow publish` makes the edit live.
 
@@ -118,7 +124,8 @@ instance can echo them back, an output equal to a supplied input value, and any 
 appears verbatim (or JSON-escaped) in an output, an output name or error text, is shown as
 `[hidden: --inputs value]` (a hidden output name is numbered when it would repeat one). Input strings shorter
 than 4 characters are hidden only where a whole text equals one, and empty values never match. A value the
-instance re-encodes, truncates or splits is not recognised. A flag error when `--inputs` was given
+instance re-encodes, truncates or splits is not recognised. Outputs of a password type, with a credential-like
+name or not declared by the flow are shown as `[redacted]`. `action-type test` follows the same rules. A flag error when `--inputs` was given
 is reported without the original parser message or argv. `settings` without a level returns `{target, setting}`, with
 `setting` null when the target has no settings row.
 Errors carry a `code` (for example `flow_published`, `lock_refused`, `update_set_mismatch`,

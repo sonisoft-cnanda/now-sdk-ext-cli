@@ -1,7 +1,7 @@
 import {Flags} from '@oclif/core'
 import {FlowManifestUpdater, type FlowUpdateError, isPolicyRefusal} from '@sonisoft/now-sdk-ext-core'
 
-import {fileFlag, FlowAuthoringCommand, isExportResult, longFlowFlag, readJsonObject, updateSetFlag} from '../../common/flow-authoring-command.js'
+import {assertNoPlaceholders, fileFlag, FlowAuthoringCommand, isExportResult, longFlowFlag, readJsonObject, updateSetFlag} from '../../common/flow-authoring-command.js'
 import {FlowAuthoringDisplayService, flowUpdateReport, safeUpdateError} from '../../services/flow-authoring-display.service.js'
 
 export default class FlowUpdate extends FlowAuthoringCommand<typeof FlowUpdate> {
@@ -34,6 +34,7 @@ nex flow publish.`
     const {flags} = this
     const input = await readJsonObject(flags.file)
     const manifest = isExportResult(input) ? input.manifest : input
+    assertNoPlaceholders(manifest)
     if (!flags.preview) await this.expectUpdateSet(flags['update-set'])
     this.print([`${flags.preview ? 'Previewing' : 'Updating'} flow ${flags.flow}`])
     let result

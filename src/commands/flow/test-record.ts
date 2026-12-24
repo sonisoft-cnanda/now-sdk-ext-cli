@@ -1,7 +1,7 @@
 import {Errors, Flags} from '@oclif/core'
 import {FlowRecordTester} from '@sonisoft/now-sdk-ext-core'
 
-import {FlowAuthoringCommand, flowFlag, slim, SYS_ID} from '../../common/flow-authoring-command.js'
+import {FlowAuthoringCommand, flowFlag, parseErrorHidingInputs, slim, SYS_ID} from '../../common/flow-authoring-command.js'
 import {parseInputs} from '../../common/flow-debug-command.js'
 import {FlowAuthoringDisplayService, type FlowTestReport, hideTestInputs} from '../../services/flow-authoring-display.service.js'
 
@@ -17,7 +17,8 @@ with --wait also when the run was not seen to pass (timeout, or its context coul
 dispatch reported a pass). The --inputs are sent but not printed or returned: an output equal to an input
 value, and any input string appearing verbatim in an output, output name or error text, is shown as
 "[hidden: --inputs value]" (strings under 4 characters only where a whole text equals one). A value the
-instance re-encodes or splits is not recognised.
+instance re-encodes or splits is not recognised. An output of a password type, with a credential-like name or
+not declared by the subflow is shown as [redacted].
 Needs write and execute: --read-only and --deny-execute refuse it.`
   static examples = [
     '<%= config.bin %> <%= command.id %> --flow "P1 incident note" --record 0123456789abcdef0123456789abcdef --wait --auth dev',
@@ -43,12 +44,8 @@ Needs write and execute: --read-only and --deny-execute refuse it.`
       await super.init()
     } catch (error) {
       if (this.flags !== undefined || !namesInputs(this.argv)) throw error
-      const exit = (error as {oclif?: {exit?: number}}).oclif?.exit ?? 2
       const both = this.argv.some(token => /^(-r|--record)(=|$)/.test(token) || /^-r./.test(token))
-      throw new Errors.CLIError(both ? '--record and --inputs cannot be used together: --record tests a flow, --inputs a subflow.'
-        : 'The flags could not be parsed. Details are not shown because they would include the --inputs value.', {
-        exit, suggestions: ['See nex flow test-record --help.'],
-      })
+      throw parseErrorHidingInputs(error, both ? '--record and --inputs cannot be used together: --record tests a flow, --inputs a subflow.' : undefined)
     }
   }
 

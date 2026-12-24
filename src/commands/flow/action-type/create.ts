@@ -1,6 +1,6 @@
 import {type ActionDefinition, ActionDesigner, type ActionSaveResult} from '@sonisoft/now-sdk-ext-core'
 
-import {fileFlag, FlowAuthoringCommand, fullFlag, readJsonObject, slim, updateSetFlag} from '../../../common/flow-authoring-command.js'
+import {assertNoPlaceholders, fileFlag, FlowAuthoringCommand, fullFlag, readJsonObject, slim, updateSetFlag} from '../../../common/flow-authoring-command.js'
 import {FlowAuthoringDisplayService} from '../../../services/flow-authoring-display.service.js'
 import {actionScopeFlag} from './list-step-types.js'
 
@@ -27,6 +27,7 @@ delete command. Saving an action needs write and execute (it can carry script st
   public async run(): Promise<ActionSaveResult> {
     const {flags} = this
     const definition = await readJsonObject(flags.file) as unknown as ActionDefinition
+    assertNoPlaceholders(definition)
     await this.expectUpdateSet(flags['update-set'])
     this.print([`Creating action "${String(definition.name ?? definition.displayName ?? '')}" in ${flags.scope}`])
     const result = await new ActionDesigner(this.instance).createAction(flags.scope, definition)

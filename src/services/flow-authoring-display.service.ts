@@ -6,7 +6,7 @@ import type {
   FlowSettingsResult, FlowStatusResult, FlowTestOutcome, FlowWhyResult, PublishFlowResult,
 } from '@sonisoft/now-sdk-ext-core'
 
-import {FlowUpdateError, maskSensitiveChanges} from '@sonisoft/now-sdk-ext-core'
+import {ActionDesignError, FlowUpdateError, maskSensitiveChanges, maskSensitiveOutputs} from '@sonisoft/now-sdk-ext-core'
 
 /**
  * Only return update metadata and masked diffs. Even an unchanged definition or an insert-only
@@ -151,7 +151,10 @@ const show = (value: unknown): string => {
 export const HIDDEN_INPUT = '[hidden: --inputs value]'
 
 /** A test outcome without the inputs it echoes, with supplied input values masked (see {@link hideTestInputs}). */
-export type FlowTestReport = Omit<FlowTestOutcome, 'inputs'>
+export type FlowTestReport = Omit<FlowTestOutcome, 'inputs' | 'sensitiveOutputs'>
+
+/** A custom action test result with sensitive outputs and echoed inputs masked. */
+export type ActionTestReport = Omit<ActionTestResult, 'outputs' | 'sensitiveOutputs'> & {outputs: null | Record<string, unknown>}
 
 const isDeepEqual = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true
@@ -201,6 +204,41 @@ export const HIDDEN_INPUT_MIN_SUBSTRING = 4
  * Unrelated outputs are kept. A value the instance transforms (re-encodes, truncates, splits) is not recognised.
  */
 export function hideTestInputs(outcome: FlowTestOutcome, inputs: Record<string, unknown>): FlowTestReport {
+  const {maskEntries, maskText} = inputMasker(inputs)
+  const report: FlowTestReport & Pick<Partial<FlowTestOutcome>, 'inputs' | 'sensitiveOutputs'> = {...outcome}
+  delete report.inputs
+  delete report.sensitiveOutputs
+  // First by declared type, as core classified them from the definition it ran; then whatever echoes an input.
+  if (outcome.outputs) report.outputs = maskEntries(maskSensitiveOutputs(outcome.outputs, outcome.sensitiveOutputs)!)
+  for (const key of ['errorMessage', 'contextReadError', 'outputsReadError'] as const) {
+    const text = outcome[key]
+    if (typeof text === 'string') report[key] = maskText(text)
+  }
+
+  if (outcome.execution && typeof outcome.execution.errorMessage === 'string') {
+    report.execution = {...outcome.execution, errorMessage: maskText(outcome.execution.errorMessage)}
+  }
+
+  return report
+}
+
+/** A custom action test result as nex prints and returns it: the same two maskings as {@link hideTestInputs}. */
+export function actionTestReport(result: ActionTestResult, inputs: Record<string, unknown>): ActionTestReport {
+  const {contextId, outputs, sensitiveOutputs, state, status} = result
+  return {contextId, outputs: outputs ? inputMasker(inputs).maskEntries(maskSensitiveOutputs(outputs, sensitiveOutputs)!) : null, state, status}
+}
+
+/** An action test error whose instance-supplied texts do not repeat the supplied inputs. */
+export function actionTestError(error: ActionDesignError, inputs: Record<string, unknown>): ActionDesignError {
+  const {maskText} = inputMasker(inputs)
+  const {missing, providerMessage, ...detail} = error.detail ?? {}
+  return new ActionDesignError(error.code, {
+    ...detail, ...(missing ? {missing: missing.map(name => maskText(name))} : {}), ...(providerMessage ? {providerMessage: maskText(providerMessage)} : {}),
+  })
+}
+
+/** Masks supplied input values in texts and in name -> value maps; see {@link hideTestInputs}. */
+function inputMasker(inputs: Record<string, unknown>) {
   const values = Object.values(inputs).filter(input => !isEmptyValue(input))
   const strings = stringsIn(inputs, new Set())
   const needles = [...new Set([...strings].flatMap(text => [text, JSON.stringify(text).slice(1, -1)]))]
@@ -258,19 +296,7 @@ export function hideTestInputs(outcome: FlowTestOutcome, inputs: Record<string, 
     return value
   }
 
-  const report: FlowTestReport & Pick<Partial<FlowTestOutcome>, 'inputs'> = {...outcome}
-  delete report.inputs
-  if (outcome.outputs) report.outputs = maskEntries(outcome.outputs)
-  for (const key of ['errorMessage', 'contextReadError', 'outputsReadError'] as const) {
-    const text = outcome[key]
-    if (typeof text === 'string') report[key] = maskText(text)
-  }
-
-  if (outcome.execution && typeof outcome.execution.errorMessage === 'string') {
-    report.execution = {...outcome.execution, errorMessage: maskText(outcome.execution.errorMessage)}
-  }
-
-  return report
+  return {maskEntries, maskText}
 }
 
 /** The Passed: line of a test outcome. With --wait a pass the run context did not confirm is not claimed. */
@@ -314,8 +340,9 @@ export class FlowAuthoringDisplayService {
   actionDelete(result: ActionDeleteResult): string[] {
     return [
       `Deleted action ${result.sysId} (scope ${clean(result.scope)}); a read-back found no row.`,
-      result.stepInstancesRemaining.length === 0 ? 'Step instances remaining: none'
-        : `WARNING: step instances remaining: ${result.stepInstancesRemaining.join(', ')}`,
+      result.stepInstancesRemaining.length > 0 ? `WARNING: step instances remaining: ${result.stepInstancesRemaining.join(', ')}`
+        : result.stepInstancesChecked === true ? 'Step instances remaining: none'
+          : 'WARNING: step instances could not be checked; some may remain.',
       'Update set: the delete is recorded in your current update set (not verified).',
       ...this.warnings(result.warnings),
     ]
@@ -330,8 +357,11 @@ export class FlowAuthoringDisplayService {
     ]
   }
 
-  actionTest(result: ActionTestResult): string[] {
-    const outputs = Object.entries(result.outputs ?? {}).map(([name, output]) => `  ${clean(name)}: ${show(output.value)}`)
+  actionTest(result: ActionTestReport): string[] {
+    const outputs = Object.entries(result.outputs ?? {}).map(([name, output]) => {
+      const value = output !== null && typeof output === 'object' && 'value' in output ? output.value : output
+      return `  ${clean(name)}: ${show(value)}`
+    })
     return [
       `Action test run ${result.contextId}: ${result.state}`,
       ...(result.outputs === null ? ['Outputs: not read (pass --wait to wait for the run and read them).'] : ['Outputs:', ...(outputs.length > 0 ? outputs : ['  none'])]),
@@ -455,6 +485,7 @@ export class FlowAuthoringDisplayService {
   exportWarnings(result: FlowExportResult): string[] {
     return [
       ...(result.source === 'version_payload' ? ['WARNING: exported from the newest version payload, not the live definition.'] : []),
+      ...(result.masked?.length ? [`WARNING: ${result.masked.length} value(s) that may be credentials were written as [redacted]; replace or remove them before nex flow create or update: ${result.masked.map(item => clean(item)).join('; ')}`] : []),
       ...result.unsupported.map(item => `WARNING: not replayable: ${item.kind} ${item.order ?? ''} ${clean(item.name)}: ${clean(item.reason)}`),
       ...this.warnings(result.warnings),
     ]
