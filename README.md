@@ -670,7 +670,8 @@ only preview without `--confirm <sys_id>`; `action-type delete` has no preview a
 # Create a draft flow from a JSON manifest (--dry-run plans it and writes nothing)
 nex flow create --file flow.json --auth dev
 
-# Change it: preview the changes, then write them (--allow-published edits a published flow's working copy)
+# Preview, then write (--allow-published edits a published flow's working copy).
+# Sensitive before/after values show as [redacted], including with --json --full.
 nex flow update --flow "P1 incident note" --file changes.json --preview --auth dev
 nex flow update --flow "P1 incident note" --file changes.json --auth dev
 

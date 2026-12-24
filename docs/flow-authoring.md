@@ -102,7 +102,15 @@ interrupted command), release it with `nex flow unlock --flow <sys_id> --confirm
 ## Scripts and agents
 
 Every command takes `--json` and prints one JSON document: core's result, with large payloads (definitions,
-raw responses, patch documents) left out unless `--full`. Exit code 1 means: the flow was not created, a health
+raw responses, patch documents) left out unless `--full`.
+
+`flow update` always omits these payloads and raw plan internals, even with `--full`. Both preview and save
+show `[redacted]` for **both** sides of any change marked sensitive by core (for example, a password input
+or a field whose saved type is unknown). This applies to text and to `changes` and `plan.changes` in JSON.
+Ordinary changes remain visible. The manifest sent to the updater is not modified. Sensitive updates withhold
+free-form warning details; update errors report status metadata rather than provider messages or read-back values.
+
+Exit code 1 means: the flow was not created, a health
 check is not ok, a test run did not pass (with `--wait`: was not seen to pass, including a timeout or an
 unreadable run context, even when the dispatch answer reported a pass), an activation entry failed, or a
 settings write was not verified. `test-record` does not return or print the `--inputs` it sent; because the

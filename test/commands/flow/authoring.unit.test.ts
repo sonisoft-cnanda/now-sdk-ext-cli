@@ -227,6 +227,56 @@ describe('nex flow update', () => {
     expect(target.lines).toEqual([])
   })
 
+  it.each([
+    {full: false, json: false, preview: true}, {full: true, json: false, preview: false},
+    {full: false, json: true, preview: false}, {full: true, json: true, preview: false},
+    {full: false, json: true, preview: true}, {full: true, json: true, preview: true},
+  ])('masks both sides with core in text and serialized JSON (%j)', async ({full, json, preview}) => {
+    const sensitive = {after: {value: 'SECRET-new'}, before: 'SECRET-old', component: 'action', input: 'opaque', order: 2, sensitive: true}
+    const ordinary = updateResult().changes[0]
+    const raw = {changeSet: 'SECRET-set', definition: 'SECRET-definition', patch: 'SECRET-patch', patchDocument: 'SECRET-document',
+      rawResponse: {body: 'SECRET-body'}, reduced: 'SECRET-manifest', warnings: ['SECRET-warning']}
+    const result = updateResult({...raw, changes: [sensitive, ordinary], preview,
+      plan: {...raw, changes: [{...sensitive, before: 'SECRET-plan'}, ordinary]}})
+    const update = jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest').mockResolvedValue(result as never)
+    const manifest = {actions: [{inputs: {opaque: 'SECRET-new'}, order: 2}]}
+    const {error, stdout, stderr} = await cli(FlowUpdate, ['--flow', FLOW, '-f', await file('c.json', manifest),
+      ...(full ? ['--full'] : []), ...(json ? ['--json'] : []), ...(preview ? ['--preview'] : [])])
+    expect(error).toBeUndefined()
+    expect(update.mock.calls[0][1]).toEqual(manifest)
+    expect(stdout + stderr).not.toContain('SECRET-')
+    if (json) {
+      const report = JSON.parse(stdout)
+      const expected = [{...sensitive, after: '[redacted]', before: '[redacted]'}, ordinary]
+      expect(report.changes).toEqual(expected)
+      expect(report.plan.changes).toEqual(expected)
+    } else {
+      expect(stdout).toContain('action 2.opaque: "[redacted]" -> "[redacted]"')
+      expect(stdout).toContain('trigger.condition: "priority=1" -> "priority=2"')
+    }
+
+    expect(sensitive.before).toBe('SECRET-old')
+    expect(sensitive.after).toEqual({value: 'SECRET-new'})
+  })
+
+  it.each([true, false])('withholds provider errors before logging or rendering (json=%s)', async json => {
+    const failure = new FlowUpdateError('update_incomplete', {cause: new Error('SECRET-body'), flowSysId: FLOW, lock: 'released',
+      path: 'SECRET-path', problems: [{message: 'SECRET-problem', path: 'x'}], stage: 'patch_acknowledged'})
+    Object.assign(failure, {detail: {plan: {changes: ['SECRET-plan']}}})
+    jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest').mockRejectedValue(failure as never)
+    const parent = jest.spyOn(AuthenticatedCommand.prototype as never, 'catch').mockResolvedValue(undefined as never)
+    const command = injected(FlowUpdate, {file: await file('c.json', {}), flow: FLOW, full: true}, json)
+    await command.run().catch(error => (command as unknown as {catch(error: Error): Promise<void>}).catch(error))
+    const rendered = (parent as jest.Mock).mock.calls[0][0] as Error & {flowAuthoring: object}
+    expect(rendered.message + JSON.stringify(rendered)).not.toContain('SECRET-')
+    expect(rendered.flowAuthoring).toMatchObject({code: 'update_incomplete', detail: {flowSysId: FLOW, stage: 'patch_acknowledged'}})
+  })
+
+  it('does not pass through unexpected updater exceptions containing raw responses', async () => {
+    jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest').mockRejectedValue(new Error('SECRET-response') as never)
+    await expect(injected(FlowUpdate, {file: await file('c.json', {}), flow: FLOW}).run()).rejects.toThrow(/^Flow update failed\./)
+  })
+
   it('capture status stale prints a warning and exits 0', async () => {
     jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest').mockResolvedValue(updateResult({
       capture: {...captured, diagnosis: 'the row names an older version', status: 'stale'}}) as never)

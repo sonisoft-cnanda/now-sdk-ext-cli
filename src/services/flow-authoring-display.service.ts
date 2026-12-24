@@ -6,6 +6,27 @@ import type {
   FlowSettingsResult, FlowStatusResult, FlowTestOutcome, FlowWhyResult, PublishFlowResult,
 } from '@sonisoft/now-sdk-ext-core'
 
+import {FlowUpdateError, maskSensitiveChanges} from '@sonisoft/now-sdk-ext-core'
+
+/**
+ * Only return update metadata and masked diffs. Even an unchanged definition or an insert-only
+ * patch can contain credentials that have no corresponding sensitive change. Never spread the
+ * result or its plan, including for --full.
+ */
+export function flowUpdateReport(result: FlowManifestUpdateResult) {
+  const {capture, captureContext, changes, flow, inserted, keptSteps, keptValues, lock, plan, preview, runtime, unchanged, version, warnings} = result
+  const sensitive = changes.some(change => change.sensitive) || plan.changes?.some(change => change.sensitive)
+  // Free-form diagnostics can echo input values independently of the change list.
+  const safeWarnings = (items: string[]) => sensitive && items?.length ? ['Update warning details withheld for sensitive changes.'] : items
+  return {
+    capture: sensitive && capture ? {...capture, diagnosis: undefined, reason: undefined} : capture,
+    captureContext, changes: maskSensitiveChanges(changes), flow, inserted, keptSteps, keptValues, lock,
+    plan: {changes: maskSensitiveChanges(plan.changes), keptSteps: plan.keptSteps, keptValues: plan.keptValues,
+      unchanged: plan.unchanged, warnings: safeWarnings(plan.warnings)},
+    preview, runtime, unchanged, version, warnings: safeWarnings(warnings),
+  }
+}
+
 /** The core error classes this service projects, by `name` (a second copy of core breaks `instanceof`). */
 export const FLOW_AUTHORING_ERRORS: ReadonlySet<string> = new Set([
   'ActionDesignError', 'AmbiguousPillError', 'FlowCaptureError', 'FlowCopyError', 'FlowDeleteError', 'FlowHealthError',
@@ -86,7 +107,17 @@ function plain(value: unknown): unknown {
   }
 }
 
-export function projectFlowAuthoringError(error: Error): FlowAuthoringFailure {
+/**
+ * Rebuild from status metadata only: core can inline the cause in the message, and read-back
+ * paths, problems and provider details may contain manifest values.
+ */
+export function safeUpdateError(error: FlowUpdateError): FlowUpdateError {
+  const {code, flowSysId, lock, stage} = error
+  return new FlowUpdateError(code, {flowSysId, lock, stage})
+}
+
+export function projectFlowAuthoringError(original: Error): FlowAuthoringFailure {
+  const error = original.name === 'FlowUpdateError' ? safeUpdateError(original as FlowUpdateError) : original
   const source = error as unknown as Record<string, unknown>
   const pillCode = error.name === 'UnresolvedPillError' ? 'unresolved_pill' : error.name === 'AmbiguousPillError' ? 'ambiguous_pill' : 'error'
   const code = typeof source.code === 'string' ? source.code : pillCode
@@ -325,7 +356,8 @@ export class FlowAuthoringDisplayService {
     return `WARNING: update-set capture ${capture.status}: ${clean(capture.diagnosis ?? capture.reason ?? 'no detail')}`
   }
 
-  change(change: FlowChange): string {
+  change(raw: FlowChange): string {
+    const [change] = maskSensitiveChanges([raw])
     const where = change.order === undefined ? change.component : `${change.component} ${change.order}`
     return `${where}.${clean(change.input)}: ${show(change.before)} -> ${show(change.after)}`
   }
@@ -566,7 +598,7 @@ export class FlowAuthoringDisplayService {
     ]
   }
 
-  update(result: FlowManifestUpdateResult): string[] {
+  update(result: ReturnType<typeof flowUpdateReport>): string[] {
     const lines = [`Flow "${clean(result.flow.name)}" (${result.flow.sysId}), ${clean(result.flow.status)}${result.flow.active ? ', active' : ''}`]
     if (result.unchanged) return [...lines, 'No changes; nothing written.', ...this.warnings(result.warnings)]
     lines.push(...result.changes.map(change => this.change(change)))
