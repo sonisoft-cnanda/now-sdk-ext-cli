@@ -38,6 +38,11 @@ export abstract class RecordCommand<T extends typeof Command> extends Authentica
     return [flags.auth ? ` --auth ${flags.auth}` : '', flags['cred-store'] ? ' --cred-store' : ''].join('')
   }
 
+  /** To stderr, also with --json, which silences warn and logToStderr: what the caller has to know about a change. */
+  protected note(line: string): void {
+    console.error(line)
+  }
+
   protected print(...lines: string[]): void {
     if (!this.jsonEnabled()) for (const line of lines) this.log(line)
   }

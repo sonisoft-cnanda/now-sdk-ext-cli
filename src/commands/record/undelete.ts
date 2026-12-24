@@ -40,7 +40,8 @@ Needs the admin role. A restore is an insert, so business rules run.`
         return plan
       }
 
-      const result = await this.change(() => manager.undeleteWithRelated(plan, {timeoutMs}))
+      const result = await this.change(() => cancelOnInterrupt(line => this.note(line), signal => manager.undeleteWithRelated(plan, {signal, timeoutMs}),
+        'no longer following the restore, which carries on on the instance'))
       this.print('Restored, with everything recorded; read back.')
       return result
     }
@@ -50,7 +51,7 @@ Needs the admin role. A restore is an insert, so business rules run.`
       return entry
     }
 
-    const result = await this.change(() => cancelOnInterrupt(line => this.logToStderr(line), signal => manager.undelete(entry, {signal, timeoutMs}), 'the restore'))
+    const result = await this.change(() => cancelOnInterrupt(line => this.note(line), signal => manager.undelete(entry, {signal, timeoutMs}), 'cancelling the restore on the instance'))
     this.print('Restored; read back. Attachments and related records were not restored.')
     return result
   }

@@ -35,7 +35,7 @@ PARTIAL in the output means that something was not searched: then "none found" d
     const result = await cancelOnInterrupt(line => this.logToStderr(line), signal => new ReferenceFinder(this.instance).findReferences({
       includeLarge: flags['include-large'], limit: flags.limit, maxCounts: flags['max-counts'], planOnly: flags.plan, scripts: flags.scripts, signal,
       sysId: flags['sys-id'], table: flags.table, where: flags.where,
-    }), 'the search')
+    }), 'stopping the search')
     const {counted, partial, record, records, sources, stopped, total} = result
     this.print(`${clean(record.table)} ${clean(record.label)} (${record.sysId})`)
     if (flags.plan) {
@@ -47,7 +47,7 @@ PARTIAL in the output means that something was not searched: then "none found" d
     for (const entry of records) this.print(`  ${clean(entry.table)}  ${clean(entry.label)}  (${entry.sysId})  via ${entry.via.join(', ')}`)
     for (const source of sources) {
       const listed = records.filter(entry => entry.via.some(via => via.startsWith(`${source.table}.`))).length
-      if (source.count && source.count > listed) this.print(`  ${source.table}: ${source.count} in all, ${listed} shown`)
+      if (source.count && source.count > listed) this.print(`  ${source.table}: ${source.count} in all, ${listed} shown${source.reason ? ` (${clean(source.reason)})` : ''}`)
     }
 
     if (partial) {

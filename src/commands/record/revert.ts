@@ -26,20 +26,20 @@ A warning names fields that something changed without a version; the revert over
   public async run(): Promise<RevertPlan | RevertResult> {
     const {flags} = this
     this.requireSysId(flags['sys-id'])
-    if (flags.to !== undefined && !SYS_ID.test(flags.to) && !/^[1-9]\d{0,2}$/.test(flags.to)) throw new Errors.CLIError('--to must be a version number or a sys_id. Nothing was sent.', {exit: 2})
+    if (flags.to !== undefined && !SYS_ID.test(flags.to) && !(/^[1-9]\d{0,2}$/.test(flags.to) && Number(flags.to) <= 200)) throw new Errors.CLIError('--to must be a version number from 1 to 200, or a sys_id. Nothing was sent.', {exit: 2})
     const to = flags.to === undefined ? undefined : SYS_ID.test(flags.to) ? flags.to : Number(flags.to)
     const manager = new RecordVersionManager(this.instance)
     const plan = await manager.planRevert(flags.table, flags['sys-id'], to)
-    this.print(`${clean(plan.record.label)} (${plan.record.updateName})`, `In use: ${versionLine(plan.from)}`, `Target: ${versionLine(plan.to)}`, 'Changes, from the one in use to the target:', ...changeLines(plan.changes))
-    if (plan.drift.length > 0) this.warn(`Changed without a version, and overwritten by the revert: ${plan.drift.join(', ')}`)
+    this.print(`${clean(plan.record.label)} (${plan.record.updateName})`, `In use: ${versionLine(plan.from)}`, `Target: ${versionLine(plan.to)}`, 'Changes, from the one in use to the target:', ...changeLines(plan.changes), ...plan.notes)
+    if (plan.drift.length > 0) this.note(`WARNING: changed without a version, and overwritten by the revert: ${plan.drift.join(', ')}`)
     if (!flags.yes) {
-      this.print(...plan.notes, 'Preview only; nothing was changed. Add --yes to revert.')
+      this.print('Preview only; nothing was changed. Add --yes to revert.')
       return plan
     }
 
     let result: RevertResult
     try {
-      result = await this.change(() => cancelOnInterrupt(line => this.logToStderr(line), signal => manager.applyRevert(plan, {signal, timeoutMs: flags.timeout! * 1000}), 'the revert'))
+      result = await this.change(() => cancelOnInterrupt(line => this.note(line), signal => manager.applyRevert(plan, {signal, timeoutMs: flags.timeout! * 1000}), 'cancelling the revert on the instance'))
     } catch (error) {
       if (!isRecordRevertError(error)) throw error
       throw new Errors.CLIError(error.message, {code: error.reason, exit: 1, suggestions: [`See its versions: nex record versions -t ${plan.record.table} -s ${plan.record.sysId}${this.connection()}`]})
@@ -47,8 +47,8 @@ A warning names fields that something changed without a version; the revert over
 
     this.print(`Reverted; read back. New version ${result.newVersion}, captured in your current update set.`)
     if (result.record.sysId !== flags['sys-id']) this.print(`The record now has the sys_id ${result.record.sysId}.`)
-    if (result.unverified.length > 0) this.warn(`Not readable, so not checked: ${result.unverified.join(', ')}`)
-    if (result.executionId) this.logToStderr(`Undo: nex exec rollback ${result.executionId}${this.connection()}`)
+    if (result.unverified.length > 0) this.note(`Not readable, so not checked: ${result.unverified.join(', ')}`)
+    if (result.executionId) this.note(`Undo: nex exec rollback ${result.executionId}${this.connection()}`)
     return result
   }
 }

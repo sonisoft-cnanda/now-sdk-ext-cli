@@ -1108,7 +1108,7 @@ nex query syslog -q "level=error" -l 20 --auth dev
 
 ### Record
 
-Look before you delete, and get back what was lost. All take `-t <table> -s <sys_id>`, `--json`, and only read unless `--yes` is given.
+Look before you delete, and get back what was lost. The `nex record` commands take `-t <table> -s <sys_id>` and `--json`, and change nothing without `--yes`. `--preview-cascade` creates and removes a preview job, so it needs write permission.
 
 ```bash
 nex bulk delete -t incident -q "active=false" --preview-cascade --auth dev   # dry run, with what the delete takes with it

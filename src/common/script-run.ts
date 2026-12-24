@@ -38,11 +38,11 @@ export function stoppedError(error: ScriptStoppedError, connection: string): Err
  * Run `operation` with a signal that the first Ctrl-C (or SIGTERM) aborts, so the script is cancelled on the instance
  * instead of being left running. A second one ends nex at once.
  */
-export async function cancelOnInterrupt<T>(log: (line: string) => void, operation: (signal: AbortSignal) => Promise<T>, what = 'the script'): Promise<T> {
+export async function cancelOnInterrupt<T>(log: (line: string) => void, operation: (signal: AbortSignal) => Promise<T>, doing = 'cancelling the script on the instance'): Promise<T> {
   const controller = new AbortController()
   const guard = interruptGuard(log, () => {
     if (controller.signal.aborted) process.exit(130) // eslint-disable-line n/no-process-exit, unicorn/no-process-exit
-    log(`Interrupted: cancelling ${what} on the instance (Ctrl-C again to quit without waiting).`)
+    log(`Interrupted: ${doing} (Ctrl-C again to quit without waiting).`)
     controller.abort()
   })
   try {

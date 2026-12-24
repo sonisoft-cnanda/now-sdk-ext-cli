@@ -80,17 +80,31 @@ describe('nex record undelete', () => {
     expect((await cli(RecordUndelete, [...TARGET, '--yes'])).stdout).toContain('Restored; read back')
     expect(undelete).toHaveBeenCalledWith(entry, {signal: expect.any(AbortSignal), timeoutMs: 240_000})
     expect((await cli(RecordUndelete, [...TARGET, '--yes', '--with-related', '--timeout', '60'])).stdout).toContain('with everything recorded')
-    expect(related).toHaveBeenCalledWith(plan, {timeoutMs: 60_000})
+    expect(related).toHaveBeenCalledWith(plan, {signal: expect.any(AbortSignal), timeoutMs: 60_000})
   })
   it('a stopped or unknown restore says what to do, with exit code 1', async () => {
     undelete.mockRejectedValue(new ScriptStoppedError({cancel: {message: 'm', status: 'not_confirmed'}, reason: 'timeout', timeoutMs: 1000}) as never)
     const stopped = await cli(RecordUndelete, [...TARGET, '--yes'])
     expect(stopped.error?.message).toContain('may still be running')
     expect(exitOf(stopped.error)).toBe(1)
-    related.mockRejectedValue(new RollbackOutcomeUnknownError({checkSysId: OTHER, checkTable: 'sys_delete_recovery', problem: 'Lost.'}) as never)
-    const unknown = await cli(RecordUndelete, [...TARGET, '--yes', '--with-related'])
-    expect(unknown.error?.message).toContain('sys_delete_recovery')
-    expect(unknown.stdout).not.toContain('Restored')
+    for (const [spied, extra] of [[undelete, []], [related, ['--with-related']]] as const) {
+      spied.mockRejectedValue(new RollbackOutcomeUnknownError({checkSysId: OTHER, checkTable: 'sys_delete_recovery', problem: 'Lost.'}) as never)
+      const unknown = await cli(RecordUndelete, [...TARGET, '--yes', ...extra])
+      expect(unknown.error?.message).toContain('sys_delete_recovery')
+      expect((unknown.error as unknown as {code: string}).code).toBe('outcome_unknown')
+      expect(exitOf(unknown.error)).toBe(1)
+      expect(unknown.stdout).not.toContain('Restored')
+    }
+  })
+  it('Ctrl-C stops following a restore with related records, says that it carries on, and reports the outcome', async () => {
+    related.mockImplementation((async (_plan: unknown, {signal}: {signal: AbortSignal}) => {
+      setTimeout(() => process.emit('SIGINT'), 10)
+      await new Promise<void>(resolve => { signal.addEventListener('abort', () => resolve()) })
+      throw new RollbackOutcomeUnknownError({checkSysId: OTHER, checkTable: 'sys_delete_recovery', problem: 'Stopped following it.'})
+    }) as never)
+    const {error, stderr} = await cli(RecordUndelete, [...TARGET, '--yes', '--with-related'])
+    expect(stderr).toContain('no longer following the restore, which carries on')
+    expect((error as unknown as {code: string}).code).toBe('outcome_unknown')
   })
   it('refuses a malformed id before any request', async () => {
     expect(exitOf((await cli(RecordUndelete, ['-t', 'incident', '-s', 'x'])).error)).toBe(2)
@@ -165,6 +179,12 @@ describe('nex record revert', () => {
     expect(stderr).toContain('not checked: sys_script.secret')
     expect(stderr).toContain(`Undo: nex exec rollback ${RUN}`)
   })
+  it('--json keeps stdout to the result, and still warns and says how to undo it', async () => {
+    const {stderr, stdout} = await cli(RecordRevert, [...TARGET, '--to', '2', '--yes', '--json'])
+    expect(JSON.parse(stdout)).toMatchObject({reverted: true})
+    expect(stderr).toContain('overwritten by the revert: active')
+    expect(stderr).toContain(`Undo: nex exec rollback ${RUN}`)
+  })
   it('an unknown outcome is an error with its reason, and a bad --to is refused first', async () => {
     apply.mockRejectedValue(new RecordRevertError('outcome_unknown', 'It ran.', {executionId: RUN}) as never)
     const {error, stdout} = await cli(RecordRevert, [...TARGET, '--to', '2', '--yes'])
@@ -172,7 +192,7 @@ describe('nex record revert', () => {
     expect((error as unknown as {code: string}).code).toBe('outcome_unknown')
     expect(stdout).not.toContain('Reverted')
     planned.mockClear()
-    for (const to of ['0', 'x', '1000']) expect(exitOf((await cli(RecordRevert, [...TARGET, '--to', to])).error)).toBe(2)
+    for (const to of ['0', 'x', '201']) expect(exitOf((await cli(RecordRevert, [...TARGET, '--to', to])).error)).toBe(2)
     expect(planned).not.toHaveBeenCalled()
   })
 })
