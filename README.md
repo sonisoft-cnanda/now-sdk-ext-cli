@@ -355,6 +355,9 @@ Execute JavaScript on ServiceNow instances - now with three powerful modes!
 #### Mode 1: Execute Script Files
 ```bash
 nex exec global ./cleanup.js --auth dev
+nex exec global ./cleanup.js --rollback --timeout 60 --auth dev   # recorded, and cancelled on the instance after a minute
+nex exec rollback <execution> --auth dev                          # preview the undo; add --yes to do it
+nex exec fix-script "Backfill groups" --auth dev                  # preview a stored fix script; add --yes to run it
 nex exec x_my_app ./app-config.js --auth dev
 ```
 
