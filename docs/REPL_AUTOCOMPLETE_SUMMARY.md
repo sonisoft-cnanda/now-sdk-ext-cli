@@ -205,12 +205,12 @@ Both features support:
 ### REPL
 - ✅ Same permissions as Scripts - Background
 - ✅ Scope-aware execution
-- ✅ Credentials from secure keychain
+- ✅ Credentials from the configured `nex` store
 - ✅ No credential storage
 - ⚠️ Full GlideSystem API access (use carefully!)
 
 ### Autocomplete
-- ✅ Credentials from secure keychain
+- ✅ Credentials from the configured `nex` store
 - ✅ No credential caching
 - ✅ HTTPS connections
 - ✅ Silent failure (no error exposure)

@@ -32,7 +32,8 @@ SSH sessions, systemd units, CI and autonomous agents work the same way as a
 terminal. Many concurrent agents can share the store, and expired OAuth tokens
 are renewed without a browser.
 
-Adding an OAuth alias opens a browser, so do it once from an interactive session.
+Adding an OAuth alias prints a sign-in URL and asks for the code that ServiceNow shows
+afterwards. It needs a terminal, so have the user do it once.
 Import from a session that can read the SDK store. For SDK 4.13 or earlier, use
 `nex auth import --from keyring`.
 
@@ -443,8 +444,8 @@ nex auth list --json
 
 #### `nex auth doctor`
 
-Diagnose credential storage: whether the SDK shim is active, which backend is in
-use, and what is stored. **Run this first when a command reports missing
+Diagnose credential storage: whether connections use the bundled or the SDK
+store, which backend is in use, and what is stored. **Run this first when a command reports missing
 credentials** — it distinguishes "no credentials" from "credentials unreadable",
 which every other error conflates.
 

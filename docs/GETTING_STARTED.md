@@ -16,17 +16,13 @@ This guide will help you get started with `now-sdk-ext-cli` (command: `nex`) and
 
 Before installing `now-sdk-ext-cli`, ensure you have:
 
-1. **Node.js 18.0.0 or higher** (Node.js 22.x LTS recommended)
-   ```bash
-   node --version
-   ```
+**Node.js 26.0.0 or higher**
 
-2. **ServiceNow SDK CLI** (for credential management)
-   ```bash
-   npm install @servicenow/sdk
-   ```
-   
-   You can use the SDK locally with `npx now-sdk` or install it globally with `-g` flag.
+```bash
+node --version
+```
+
+The ServiceNow SDK libraries that `nex` needs are installed with it.
 
 ### Install now-sdk-ext-cli
 

@@ -168,7 +168,7 @@ nex auth list
 nex health check --auth dev
 ```
 
-Omit `--auth` to use the stored default. Adding an alias makes it the default.
+Omit `--auth` to use the bundled store's default alias. Adding an alias makes it the default.
 Run `nex auth use <alias>` to change it.
 
 For basic auth, use `--type basic` and follow the prompts. In an automated job,

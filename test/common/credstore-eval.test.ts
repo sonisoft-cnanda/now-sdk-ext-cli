@@ -132,6 +132,46 @@ describe('credential-store tooling eval', () => {
     expect(result.stdout + result.stderr).not.toContain(SECRET)
   })
 
+  it.each([['list'], ['use', 'eval-alias'], ['delete', 'eval-alias']])(
+    'auth %s says how to choose a backend when the default one cannot read the store', async (...command) => {
+      const env = isolatedEnv()
+      writeFixture(storePath)
+
+      const result = await nex(['auth', ...command], {...env, SN_CRED_STORE: 'systemd-creds'})
+
+      expect(result.exitCode).not.toBe(0)
+      expect(result.stderr.replaceAll(/\s+/g, ' ')).toContain('nex auth backend --set file')
+      expect(result.stdout + result.stderr).not.toContain(SECRET)
+    })
+
+  it('does not suggest another backend for a corrupt store', async () => {
+    const env = isolatedEnv()
+    fs.writeFileSync(storePath, '{not valid json', {mode: 0o600})
+
+    const result = await nex(['auth', 'list'], env)
+
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr).toContain('Preserve the store')
+    expect(result.stderr).not.toContain('--set file')
+  })
+
+  // A global install starts through a symlink outside the package. No D-Bus: this never reaches a real keyring.
+  const onLinux = process.platform === 'linux' ? it : it.skip
+  onLinux('auth import finds the bundled keyring module when started through a symlink', async () => {
+    const env = isolatedEnv()
+    const launcher = path.join(runDir, 'nex')
+    fs.symlinkSync(RUN, launcher)
+
+    const child = await execFileAsync(process.execPath, [launcher, 'auth', 'import', '--from', 'keyring', '--dry-run'], {
+      cwd: runDir,
+      env: cleanChildEnv({...env, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent'}),
+      timeout: 60_000,
+    }).catch((error: unknown) => error as {stderr: string; stdout: string})
+
+    expect(child.stdout + child.stderr).toMatch(/keyring/i)
+    expect(child.stdout + child.stderr).not.toContain('could not load @napi-rs/keyring')
+  })
+
   it('fails closed with remediation when the isolated store is corrupt', async () => {
     const env = isolatedEnv()
     fs.writeFileSync(storePath, '{not valid json', {mode: 0o600})

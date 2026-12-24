@@ -1,11 +1,11 @@
-import {Command} from '@oclif/core'
 import {listAliases} from '@sonisoft/sn-credstore'
 
 import {credStoreFlag} from '../../common/cred-store-flag.js'
 import {clientCredentialStatus, usesNativeCredentials} from '../../common/credential-mode.js'
+import {CredentialStoreCommand} from '../../common/credential-store-cli.js'
 import {formatCredentialList} from '../../services/credential-display.service.js'
 
-export class AuthList extends Command {
+export class AuthList extends CredentialStoreCommand {
   static description = 'List aliases in the bundled store and the environment OAuth client, if configured.'
   static enableJsonFlag = true
   static examples = [

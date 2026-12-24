@@ -1,7 +1,7 @@
 import {Flags} from '@oclif/core'
 
 import {credStoreFlag} from '../../common/cred-store-flag.js'
-import {CredentialStoreCommand} from '../../common/credential-store-cli.js'
+import {chooseBackend, CredentialStoreCommand} from '../../common/credential-store-cli.js'
 
 export default class AuthBackend extends CredentialStoreCommand {
   static description = 'Show the bundled credential store backend and probe available alternatives.'
@@ -15,6 +15,11 @@ export default class AuthBackend extends CredentialStoreCommand {
 
   async run(): Promise<void> {
     const {flags} = await this.parse(AuthBackend)
-    await this.runCredentialCommand('runCredstoreCli', ['backend', ...(flags.set ? ['--set', flags.set] : [])])
+    try {
+      await this.runCredentialCommand('runCredstoreCli', ['backend', ...(flags.set ? ['--set', flags.set] : [])])
+    } catch (error) {
+      if (!flags.set) this.logToStderr(chooseBackend)
+      throw error
+    }
   }
 }
