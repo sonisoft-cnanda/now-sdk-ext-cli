@@ -58,15 +58,19 @@ export async function readJsonObject(path: string, label = '--file'): Promise<Re
   return value as Record<string, unknown>
 }
 
+/** A field map saved as one string (`user_password=[redacted]^name=...`) with a masked field. */
+const MASKED_FIELD = /(?:^|\^)[A-Za-z_][\w.]*=\[redacted](?=\^|$)/
+
 /**
  * Refuse a document that still holds a `[redacted]` placeholder (nex flow export and the MCP tools write them for
- * values that may be credentials): it would be saved in place of the real value.
+ * values that may be credentials): it would be saved in place of the real value. Other text that merely mentions
+ * the word, such as a script, is the flow's own content and is accepted.
  */
 export function assertNoPlaceholders(document: unknown, label = '--file'): void {
   const pending: Array<{path: string; value: unknown}> = [{path: '', value: document}]
   while (pending.length > 0) {
     const {path, value} = pending.pop()!
-    if (value === REDACTED) {
+    if (value === REDACTED || (typeof value === 'string' && MASKED_FIELD.test(value))) {
       throw new Errors.CLIError(`The ${label} document still has the placeholder ${REDACTED} at ${path.slice(1)}; nothing was sent.`, {
         code: 'redacted_placeholder', exit: 1, suggestions: ['Put the real value there, or remove the entry (an update keeps what the manifest leaves out).'],
       })

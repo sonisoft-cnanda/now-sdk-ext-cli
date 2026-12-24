@@ -3,7 +3,7 @@
 `nex flow create`, `update`, `export`, `publish`, `health`, `why`, `runs`, `report`, `test-record`, `settings`,
 `copy-verified`, `unlock`, `delete` and `nex flow action-type …` author and manage Flow Designer flows,
 subflows and custom actions. They call the same endpoints Workflow Studio uses while you edit, and core
-(`@sonisoft/now-sdk-ext-core`, from 6.20.0) reads back the writes it can prove (see below for which; custom-action
+(`@sonisoft/now-sdk-ext-core`, from 6.23.1) reads back the writes it can prove (see below for which; custom-action
 activation is the exception). The manifest format, the
 data pills and what has been verified on a live instance are described in core's guide, `docs/FlowAuthoring.md`.
 

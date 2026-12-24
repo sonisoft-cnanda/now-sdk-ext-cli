@@ -3,7 +3,7 @@ import {captureOutput} from '@oclif/test'
 import {
   ActionDesignError, ActionDesigner, exportDefinitionToManifest, FlowAuthoringManager, FlowCaptureVerifier, FlowCopier, FlowExecutionReporter,
   FlowExecutionSettings, FlowHealth, FlowManifestExporter, FlowManifestUpdater, FlowPublisher, FlowRecordTester, FlowRemover,
-  FlowSafeEdit, FlowUpdateError, FlowUpdater, FlowWhy, refusalFor, ServiceNowInstance,
+  FlowSafeEdit, FlowUpdateError, FlowUpdater, FlowWhy, planFlowUpdate, refusalFor, ServiceNowInstance,
 } from '@sonisoft/now-sdk-ext-core'
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -29,7 +29,7 @@ import FlowUnlock from '../../../src/commands/flow/unlock.js'
 import FlowUpdate from '../../../src/commands/flow/update.js'
 import FlowWhyCommand from '../../../src/commands/flow/why.js'
 import {AuthenticatedCommand} from '../../../src/common/authenticated-command.js'
-import {isExportResult, parseRecordRef, readJsonObject, slim} from '../../../src/common/flow-authoring-command.js'
+import {assertNoPlaceholders, isExportResult, parseRecordRef, readJsonObject, slim} from '../../../src/common/flow-authoring-command.js'
 import {FlowAuthoringDisplayService, projectFlowAuthoringError} from '../../../src/services/flow-authoring-display.service.js'
 
 const FLOW = 'f'.repeat(32)
@@ -113,6 +113,23 @@ describe('shared helpers', () => {
     await expect(readJsonObject(await file('b.json', '[1]'))).rejects.toThrow(/must be a JSON object/)
     await expect(readJsonObject(await file('c.json', 'name: x'))).rejects.toThrow(/not valid JSON/)
     await expect(readJsonObject(join(dir, 'missing.json'))).rejects.toThrow(/Cannot read/)
+  })
+
+  it('refuses a placeholder that is a whole value or a field of an encoded field map, not other text', () => {
+    for (const value of ['[redacted]', 'user_password=[redacted]^name=Bob^EQ', 'nameLIKEa^api_token=[redacted]']) {
+      expect(() => assertNoPlaceholders({actions: [{inputs: {values: value}}]})).toThrow('actions.0.inputs.values')
+    }
+
+    for (const value of ['gs.info("[redacted]")', 'name=[redacted] text', '', null]) {
+      expect(() => assertNoPlaceholders({actions: [{inputs: {values: value}}]})).not.toThrow()
+    }
+  })
+
+  it('an export whose encoded field map cannot be decoded is still masked, and refused on resubmission', () => {
+    const {manifest} = exportDefinitionToManifest({actionInstances: [{actionTypeSysId: ACTION, inputs: [{name: 'values', parameter: {type: 'template_value'},
+      value: {value: 'name=Bob^user_password=sentinel-t1^name=Al'}}], order: 1}], name: 'P1', triggerInstances: [], type: 'flow'}, {}, {maskSensitive: true})
+    expect(manifest.actions?.[0].inputs).toEqual({values: 'name=Bob^user_password=[redacted]^name=Al'})
+    expect(() => assertNoPlaceholders(manifest)).toThrow(/placeholder/)
   })
 
   it('parses <table>:<record>, keeping colons in the record', () => {
@@ -200,6 +217,19 @@ describe('nex flow update', () => {
     expect(update).toHaveBeenCalledWith('P1 note', {trigger: {condition: 'priority=2'}}, {allowPublished: true, preview: true})
     expect(resolve).not.toHaveBeenCalled()
     expect(stdout.trim().split('\n').at(-1)).toBe('Preview only; nothing written.')
+  })
+
+  it('masks a changed field map with a credential field, planned by the real planner, in text and --json', async () => {
+    const saved = {actionInstances: [{actionType: {name: 'Create Record'}, actionTypeSysId: ACTION, id: OTHER, inputs: [{name: 'values', parameter: {type: 'template_value'},
+      value: 'name=Bob^user_password=sentinel-p1'}], order: '1', uiUniqueIdentifier: 'ui-1'}], id: FLOW, name: 'P1', scope: 'global', triggerInstances: [], type: 'flow'}
+    const plan = await planFlowUpdate(saved, {actions: [{inputs: {values: {name: 'Al', user_password: 'sentinel-p2'}}, order: 1}]})
+    jest.spyOn(FlowManifestUpdater.prototype, 'updateFlowFromManifest').mockResolvedValue(updateResult({changes: plan.changes, plan, preview: true}) as never)
+    const path = await file('values.json', {actions: []})
+    for (const extra of [[], ['--json'], ['--json', '--full']]) {
+      const {stderr, stdout} = await cli(FlowUpdate, ['--flow', FLOW, '--file', path, '--preview', ...extra])
+      expect(stdout + stderr).not.toContain('sentinel-p')
+      expect(stdout).toContain('[redacted]')
+    }
   })
 
   it('prints one line per change, the kept steps, version, lock and capture', async () => {
@@ -581,6 +611,17 @@ describe('nex flow test-record', () => {
     expect(text.stdout).toContain('output api_key: "[hidden: --inputs value]"')
     expect(text.stdout).toContain('Error: Subflow test dispatch failed: bad key [hidden: --inputs value]')
     expect(process.exitCode).toBe(1)
+  })
+
+  it('masks a subflow output core marked sensitive by its declared type, in text and --json', async () => {
+    jest.spyOn(FlowRecordTester.prototype, 'testSubflow').mockResolvedValue({dispatched: true, outputs: {note: {value: 'fine'}, pin: {displayValue: 'sentinel-o1', value: 'sentinel-o1'}},
+      passed: true, sensitiveOutputs: ['pin'], status: 'completed', success: true})
+    for (const extra of [[], ['--json']]) {
+      const {stderr, stdout} = await cli(FlowTestRecord, ['--flow', FLOW, '--inputs', '{"a":1}', ...extra])
+      expect(stdout + stderr).not.toContain('sentinel-o1')
+      expect(stdout).toContain('[redacted]')
+      expect(stdout).toContain('fine')
+    }
   })
 
   it('hideTestInputs keeps an output key named __proto__ as an ordinary key', async () => {
