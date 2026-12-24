@@ -146,7 +146,9 @@ Every command at a glance:
 | `nex bulk delete` | Bulk delete records matching a query (dry-run by default) |
 | `nex bulk update` | Bulk update records matching a query (dry-run by default) |
 | **Exec** | |
-| `nex exec` | Execute JavaScript on an instance (file or REPL mode) |
+| `nex exec` | Execute JavaScript on an instance (file or REPL mode); `--rollback` records it so it can be undone, `--timeout` cancels it on the instance |
+| `nex exec rollback` | Preview, or with `--yes` undo, a recorded run |
+| `nex exec fix-script` | Preview, or with `--yes` run, a stored fix script |
 | **Flow** | |
 | `nex flow run` | Execute a published flow by scoped name |
 | `nex flow subflow` | Execute a published subflow by scoped name |
@@ -684,6 +686,21 @@ To use a store app's API, run in `global` and call it fully qualified (`x_acme_u
 ### Flow
 
 Execute and manage Flow Designer flows, subflows, and actions. This is the most comprehensive topic, covering the full flow development lifecycle, including step-by-step debugging (`nex flow debug`).
+
+**A script that changes records**: record it, and undo it if it was wrong.
+
+```bash
+nex exec global ./fix.js --rollback --timeout 60 --auth dev   # stderr: Execution: <id>, Undo: nex exec rollback <id> ...
+nex exec rollback <id> --auth dev                             # what would be reverted; changes nothing
+nex exec rollback <id> --yes --auth dev                       # inserts deleted, updates restored, deletes brought back
+nex exec fix-script "Backfill groups" --auth dev              # shows the stored script; --yes runs it
+```
+
+- stdout has the script's output as plain lines; the execution id and hints go to stderr. Exit code 1 when the script
+  fails, does not compile or is stopped.
+- Ctrl-C and `--timeout` cancel the script on the instance. If the message says it may still be running, do not run it
+  again: look for it with `nex transaction list`.
+- If a rollback's outcome is unknown, check the record it names. Do not start it again to find out.
 
 #### `nex flow run`
 
