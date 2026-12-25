@@ -67,6 +67,7 @@ const LINES = ['*** Script: Open incidents: 42', '*** Script: Done']
 const executed: BackgroundScriptExecutionResult = {
   affectedRecords: '',
   consoleResult: LINES,
+  output: LINES,
   raw: '<HTML><BODY><PRE>*** Script: Open incidents: 42<BR/>*** Script: Done<BR/></PRE></BODY></HTML>',
   rawResult: '*** Script: Open incidents: 42\n*** Script: Done\n',
   result: '*** Script: Open incidents: 42\n*** Script: Done\n',
@@ -104,7 +105,7 @@ describe('exec - a script file: stdout is the output of the script', () => {
     expect(error).toBeUndefined()
     // What `> report.txt` captures.
     expect(stdout).toEqual(LINES)
-    expect(mockExecuteScript).toHaveBeenCalledWith('gs.print("Open incidents: " + {count});', 'global', expect.anything())
+    expect(mockExecuteScript).toHaveBeenCalledWith('gs.print("Open incidents: " + {count});', 'global', expect.anything(), expect.anything())
   })
 
   it('puts the progress lines on stderr, once each', async () => {
@@ -127,7 +128,7 @@ describe('exec - a script file: stdout is the output of the script', () => {
     expect(error).toBeUndefined()
     expect(stderr).toEqual([`Executing script from file: ${scriptFile}`, 'Scope: x_my_app', 'Params: {"count":"42"}'])
     expect(stdout).toEqual(LINES)
-    expect(mockExecuteScript).toHaveBeenCalledWith('gs.print("Open incidents: " + 42);', 'x_my_app', expect.anything())
+    expect(mockExecuteScript).toHaveBeenCalledWith('gs.print("Open incidents: " + 42);', 'x_my_app', expect.anything(), expect.anything())
   })
 
   it('leaves the progress lines out under --json, and prints the lines of the script as text', async () => {
