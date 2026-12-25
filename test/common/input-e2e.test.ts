@@ -91,6 +91,24 @@ maybe('the command line, before any credential', () => {
       expect(result.stderr).toContain('Use one or the other')
     })
 
+    it('nex table with a part that does not exist', async () => {
+      const result = await nex(['table', 'incident', '--show', 'rules'])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('"rules" is not a part of a table')
+      expect(result.stderr).not.toMatch(/credential/i)
+    })
+
+    it('a flag value its parser refuses, in text and in --json mode', async () => {
+      const text = await nex(['query', 'incident', '--limit', 'abc'])
+      expect(text.code).toBe(2)
+      // The terminal wraps the message, so it is compared without the line breaks and their margin.
+      expect(text.stderr.replaceAll(/\s*\n\s*›\s*/g, ' ')).toContain('The value of --limit was not accepted. Expected an integer but received: abc')
+      expect(text.stderr).toContain('Usage: nex query')
+      const json = await nex(['query', 'incident', '--limit', 'abc', '--json'])
+      expect(json.code).toBe(2)
+      expect(JSON.parse(json.stdout).error.message).toContain('The value of --limit was not accepted')
+    })
+
     it.each([
       [['flow', 'debug', 'run', '--flow', 'x.y', '--inputs', '{}'], '--break is required'],
       [['flow', 'debug', 'run', '--flow', 'x.y', '--break', '3', '--inputs', '{bad'], '--inputs is not valid JSON'],
@@ -118,24 +136,6 @@ maybe('the command line, before any credential', () => {
       const json = await nex([...argv, '--json'])
       expect(json.code).toBe(2)
       expect(JSON.parse(json.stdout).error.oclif.exit).toBe(2)
-    })
-
-    it('nex table with a part that does not exist', async () => {
-      const result = await nex(['table', 'incident', '--show', 'rules'])
-      expect(result.code).toBe(2)
-      expect(result.stderr).toContain('"rules" is not a part of a table')
-      expect(result.stderr).not.toMatch(/credential/i)
-    })
-
-    it('a flag value its parser refuses, in text and in --json mode', async () => {
-      const text = await nex(['query', 'incident', '--limit', 'abc'])
-      expect(text.code).toBe(2)
-      // The terminal wraps the message, so it is compared without the line breaks and their margin.
-      expect(text.stderr.replaceAll(/\s*\n\s*›\s*/g, ' ')).toContain('The value of --limit was not accepted. Expected an integer but received: abc')
-      expect(text.stderr).toContain('Usage: nex query')
-      const json = await nex(['query', 'incident', '--limit', 'abc', '--json'])
-      expect(json.code).toBe(2)
-      expect(JSON.parse(json.stdout).error.message).toContain('The value of --limit was not accepted')
     })
 
     it('nex task assign with neither a user nor a group', async () => {

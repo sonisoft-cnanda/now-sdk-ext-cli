@@ -70,7 +70,7 @@ const REFUSAL_REMEDIATION: Record<string, string> = {
   column_has_choices: 'The column has {count} of its own (detail.records: the sys_choice rows of this table and column, in every language). The platform '
     + 'leaves them behind when it deletes the column, and once the column is gone they cannot be removed with nex: nex metadata choice remove '
     + 'refuses a column that does not exist. Remove them first, one value and one language at a time (nex metadata choice get {table} {column} '
-    + '--language <language> lists them; nex metadata choice remove --table {table} --column {column} --value <value> removes one), or pass '
+    + '--language <language> lists them; nex metadata choice remove --table {table} --column {column} --value <value> --language <language> --update-set <sys_id> --scope <scope> removes one), or pass '
     + '--acknowledge-orphan-choices to leave them behind.',
   column_has_data: 'Rows hold a value in this column (detail.records); removing it deletes those values here and wherever the DELETE is committed. '
     + 'Re-run with --acknowledge-data-loss only if that is intended.',

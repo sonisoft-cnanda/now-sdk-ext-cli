@@ -26,7 +26,7 @@ const entry = (alias: string, isDefault: boolean) => ({
 })
 
 async function nex(args: string[]): Promise<{code: number; stderr: string; stdout: string}> {
-  const env: NodeJS.ProcessEnv = {...process.env, SN_CRED_STORE: 'file', SN_CRED_STORE_PATH: store, SN_SDK_CREDENTIALS_DIR: path.join(home, 'sdk'), XDG_CONFIG_HOME: home}
+  const env: NodeJS.ProcessEnv = {...process.env, SN_CRED_STORE: 'file', SN_CRED_STORE_PATH: store, HOME: home, SN_SDK_CREDENTIALS_DIR: path.join(home, 'sdk'), XDG_CONFIG_HOME: home, XDG_STATE_HOME: path.join(home, 'state')}
   delete env.NODE_ENV
   for (const key of Object.keys(env)) if (key.startsWith('JEST_')) delete env[key]
   try {
@@ -44,12 +44,16 @@ const stored = (): string[] => Object.keys(JSON.parse(fs.readFileSync(store, 'ut
 const maybe = BUILT ? describe : describe.skip
 
 maybe('nex auth delete', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'nex-auth-delete-'))
     store = path.join(home, 'credentials.json')
     // A guard on the test itself: it must never be pointed at a store outside its own temporary directory.
     expect(store.startsWith(os.tmpdir())).toBe(true)
     fs.writeFileSync(store, serializeKeyStore({dev: entry('dev', true), qa: entry('qa', false)}), {mode: 0o600})
+    // And on the CLI: ask it which store it resolved, in the environment the delete will run in, before any delete.
+    // If the redirect ever stops working, every test here fails without touching the store of this machine.
+    const doctor = await nex(['auth', 'doctor', '--json'])
+    if (!doctor.stdout.includes(JSON.stringify(store).slice(1, -1))) throw new Error(`nex resolved another credential store than ${store}; nothing was deleted`)
   })
   afterEach(() => { fs.rmSync(home, {force: true, recursive: true}) })
 

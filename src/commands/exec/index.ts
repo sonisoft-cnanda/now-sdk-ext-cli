@@ -56,8 +56,8 @@ static description = 'Runs the script in Scripts - Background, in the scope give
     'Warning: the script runs with the rights of the calling user and can read, change and delete whatever that ' +
     'user can. --deny-execute and --read-only refuse it.\n\n' +
     'With a file, stdout carries the output lines of the script and nothing else, so it can be redirected or ' +
-    'piped. The progress lines (the file, the scope, and the parameters when --params is given) go to stderr, and ' +
-    '--json leaves them out. Output is text; there is no JSON document.';
+    'piped. The progress lines (the file, the scope, and the parameters when --params is given) go to stderr. ' +
+    'Output is text: there is no JSON document, and --json only leaves the progress lines out.';
 static examples = [
     {
       description: 'Execute a script file in global scope',
@@ -131,8 +131,8 @@ static guide: CommandGuide = {
       {command: 'aggregate count', for: 'counting records'},
       {command: 'behavior', for: 'business rules and policies on a table'},
       {command: 'bulk update', for: 'changing many records to the same values; it has a dry run'},
-      {command: 'record undelete', for: 'bringing back a deleted record; a script would create a new one with another sys_id'},
       {command: 'exec fix-script', for: 'a fix script that is stored on the instance: it runs in its own scope, as Run Fix Script does'},
+      {command: 'record undelete', for: 'bringing back a deleted record; a script would create a new one with another sys_id'},
     ],
   }
 static summary = 'Run a JavaScript file on the instance in Scripts - Background. The escape hatch.'

@@ -358,6 +358,20 @@ describe('workflow editing commands - Unit Tests', () => {
       expect(stdout).not.toContain('Activity updated')
     })
 
+    it('reads --vars-file once: a pipe has nothing left for a second read', async () => {
+      const file = join(mkdtempSync(join(tmpdir(), 'wf-vars-')), 'vars.json')
+      writeFileSync(file, '{"duration":"172800"}')
+      // What the second reader of a pipe would get: the file is empty once it has been read.
+      mockWm.updateActivity.mockResolvedValue({})
+      const parse = jest.spyOn(JSON, 'parse')
+      const { error } = await run(ActivityUpdate, ['-w', 'Laptop', '--activity', 'Approve', '--vars-file', file])
+      const reads = parse.mock.calls.filter(([text]) => text === '{"duration":"172800"}').length
+      parse.mockRestore()
+      expect(error).toBeUndefined()
+      expect(reads).toBe(1)
+      expect(mockWm.updateActivity).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ variables: { duration: '172800' } }))
+    })
+
     it('an activity update with a --vars-file that holds no variables is refused too', async () => {
       const file = join(mkdtempSync(join(tmpdir(), 'wf-vars-')), 'vars.json')
       writeFileSync(file, '{}')

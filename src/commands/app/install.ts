@@ -10,6 +10,8 @@ import { AppDisplayService, type BatchInstallDocument, type BatchPackage } from 
 
 /** The batch definition file, read and checked: where it is, and what it asks for. */
 interface BatchFile {
+  /** The file as it was read and checked: what is sent. */
+  definition: object;
   name: null | string;
   packages: BatchPackage[];
   path: string;
@@ -94,7 +96,8 @@ static summary = 'Install or upgrade several applications listed in a batch defi
 
       const appManager = new ApplicationManager(this.instance);
       // Resolves when the instance has finished the batch; a failed or timed-out batch throws.
-      await appManager.installBatch(batchFile.path);
+      // The definition that was checked, not the file again: it may have changed, or be a pipe.
+      await appManager.installBatchDefinition(batchFile.definition);
 
       const document: BatchInstallDocument = {
         definitionPath: batchFile.path,
@@ -156,6 +159,7 @@ static summary = 'Install or upgrade several applications listed in a batch defi
 
     const {name} = parsed as {name?: unknown};
     return {
+      definition: parsed as object,
       name: typeof name === 'string' && name !== '' ? name : null,
       packages: (packages as Array<Record<string, unknown>>).map(pkg => batchPackage(pkg)),
       path: resolved,

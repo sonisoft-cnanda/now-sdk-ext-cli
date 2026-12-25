@@ -2,7 +2,7 @@
 /* eslint-disable perfectionist/sort-objects */
  
 import {Args, Command, Errors, Flags} from '@oclif/core'
-import { EffectiveSchema, isTableReadError, Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core'
+import { EffectiveSchema, isPolicyRefusal, isTableReadError, Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
@@ -83,14 +83,22 @@ static summary = 'Show one column of a table: type, length, mandatory, read-only
       const column = effective.columns.find(candidate => candidate.name === flags.field);
       if (!column) {
         const close = nearest(flags.field, effective.columns.map(candidate => candidate.name), 3, 3);
-        this.error(`Table ${flags.table} has no column "${flags.field}", on itself or on the tables it extends.`, {
+        // A dictionary cut short, or partly refused, cannot show that a column does not exist.
+        const unread = effective.warnings.find(warning => warning.sourceTable === 'sys_dictionary');
+        this.error(unread
+          ? `No column "${flags.field}" among the columns of ${flags.table} that could be read; not all of them could: ${unread.message}`
+          : `Table ${flags.table} has no column "${flags.field}", on itself or on the tables it extends.`, {
           exit: 1,
           suggestions: [...(close.length > 0 ? [`Did you mean: ${close.join(', ')}`] : []), `All its columns: ${this.config.bin} schema ${flags.table}`],
         });
       }
 
       // Comments live on the dictionary entry of the defining table; the older reader still fetches them.
-      const entry = await schemaDiscovery.explainField(column.definedOn, flags.field).catch(() => {}) as undefined | {comments?: string; help?: string};
+      const warnings = effective.warnings.map(warning => warning.message);
+      const entry = await schemaDiscovery.explainField(column.definedOn, flags.field).catch((error: unknown) => {
+        if (isPolicyRefusal(error)) throw error;
+        warnings.push('The comments and the help text of the column could not be read.');
+      }) as undefined | {comments?: string; help?: string};
       const fieldInfo = {
         field: column.name,
         table: flags.table,
@@ -106,7 +114,9 @@ static summary = 'Show one column of a table: type, length, mandatory, read-only
         ...(column.overriddenOn ? {overriddenOn: column.overriddenOn} : {}),
         ...(column.hint ? {hint: column.hint} : {}),
         ...(entry?.comments ? {comments: entry.comments} : {}),
-        ...(column.choices ? {choices: column.choices.values ?? [], choicesFrom: column.choices.table} : {}),
+        ...(column.choices ? {choiceCount: column.choices.count, choices: column.choices.values ?? [], choicesFrom: column.choices.table} : {}),
+        // What could not be read changes the answer: an override that was not seen leaves the inherited setting.
+        ...(warnings.length > 0 ? {status: 'partial', warnings} : {}),
       };
 
       const lines = displayService.formatFieldExplanation(fieldInfo, (flags.json ?? false) ?? false);

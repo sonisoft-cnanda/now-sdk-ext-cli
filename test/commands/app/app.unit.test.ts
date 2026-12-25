@@ -18,11 +18,11 @@ const getCompanyApplications = jest.fn<() => Promise<CompanyApplicationsResponse
 const getCompanyApplicationByScope = jest.fn<(scope: string) => Promise<CompanyApplication | null>>()
 const installFromAppRepo = jest.fn<(request: AppRepoInstallRequest) => Promise<AppRepoInstallResponse>>()
 const installFromAppRepoAndWait = jest.fn<(request: AppRepoInstallRequest, poll?: number, timeout?: number) => Promise<AppRepoOperationResult>>()
-const installBatch = jest.fn<(definitionPath: string) => Promise<boolean>>()
+const installBatch = jest.fn<(definition: object) => Promise<boolean>>()
 const changeApplication = jest.fn<() => Promise<boolean>>()
 const uninstall = jest.fn<() => Promise<boolean>>()
 const Application = jest.fn().mockImplementation(() => ({ changeApplication, uninstall }))
-const ApplicationManager = jest.fn().mockImplementation(() => ({ installBatch }))
+const ApplicationManager = jest.fn().mockImplementation(() => ({ installBatchDefinition: installBatch }))
 
 jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
   Application,
@@ -280,7 +280,7 @@ describe('nex app install', () => {
     const { error, stdout } = await run(Install, ['--definitionPath', file])
     expect(error).toBeUndefined()
     expect(installBatch).toHaveBeenCalledTimes(1)
-    expect(installBatch).toHaveBeenCalledWith(file)
+    expect(installBatch).toHaveBeenCalledWith(JSON.parse(fs.readFileSync(file, 'utf8')))
     // The packages, not the literal "true" it used to print.
     expect(stdout.split('\n')).toEqual([
       'App Install Command Executed.',
@@ -298,7 +298,7 @@ describe('nex app install', () => {
     const file = definition(BATCH)
     const { error } = await run(Install, ['--batch', '--definitionPath', path.relative(process.cwd(), file)])
     expect(error).toBeUndefined()
-    expect(installBatch).toHaveBeenCalledWith(file)
+    expect(installBatch).toHaveBeenCalledWith(JSON.parse(fs.readFileSync(file, 'utf8')))
   })
 
   it('--json puts one JSON document on stdout: the packages that were installed or upgraded', async () => {
