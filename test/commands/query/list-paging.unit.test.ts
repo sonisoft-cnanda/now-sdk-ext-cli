@@ -112,10 +112,10 @@ describe('nex query app says whether more applications match', () => {
   it('a short page whose total says more exist: goes by the total, not by the number of rows', async () => {
     page(apps(15), 40)
     const { text } = await run(QueryApp, ['--search', 'IT'])
-    expect(text).toContain('25 more of 40 matching applications are not on this page. Next page: nex query app --search IT --limit 20 --offset 15')
+    expect(text).toContain('20 more of 40 matching applications are not on this page. Next page: nex query app --search IT --limit 20 --offset 20')
     const document = JSON.parse((await run(QueryApp, ['--search', 'IT', '--json'])).text)
     expect(document).toMatchObject({ count: 15, more: true, total: 40 })
-    expect(document.next.offset).toBe(15)
+    expect(document.next.offset).toBe(20)
   })
 
   it('no total: a full page says more may match, a short one says nothing more', async () => {

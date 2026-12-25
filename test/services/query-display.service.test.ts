@@ -95,9 +95,13 @@ describe('QueryDisplayService', () => {
           expect(lines.join('\n')).not.toContain('not shown')
         })
 
-        it('ignores a named field the instance did not return', () => {
-          const lines = service.formatTableResults(wide, 'incident', false, {fields: 'a,nope'})
-          expect(lines.find(line => /^\s+a\s*$/.test(line))).toBeDefined()
+        it('shows a named field that only a later record has, and says when no record has one', () => {
+          // A dot-walked column is absent from a record whose reference is empty.
+          const records = [{number: 'INC1'}, {'caller_id.email': 'a@b.c', number: 'INC2'}]
+          const output = service.formatTableResults(records, 'incident', false, {fields: 'number,caller_id.email,nope'}).join('\n')
+          expect(output).toContain('a@b.c')
+          expect(output).toContain('No record on this page has nope: empty, or not readable by this user.')
+          expect(output).not.toContain('page has caller_id.email')
         })
 
         it('prints what a reference holds, never [object Object]', () => {

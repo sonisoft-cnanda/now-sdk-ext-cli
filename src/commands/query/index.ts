@@ -1,7 +1,7 @@
 /* eslint-disable perfectionist/sort-objects */
  
 import { Flags } from '@oclif/core'
-import { TableAPIRequest } from '@sonisoft/now-sdk-ext-core'
+import { checkRecordFile, RECORD_FILE_FORMATS, RecordFile, RecordFileError, recordFileFormat, RecordPages, TableAPIRequest } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
@@ -9,7 +9,6 @@ import { usageError } from '../../common/exit-codes.js'
 import { queryHint, writeHints } from '../../common/hints.js'
 import { inStableOrder, pageOf, shellWord } from '../../common/paging.js'
 import { fieldList, schemaReader, validateFields } from '../../common/query-fields.js'
-import { checkRecordFile, formatOf, RECORD_FILE_FORMATS, RecordFile } from '../../common/record-file.js'
 import { referenceText } from '../../common/reference-value.js'
 import { tableArg } from '../../common/table-arg.js'
 import { tableRecords } from '../../common/table-result.js'
@@ -175,6 +174,8 @@ static guide: CommandGuide = {
       {command: 'task find', for: 'one task by its number, such as INC0010001'},
       {command: 'search', for: 'text inside scripts'},
       {command: 'query syslog', for: 'system log entries'},
+      {command: 'record deleted', for: 'a record that was deleted: it is no longer in its table'},
+      {command: 'record history', for: 'what a record held before, and who changed it (rather than sys_audit)'},
     ],
   }
   static positionalFlags = {table: true}
@@ -195,7 +196,7 @@ static summary = 'Read records from any table, filtered by an encoded query. The
       throw usageError('--sys-id reads one record, so --all and --output do not apply.', [`${bin} query ${this.flags.table ?? '<table>'} --sys-id <sys_id>`])
     }
 
-    if (output) checkRecordFile(output, formatOf(output, this.flags['output-format'] as string | undefined), Boolean(this.flags.append), bin)
+    if (output) this.checkOutput(output)
     if (sysId === undefined) return
     const table = this.flags.table ?? '<table>'
     if (this.flags.query) {
@@ -247,7 +248,7 @@ static summary = 'Read records from any table, filtered by an encoded query. The
         }
 
         if (flags.all || flags.output) {
-          print(await this.readPages(queryParams));
+          print(await this.readPages());
         } else {
           const {records, total} = await this.read(flags.table, queryParams);
           const page = pageOf(records.length, flags.offset, flags.limit, total);
@@ -281,6 +282,21 @@ static summary = 'Read records from any table, filtered by an encoded query. The
     }
   }
 
+  /** A file that cannot be written as asked is refused as a usage error, in this command's own flags. */
+  private checkOutput(output: string): void {
+    try {
+      checkRecordFile(output, recordFileFormat(output, this.flags['output-format'] as string | undefined), Boolean(this.flags.append))
+    } catch (error) {
+      if (!(error instanceof RecordFileError)) throw error
+      const advice: Record<string, string[]> = {
+        append_json: ['--append works with JSON Lines and CSV: --output records.jsonl'],
+        exists: ['Add these records to it: --append', 'Or write to another file.'],
+        format_name: [`A file in that format: --output records.${output.toLowerCase()}`, `The format of a file whose name does not say it: --output-format ${output.toLowerCase()}`],
+      }
+      throw usageError(error.code === 'format_name' ? `--output names the file to write, and "${output}" looks like a format.` : error.message, advice[error.code] ?? error.suggestions)
+    }
+  }
+
   /** The command that reads the page at `offset`: this command line with that --offset, as the caller typed it. */
   private nextPage(offset: number): string {
     const {flags} = this
@@ -290,8 +306,13 @@ static summary = 'Read records from any table, filtered by an encoded query. The
     if (flags['display-value']) words.push('--display-value')
     if (flags.validate === false) words.push('--no-validate')
     words.push('--limit', String(this.pageSize()), '--offset', String(offset))
-    // The next page goes to the same file, added to it.
-    if (flags.output) words.push('--output', shellWord(flags.output as string), '--append')
+    // The next page goes to the same file, added to it. A JSON array cannot be added to: that page needs a file of its own.
+    if (flags.output) {
+      const output = flags.output as string
+      if (recordFileFormat(output, flags['output-format'] as string | undefined) === 'json') words.push('--output', shellWord(output.replace(/(\.[^./]*)?$/, `-${offset}$1`)))
+      else words.push('--output', shellWord(output), '--append')
+    }
+
     if (flags['output-format']) words.push('--output-format', flags['output-format'] as string)
     if (flags.json) words.push('--json')
     if (flags.auth) words.push('--auth', shellWord(flags.auth as string))
@@ -310,90 +331,58 @@ static summary = 'Read records from any table, filtered by an encoded query. The
   }
 
   /**
-   * --all and --output: every page (or one), to the file a page at a time or collected for the output. Ends when the
-   * instance's total says nothing follows, never on a short page.
+   * --all and --output: every page (or one), to the file a page at a time or collected for the output. Core's
+   * RecordPages reads them: by sys_id when the order is its own, so that a table that changes meanwhile repeats and
+   * skips nothing.
    */
-  private async readPages(queryParams: Record<string, any>): Promise<string[]> {
+  private async readPages(): Promise<string[]> {
     const {flags} = this
-    const size = this.pageSize()
+    const all = Boolean(flags.all)
+    const append = Boolean(flags.append)
     const start = flags.offset as number
-    const file = flags.output ? new RecordFile(flags.output as string, formatOf(flags.output as string, flags['output-format'] as string | undefined), Boolean(flags.append)) : undefined
+    const pageSize = this.pageSize()
     const fields = fieldList(flags.fields as string | undefined)
-    const userQuery = (flags.query as string) || ''
-    // Pages by sys_id, not by offset, when the order is ours: each page asks for the records after the last sys_id
-    // read. Measured on a table that grows while it is read (syslog_transaction): offset pages repeated 11 of 15,387
-    // records, because a record created ahead of the offset pushes the rest along. Not with the caller's own
-    // ORDERBY, or with ^NQ, where a condition added at the end would apply to the last group only.
-    const bySysId = Boolean(flags.all) && !/(?:^|\^)ORDERBY/.test(userQuery) && !/\^NQ/.test(userQuery)
-    // The sys_id is needed to page by it and to drop a repeated record; it is asked for and left out of what is written.
-    const addedSysId = fields.length > 0 && !fields.includes('sys_id')
-    const params = addedSysId ? {...queryParams, sysparm_fields: [...fields, 'sys_id'].join(',')} : queryParams
-    const seen = new Set<string>()
-    const kept: Array<Record<string, any>> = []
-    const preview: Array<Record<string, any>> = []
-    let offset = start
-    let after: string | undefined
-    let pages = 0
-    let repeated = 0
-    let last = pageOf(0, start, size)
-    let total: number | undefined
+    const output = flags.output as string | undefined
+    const file = output ? new RecordFile(output, recordFileFormat(output, flags['output-format'] as string | undefined), append) : undefined
+    const kept: Array<Record<string, unknown>> = []
+    const preview: Array<Record<string, unknown>> = []
+    // Before anything is read: a file that cannot be written costs no request.
+    file?.open()
+    let result
     try {
-      for (;;) {
-        const query = after === undefined ? params.sysparm_query : `${userQuery ? `${userQuery}^` : ''}sys_id>${after}^ORDERBYsys_id`
-        // eslint-disable-next-line no-await-in-loop -- each page starts where the one before ended
-        const read = await this.read(flags.table as string, {...params, sysparm_limit: size, sysparm_offset: after === undefined ? offset : 0, sysparm_query: query})
-        pages++
-        // The total of the first page is the number that matched; later pages by sys_id count only what is left.
-        if (pages === 1) total = read.total
-        last = pageOf(read.records.length, after === undefined ? offset : 0, size, read.total)
-        // Taken before the sys_id is removed from records whose --fields did not ask for it.
-        const lastId = referenceText(read.records.at(-1)?.sys_id)
-        const fresh: Array<Record<string, any>> = []
-        for (const record of read.records) {
-          const id = referenceText(record.sys_id)
-          if (id && seen.has(id)) {
-            repeated++
-            continue
-          }
-
-          if (id) seen.add(id)
-          if (addedSysId) delete record.sys_id
-          fresh.push(record)
-        }
-
-        if (file) file.write(fresh, fields)
-        else kept.push(...fresh)
-        for (const record of fresh) if (preview.length < 3) preview.push(record)
-        if (!flags.all || !last.more || last.nextOffset === undefined) break
-        if (bySysId) {
-          if (!lastId) break
-          after = lastId
-        } else {
-          offset = last.nextOffset
-        }
-
-        // A table that keeps growing would never end the loop: stop well past what the first page counted.
-        if (total !== undefined && pages > Math.ceil(total / size) + 10) break
-      }
-    } finally {
+      result = await new RecordPages(this.instance).read({
+        all, displayValue: Boolean(flags['display-value']), fields, offset: start, pageSize, query: (flags.query as string) || '', table: flags.table as string,
+        onPage(records) {
+          if (file) file.write(records, fields)
+          else kept.push(...records)
+          for (const record of records) if (preview.length < 3) preview.push(record)
+        },
+      })
       file?.close()
+    } catch (error) {
+      file?.abort()
+      if (file && file.count > 0 && error instanceof Error) {
+        error.message += ` ${file.path} holds the ${file.count} record${file.count === 1 ? '' : 's'} ${append ? 'added' : 'read'} before that.`
+      }
+
+      throw error
     }
 
-    // The next page of a single read is by offset, which is what --offset takes.
-    const next = !flags.all && last.more && last.nextOffset !== undefined ? this.nextPage(last.nextOffset) : undefined
-    if (repeated > 0) process.stderr.write(`${repeated} record${repeated === 1 ? ' was' : 's were'} read twice while the pages were read (the table changed meanwhile) and written once.\n`)
+    const {more, pages, repeated, total} = result
+    // --offset is what this command takes: the end of the window that was read.
+    const next = !all && more ? this.nextPage(start + pageSize) : undefined
+    if (repeated > 0) process.stderr.write(`${repeated} record${repeated === 1 ? ' was' : 's were'} read twice while the pages were read (the table changed meanwhile) and given once.\n`)
     const display = new QueryDisplayService()
     if (!file) {
-      const page = {...pageOf(kept.length, start, size, total), more: last.more}
-      return display.formatTableResults(kept, flags.table as string, flags.json ?? false, {fields: flags.fields as string | undefined, limit: size, next, page, total})
+      const page = {count: kept.length, limit: pageSize, more, offset: start, ...(total === undefined ? {} : {total})}
+      return display.formatTableResults(kept, flags.table as string, flags.json ?? false, {all, fields: flags.fields as string | undefined, limit: pageSize, next, page, total})
     }
 
     return display.formatWrittenRecords({
-      fields, file: file.path, format: file.format, json: flags.json ?? false, more: last.more, next, offset: start, pages, preview,
+      all, append, fields, file: file.path, format: file.format, json: flags.json ?? false, limit: pageSize, more, next, offset: start, pages, preview,
       query: flags.query as string, table: flags.table as string, total, written: file.count,
     })
   }
-
 
   /** The lines for the one record with this sys_id, or undefined when the table returned no such record. */
   private async readRecord(table: string, sysId: string, options: {displayValue: boolean; fields?: string; json: boolean}): Promise<string[] | undefined> {

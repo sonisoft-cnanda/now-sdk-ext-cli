@@ -26,6 +26,22 @@ const schemaRead = jest.fn<(table: string) => Promise<EffectiveSchemaResult>>()
 const realCore = await import('@sonisoft/now-sdk-ext-core')
 jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
   checkFields: realCore.checkFields,
+  checkRecordFile: realCore.checkRecordFile,
+  describeRecordFileFormat: realCore.describeRecordFileFormat,
+  inStableOrder: realCore.inStableOrder,
+  pageOf: realCore.pageOf,
+  RECORD_FILE_FORMATS: realCore.RECORD_FILE_FORMATS,
+  RecordFile: realCore.RecordFile,
+  RecordFileError: realCore.RecordFileError,
+  recordFileFormat: realCore.recordFileFormat,
+  // Core's own paging, over the HTTP layer of this test.
+  RecordPages: class {
+    read(options: Parameters<InstanceType<typeof realCore.RecordPages>['read']>[0]) {
+      const pages = new realCore.RecordPages({} as ServiceNowInstance)
+      ;(pages as unknown as {_api: {get: typeof get}})._api = { get }
+      return pages.read(options)
+    }
+  },
   conditions: realCore.conditions,
   fieldList: realCore.fieldList,
   nearestColumn: realCore.nearestColumn,
@@ -645,7 +661,19 @@ describe('a response without a list of records is a failure, not "no records" (N
       page(15, '40')
       const document = JSON.parse((await run(Query, ['incident', '--json'])).text)
       expect(document).toMatchObject({ count: 15, more: true, total: 40 })
-      expect(document.next.offset).toBe(15)
+      // After the window of 20: offset 15 would read five of these again.
+      expect(document.next.offset).toBe(20)
+    })
+
+    it('says how many records of the page the user may not read, and goes on after an empty page', async () => {
+      page(15, '40')
+      const { text } = await run(Query, ['incident'])
+      expect(text).toContain('Query Results: incident (records 1-20 of 40)')
+      expect(text).toContain('5 records in this range are not shown: this user may not read them.')
+      page(0, '54')
+      const empty = await run(Query, ['incident'])
+      expect(empty.text).toContain('the query matches 54 in all')
+      expect(empty.text).toContain('--offset 20')
     })
 
     it('keeps a sort order the query has, and says nothing about pages when everything fits', async () => {
@@ -807,14 +835,14 @@ describe('--all and --output: every page, to a file a page at a time', () => {
     expect(get.mock.calls.every(call => String(call[1].sysparm_query) === 'ORDERBYnumber')).toBe(true)
     const numbers = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line).number)
     expect(new Set(numbers).size).toBe(numbers.length)
-    expect(stderr).toContain('read twice while the pages were read (the table changed meanwhile) and written once')
+    expect(stderr).toContain('read twice while the pages were read (the table changed meanwhile) and given once')
   })
 
   it.each([
     [['--append'], '--append goes with --output'],
     [['--output-format', 'csv'], '--output-format goes with --output'],
     [['--sys-id', 'a'.repeat(32), '--all'], '--sys-id reads one record'],
-    [['--output', '/no/such/dir/x.jsonl'], 'The directory of --output does not exist'],
+    [['--output', '/no/such/dir/x.jsonl'], 'The directory of the output file does not exist'],
   ])('refuses %j as a usage error', async (argv, message) => {
     const { error, exit } = await run(Query, ['incident', ...argv])
     expect(exit).toBe(2)
@@ -828,6 +856,28 @@ describe('--all and --output: every page, to a file a page at a time', () => {
     expect(error?.message).toBe(`--output names the file to write, and "${name}" looks like a format.`)
     expect(error?.suggestions?.[1]).toBe(`The format of a file whose name does not say it: --output-format ${name.toLowerCase()}`)
     expect(fs.existsSync(name)).toBe(false)
+  })
+
+  it('the next page of a JSON array goes to a file of its own: an array cannot be added to', async () => {
+    const file = path.join(dir, 'page.json')
+    const { text } = await run(Query, ['incident', '--limit', '20', '--output', file])
+    expect(text).toContain(`25 more of 45 matching records are not in the file. Next page, to a file of its own: `)
+    expect(text).toContain(`--limit 20 --offset 20 --output ${path.join(dir, 'page-20.json')}`)
+    expect(text).not.toContain('--append')
+  })
+
+  it('does not claim a file started at --offset holds every record', async () => {
+    const { text } = await run(Query, ['incident', '--offset', '40', '--output', path.join(dir, 'tail.jsonl')])
+    expect(text).toContain('This was the last page: every matching record from 41 on that this user may read was written.')
+    expect(text).not.toContain('Every matching record this user may read is in the file.')
+  })
+
+  it('leaves no file behind when the first read fails', async () => {
+    get.mockRejectedValue(new Error('Error during request. Status: 403 Body: {}'))
+    const file = path.join(dir, 'none.jsonl')
+    const { exit } = await run(Query, ['incident', '--all', '--output', file])
+    expect(exit).toBe(1)
+    expect(fs.existsSync(file)).toBe(false)
   })
 
   it('refuses --append to a JSON array', async () => {

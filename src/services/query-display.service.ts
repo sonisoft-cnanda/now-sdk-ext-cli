@@ -1,5 +1,6 @@
+import {describeRecordFileFormat, type RecordFileFormat} from '@sonisoft/now-sdk-ext-core'
+
 import {type Page} from '../common/paging.js'
-import {describeFormat, type RecordFileFormat} from '../common/record-file.js'
 
  
 
@@ -100,7 +101,7 @@ export class QueryDisplayService {
     if (page?.more) {
       const rest = page.total === undefined
         ? 'More applications may match'
-        : `${page.total - page.offset - apps.length} more of ${page.total} matching applications are not on this page`;
+        : `${page.total - page.offset - page.limit} more of ${page.total} matching applications are not on this page`;
       lines.push(`  ${rest}. Next page: ${options.next ?? `--offset ${page.nextOffset}`}`);
     } else if (page && page.offset > 0) {
       lines.push(`  This is the last page: no applications after ${page.offset + apps.length}${page.total === undefined ? '' : ` of ${page.total}`}.`);
@@ -255,7 +256,7 @@ export class QueryDisplayService {
    * Format generic table query results for display.
    * Returns lines for console output, or JSON string if jsonOutput is true.
    */
-  formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {fields?: string; limit?: number; next?: string; page?: Page; total?: number} = {}): string[] {
+  formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {all?: boolean; fields?: string; limit?: number; next?: string; page?: Page; total?: number} = {}): string[] {
     const {page} = options
     if (jsonOutput) {
       // Where the page sits and whether more match, as data: `more` and `next` say whether to read again, and how.
@@ -283,8 +284,10 @@ export class QueryDisplayService {
     }
 
     // "records 21-40 of 59" when this is not the first page or not the whole result; "59 records" when it is.
-    const span = page && page.total !== undefined && (page.offset > 0 || page.more)
-      ? `records ${page.offset + 1}-${page.offset + records.length} of ${page.total}`
+    // The window that was read, which can hold fewer rows: the instance leaves out those this user may not read.
+    const end = page?.total === undefined ? 0 : Math.min(page.offset + page.limit, page.total)
+    const span = page && page.total !== undefined && !options.all && (page.offset > 0 || page.more)
+      ? `records ${page.offset + 1}-${end} of ${page.total}`
       : counted(records.length, options.total, 'record')
     lines.push(`\nQuery Results: ${tableName} (${span})`);
     lines.push("  " + "\u2500".repeat(90));
@@ -293,8 +296,9 @@ export class QueryDisplayService {
     // Without --fields the table shows the first six and leaves sys_id out, and says so below. It used to drop
     // sys_id even when it was asked for, and drop the seventh column on without a word.
     const named = (options.fields ?? '').split(',').map(field => field.trim()).filter(Boolean);
-    const available = Object.keys(records[0]);
-    const columns = named.length > 0 ? named.filter(field => available.includes(field)) : available.filter(k => k !== 'sys_id');
+    // From every record, not the first alone: a dot-walked column is absent from a record whose reference is empty.
+    const available = [...new Set(records.flatMap(record => Object.keys(record)))];
+    const columns = named.length > 0 ? named : available.filter(k => k !== 'sys_id');
     const displayColumns = named.length > 0 ? columns : columns.slice(0, 6);
     const hidden = named.length > 0 ? [] : available.filter(column => !displayColumns.includes(column));
     // Calculate column widths (min 10, max 34: a sys_id is 32 characters and must never be cut)
@@ -329,6 +333,10 @@ export class QueryDisplayService {
 
     // Whatever this table left out, it says: a result that looks complete and is not costs more than a longer one.
     const notes: string[] = [];
+    const hiddenRows = page?.total === undefined || options.all ? 0 : Math.max(end - page.offset - records.length, 0)
+    if (hiddenRows > 0) notes.push(`${hiddenRows} record${hiddenRows === 1 ? '' : 's'} in this range ${hiddenRows === 1 ? 'is' : 'are'} not shown: this user may not read ${hiddenRows === 1 ? 'it' : 'them'}.`)
+    const absent = named.filter(field => !available.includes(field));
+    if (absent.length > 0) notes.push(`No record on this page has ${absent.join(', ')}: empty, or not readable by this user.`);
     if (hidden.length > 0) {
       const shown = hidden.slice(0, 12).join(', ');
       notes.push(`${hidden.length} more column${hidden.length === 1 ? '' : 's'} not shown: ${shown}${hidden.length > 12 ? ', ...' : ''}. Name the ones you want with --fields, or use --json.`);
@@ -337,10 +345,10 @@ export class QueryDisplayService {
     if (cut) notes.push('Values ending in ... are cut to fit. --json returns them whole.');
     if (page?.more) {
       // Said as a count when the instance gave one: "may match" left a reader to guess whether to read again.
-      const rest = page.total === undefined ? 'More records may match' : `${page.total - page.offset - records.length} more of ${page.total} matching records are not on this page`
+      const rest = page.total === undefined ? 'More records may match' : `${page.total - page.offset - page.limit} more of ${page.total} matching records are not on this page`
       notes.push(`${rest}. Next page: ${options.next ?? `--offset ${page.nextOffset}`}`)
     } else if (page && page.offset > 0) {
-      notes.push(`This is the last page: no records after ${page.offset + records.length}${page.total === undefined ? '' : ` of ${page.total}`}.`)
+      notes.push(`This is the last page: no records after ${page.total === undefined ? page.offset + records.length : `${end} of ${page.total}`}.`)
     } else if (!page && options.limit !== undefined && records.length >= options.limit) {
       notes.push(`Stopped at --limit ${options.limit}; more records may match. Raise --limit, or count them with nex aggregate count.`);
     }
@@ -355,7 +363,7 @@ export class QueryDisplayService {
    * The records themselves are in the file; this is what goes to the output instead.
    */
   formatWrittenRecords(written: {
-    fields: string[]; file: string; format: RecordFileFormat; json: boolean; more: boolean; next?: string; offset: number; pages: number;
+    all?: boolean; append?: boolean; fields: string[]; file: string; format: RecordFileFormat; json: boolean; limit: number; more: boolean; next?: string; offset: number; pages: number;
     preview: Array<Record<string, unknown>>; query: string; table: string; total?: number; written: number;
   }): string[] {
     // Counted by the instance and not returned: records this user may not read. Known only when every page was read.
@@ -375,7 +383,7 @@ export class QueryDisplayService {
       : ` of ${written.total} matching`
     const lines = [
       `\nWrote ${written.written} record${written.written === 1 ? '' : 's'}${of} to ${written.file}`,
-      `  ${describeFormat(written.format)}, ${written.pages} page${written.pages === 1 ? '' : 's'} read${written.fields.length > 0 ? `; fields: ${written.fields.join(', ')}` : ''}.`,
+      `  ${describeRecordFileFormat(written.format)}, ${written.pages} page${written.pages === 1 ? '' : 's'} read${written.fields.length > 0 ? `; fields: ${written.fields.join(', ')}` : ''}.`,
     ]
     if (written.preview.length > 0) {
       lines.push(`  First ${written.preview.length}:`)
@@ -386,8 +394,13 @@ export class QueryDisplayService {
     }
 
     if (written.more) {
-      const rest = written.total === undefined ? 'More records may match' : `${written.total - written.offset - written.written} more of ${written.total} matching records are not in the file`
-      lines.push(`  ${rest}. Next page, added to the same file: ${written.next ?? ''}`)
+      const left = written.total === undefined ? 0 : written.total - written.offset - (written.all ? written.written : written.limit)
+      const rest = written.total === undefined ? 'More records may match' : `${left} more of ${written.total} matching records are not in the file`
+      const where = written.format === 'json' ? 'Next page, to a file of its own' : 'Next page, added to the same file'
+      lines.push(`  ${rest}.${written.next ? ` ${where}: ${written.next}` : ''}`)
+    } else if (written.offset > 0 || written.append) {
+      // Earlier records are in the file only if they were written to it before.
+      lines.push(`  This was the last page: every matching record from ${written.offset + 1} on that this user may read was written.`)
     } else {
       lines.push('  Every matching record this user may read is in the file.')
     }

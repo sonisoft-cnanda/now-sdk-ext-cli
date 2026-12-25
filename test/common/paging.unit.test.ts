@@ -7,7 +7,7 @@ describe('pageOf', () => {
     expect(pageOf(20, 0, 20, 59)).toEqual({count: 20, limit: 20, more: true, nextOffset: 20, offset: 0, total: 59})
     expect(pageOf(19, 40, 20, 59)).toEqual({count: 19, limit: 20, more: false, offset: 40, total: 59})
     // Rows the user may not read are left out after counting: a short page is not the end.
-    expect(pageOf(15, 0, 20, 40)).toMatchObject({more: true, nextOffset: 15})
+    expect(pageOf(15, 0, 20, 40)).toMatchObject({more: true, nextOffset: 20})
   })
 
   it('without a total, a full page means more may match', () => {
