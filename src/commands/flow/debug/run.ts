@@ -1,8 +1,9 @@
-import {Errors, Flags} from '@oclif/core'
+import {Flags} from '@oclif/core'
 import {FlowDebugger, type FlowDebugRunToResult} from '@sonisoft/now-sdk-ext-core'
 
 import {type CommandGuide} from '../../../common/command-guide.js'
-import {FlowDebugCommand, interruptGuard, parseInputs, parseSteps, startFlags, timeoutFlag} from '../../../common/flow-debug-command.js'
+import {usageError} from '../../../common/exit-codes.js'
+import {FlowDebugCommand, interruptGuard, parseSteps, readInputs, startFlags, timeoutFlag} from '../../../common/flow-debug-command.js'
 import {FLOW_DEBUG_WARNING, FlowDebugDisplayService} from '../../../services/flow-debug-display.service.js'
 
 export default class FlowDebugRun extends FlowDebugCommand<typeof FlowDebugRun> {
@@ -39,20 +40,30 @@ The run is real: records it creates or changes are kept. Debug a copy (nex flow 
       {command: 'flow debug start', for: 'a paused run to drive one command at a time (step, resume, inspect)'},
       {command: 'flow test', for: 'running a draft flow to the end with no breakpoint'},
       {command: 'flow details', for: 'the step data of a run that has already happened'},
+      {command: 'flow test-record', for: 'running a flow against a record to the end, and whether it passed'},
+      {command: 'flow run', for: 'running a published flow by its scoped name'},
     ],
   }
   static summary = "Run a flow or subflow to a breakpoint, report every step's data there, and end the run."
+/** Read once, by checkInput(): an @file that is a pipe has nothing left for a second read. */
+  private inputs?: Record<string, unknown>
+
+  protected checkInput(): void {
+    const {flags} = this
+    if (flags.break === undefined) throw usageError('--break is required: the steps to stop at, for example --break 3.')
+    parseSteps(flags.break)
+    this.inputs = readInputs(flags.inputs, flags.input)
+  }
 
   public async run(): Promise<FlowDebugRunToResult> {
     const {flags} = this
-    if (flags.break === undefined) throw new Errors.CLIError('--break is required: the steps to stop at, for example --break 3.')
-    const inputs = await parseInputs(flags.inputs, flags.input)
+    const inputs = this.inputs ?? {}
     const dbg = new FlowDebugger(this.instance)
     const guard = interruptGuard(line => this.log(line))
     let result: FlowDebugRunToResult
     try {
       result = await dbg.runTo({
-        after: flags.after, breakpoints: parseSteps(flags.break), flow: flags.flow as string, inputs, timeoutMs: flags.timeout * 1000,
+        after: flags.after, breakpoints: parseSteps(flags.break!), flow: flags.flow as string, inputs, timeoutMs: flags.timeout * 1000,
       })
       // --after cancel has already ended it; an interrupted resume or stay ends it too.
       if (guard.interrupted && !result.cancel) {

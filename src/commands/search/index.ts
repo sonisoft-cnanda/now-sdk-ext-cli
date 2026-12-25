@@ -83,6 +83,7 @@ static guide: CommandGuide = {
       {command: 'query', for: 'data records (incidents, users): this searches code, not the contents of records'},
       {command: 'behavior', for: 'the rules and scripts attached to one table, when you have no text to search for'},
       {command: 'query syslog', for: 'text in system log messages'},
+      {command: 'record references', for: 'the records that point at one record; scripts that mention it are only part of that'},
     ],
   }
 static summary = 'Search the text of scripts on the instance (code search). It does not search data records.'

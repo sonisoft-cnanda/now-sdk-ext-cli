@@ -1,9 +1,10 @@
 import {Command, Errors, Flags} from '@oclif/core'
 import {type FlowDebugBreakpoint, FlowDebugError, type FlowDebugStepRef, flushLogs} from '@sonisoft/now-sdk-ext-core'
-import {readFile} from 'node:fs/promises'
+import {readFileSync} from 'node:fs'
 
 import {FlowDebugDisplayService, projectFlowDebugError} from '../services/flow-debug-display.service.js'
 import {AuthenticatedCommand} from './authenticated-command.js'
+import {usageError} from './exit-codes.js'
 
 export {interruptGuard} from './interrupt-guard.js'
 
@@ -21,27 +22,41 @@ export function startFlags<R extends boolean>(flowRequired: R) {
   }
 }
 
-/** --inputs (JSON or @file) with --input name=value applied over it. */
+/**
+ * --inputs (JSON or @file) with --input name=value applied over it. A value that cannot be used is a usage error
+ * (exit 2): these used to leave with exit code 1.
+ */
 export async function parseInputs(inputs: string | undefined, pairs: string[] | undefined): Promise<Record<string, unknown>> {
+  return readInputs(inputs, pairs)
+}
+
+/** The same without waiting, for a check before the credential. `quote: false` keeps every value out of the errors. */
+export function readInputs(inputs: string | undefined, pairs: string[] | undefined, quote = true): Record<string, unknown> {
   let result: Record<string, unknown> = {}
   if (inputs !== undefined) {
-    const text = inputs.startsWith('@') ? await readFile(inputs.slice(1), 'utf8').catch(() => {
-      throw new Errors.CLIError(`Cannot read the --inputs file ${inputs.slice(1)}.`)
-    }) : inputs
+    let text = inputs
+    if (inputs.startsWith('@')) {
+      try {
+        text = readFileSync(inputs.slice(1), 'utf8')
+      } catch {
+        throw usageError(quote ? `Cannot read the --inputs file ${inputs.slice(1)}.` : 'Cannot read the file that --inputs names after the @.')
+      }
+    }
+
     let parsed: unknown
     try {
       parsed = JSON.parse(text)
     } catch {
-      throw new Errors.CLIError('--inputs is not valid JSON.', {suggestions: ['Pass a JSON object, for example \'{"table":"incident"}\', or @file.json.']})
+      throw usageError('--inputs is not valid JSON.', ['Pass a JSON object, for example \'{"table":"incident"}\', or @file.json.'])
     }
 
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Errors.CLIError('--inputs must be a JSON object.')
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw usageError('--inputs must be a JSON object.')
     result = parsed as Record<string, unknown>
   }
 
   for (const pair of pairs ?? []) {
     const at = pair.indexOf('=')
-    if (at < 1) throw new Errors.CLIError(`--input ${pair}: expected name=value.`)
+    if (at < 1) throw usageError(`--input ${pair}: expected name=value.`)
     result = {...result, [pair.slice(0, at)]: pair.slice(at + 1)}
   }
 
@@ -53,7 +68,7 @@ export function parseSteps(text: string): number[] {
   const parts = text.split(/[\s,]+/).filter(Boolean)
   const steps = parts.map(Number)
   if (parts.length === 0 || steps.some(n => !Number.isInteger(n) || n < 1)) {
-    throw new Errors.CLIError(`Steps must be whole numbers from 1, separated by commas: got "${text}".`)
+    throw usageError(`Steps must be whole numbers from 1, separated by commas: got "${text}".`)
   }
 
   return [...new Set(steps)]

@@ -56,6 +56,7 @@ static flags = {
       {command: 'workflow activity add', for: 'adding an activity to a workflow that exists; this always creates a new workflow'},
       {command: 'workflow export', for: 'saving an existing workflow as JSON; that export is not a spec this command accepts'},
       {command: 'flow copy', for: 'a new Flow Designer flow made from an existing one; this creates Workflow Editor records, not a flow'},
+      {command: 'flow create', for: 'a new Flow Designer flow from a manifest; this creates Workflow Editor records, not a flow'},
     ],
   }
   static summary = 'Create a legacy workflow with its activities and transitions from a JSON spec file.'

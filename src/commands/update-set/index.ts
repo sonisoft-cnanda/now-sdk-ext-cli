@@ -53,6 +53,7 @@ static guide: CommandGuide = {
     ],
     useInstead: [
       {command: 'update-set current', for: 'which update set is current now'},
+      {command: 'update-set retrieved', for: 'sets that were loaded or retrieved from another instance'},
       {command: 'update-set inspect', for: 'what one update set holds'},
       {command: 'query', for: 'other columns of sys_update_set, such as application or who created it'},
     ],

@@ -49,7 +49,7 @@ The file is written with owner-only permissions and never replaces an existing f
     effect: 'mixed',
     keywords: ['download', 'xml', 'unload', 'retrieved update set', 'batch', 'migrate'],
     output: '{file, bytes, sha256, source, kind, recordCount, updateSet{sysId, name, state, application}, sets[], excluded[], messages[], cleanup?}',
-    seeAlso: ['update-set complete', 'update-set inspect', 'xml export'],
+    seeAlso: ['update-set load', 'update-set complete', 'update-set inspect', 'xml export'],
     useFor: [
       'saving an update set as an XML file to load on another instance',
       'exporting a batch base together with its Complete children',
@@ -59,6 +59,7 @@ The file is written with owner-only permissions and never replaces an existing f
       {command: 'update-set inspect', for: 'seeing what a set holds without writing a file'},
       {command: 'update-set complete', for: 'completing the set first: only Complete sets export without --include-incomplete'},
       {command: 'xml export', for: 'one record of any table as XML, which is not an update set'},
+      {command: 'update-set retrieve', for: 'moving a set to an instance that has this one as a source: run it there, no file is needed'},
     ],
   }
   static summary = "Export an update set to XML, as the platform's Export to XML does, and check the file."

@@ -42,6 +42,10 @@ The run must still be open; it need not be paused. While the run is paused insid
   }
   static summary = 'List, set, add, remove or clear the breakpoints of a debug run, by step number.'
 
+  protected checkInput(): void {
+    for (const steps of [this.flags.steps, this.flags.add, this.flags.remove]) if (steps !== undefined) parseSteps(steps)
+  }
+
   public async run(): Promise<FlowDebugBreakpoint[]> {
     const {flags} = this
     const dbg = new FlowDebugger(this.instance)

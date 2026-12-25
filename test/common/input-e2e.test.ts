@@ -91,6 +91,35 @@ maybe('the command line, before any credential', () => {
       expect(result.stderr).toContain('Use one or the other')
     })
 
+    it.each([
+      [['flow', 'debug', 'run', '--flow', 'x.y', '--inputs', '{}'], '--break is required'],
+      [['flow', 'debug', 'run', '--flow', 'x.y', '--break', '3', '--inputs', '{bad'], '--inputs is not valid JSON'],
+      [['flow', 'debug', 'start', '--flow', 'x.y', '--break', 'zz'], 'Steps must be whole numbers'],
+      [['flow', 'debug', 'start', '--flow', 'x.y', '--input', 'novalue'], 'expected name=value'],
+      [['flow', 'debug', 'break', '--context', 'a'.repeat(32), '--add', 'zz'], 'Steps must be whole numbers'],
+      [['flow', 'run', '--name', 'global.x', '--inputs', '{bad'], '--inputs is not valid JSON'],
+      [['flow', 'subflow', '--name', 'global.x', '--inputs', '[1]'], '--inputs must be a JSON object'],
+      [['flow', 'action', '--name', 'global.x', '--inputs', '{bad'], '--inputs is not valid JSON'],
+      [['flow', 'test', '--flow-id', 'a'.repeat(32), '--output-map', '{bad'], '--output-map is not valid JSON'],
+    ])('%j: an input that cannot be read, with no credential to look for', async (argv, message) => {
+      const result = await nex(argv)
+      expect(result.stderr.replaceAll(/\s*\n\s*›\s*/g, ' ')).toContain(message)
+      expect(result.code).toBe(2)
+    })
+
+    it.each([
+      [['schema', '--table'], 'Flag --table expects a value'],
+      [['schema', '--table', 'incident', '--table', 'task'], 'Flag --table can only be specified once'],
+    ])('%j, which the parser refuses while it reads the words', async (argv, message) => {
+      const text = await nex(argv)
+      expect(text.code).toBe(2)
+      expect(text.stderr).toContain(message)
+      expect(text.stderr).toContain('Usage: nex schema')
+      const json = await nex([...argv, '--json'])
+      expect(json.code).toBe(2)
+      expect(JSON.parse(json.stdout).error.oclif.exit).toBe(2)
+    })
+
     it('nex table with a part that does not exist', async () => {
       const result = await nex(['table', 'incident', '--show', 'rules'])
       expect(result.code).toBe(2)

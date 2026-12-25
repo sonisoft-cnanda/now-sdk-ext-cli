@@ -105,9 +105,40 @@ const SYS_ID = /^[0-9a-f]{32}$/
  * The commands that follow a flow, subflow or action run, with the run's context id filled in. Nothing when the
  * result carries no usable id: a command with a placeholder where the id belongs is no better than the help.
  */
-export function flowRunHints(contextId: unknown, bin = 'nex'): string[] {
+export function flowRunHints(contextId: unknown, bin = 'nex', options: {connection?: string; failed?: boolean} = {}): string[] {
   if (typeof contextId !== 'string' || !SYS_ID.test(contextId)) return []
-  return [`this run is context ${contextId}. State: ${bin} flow status --context-id ${contextId} · steps and timings: ${bin} flow details --context-id ${contextId} · its log: ${bin} flow logs --context-id ${contextId}`]
+  const id = `--context-id ${contextId}${options.connection ?? ''}`
+  return [`this run is context ${contextId}. ${options.failed ? `Which step failed, and why: ${bin} flow report ${id} · ` : ''}State: ${bin} flow status ${id} · steps and timings: ${bin} flow details ${id} · its log: ${bin} flow logs ${id}`]
+}
+
+const RECORD_TRIGGERS = new Set(['record_create', 'record_create_or_update', 'record_update'])
+
+/**
+ * After a flow was created, changed or copied: it is saved, not live. How to test it, when nex can (a subflow, or a
+ * flow with a record trigger), and how to publish it. `published`: a version is live and keeps running until then.
+ * `connection` repeats --auth: these commands change an instance, and must not go to another one.
+ */
+export function flowDraftHints(flowSysId: unknown, options: {connection?: string; published?: boolean; triggerType?: string; type?: string} = {}): string[] {
+  if (typeof flowSysId !== 'string' || !SYS_ID.test(flowSysId)) return []
+  const {connection = '', published, triggerType, type} = options
+  const target = `--flow ${flowSysId}`
+  let test = ''
+  if (type === 'subflow') test = `Test it (runs it for real): nex flow test-record ${target} --inputs '<JSON object>' --wait${connection} · `
+  else if (triggerType === undefined || RECORD_TRIGGERS.has(triggerType)) test = `Test it (runs it for real): nex flow test-record ${target} --record <sys_id of a record> --wait${connection}${type === undefined ? ' (a subflow takes --inputs instead)' : ''} · `
+  return [`${published ? 'only the working copy changed; the published version keeps running.' : 'this is a draft; nothing triggers it yet.'} ${test}publish it: nex flow publish ${target}${connection}`]
+}
+
+/** After a custom action was created or changed: how to test and activate it. */
+export function actionDraftHints(actionSysId: unknown, connection = ''): string[] {
+  if (typeof actionSysId !== 'string' || !SYS_ID.test(actionSysId)) return []
+  return [`saved, not activated. Test it (runs its steps for real): nex flow action-type test --sys-id ${actionSysId} --inputs '<JSON object>' --wait${connection} · activate it: nex flow publish --action ${actionSysId}${connection}`]
+}
+
+/** After deleted records were listed: how to restore the newest one that is not back. */
+export function deletedRecordHints(records: Array<{back: boolean | null; deleteRecovery?: null | {recoverable: boolean}; sysId: string; table: string}>, connection = ''): string[] {
+  const record = records.find(entry => entry.back === false && NAME.test(entry.table) && SYS_ID.test(entry.sysId))
+  if (!record) return []
+  return [`see what restoring the newest one still deleted would do: nex record undelete --table ${record.table} --sys-id ${record.sysId}${record.deleteRecovery?.recoverable ? ' --with-related' : ''}${connection} (it changes nothing without --yes)`]
 }
 
 /** What else exists for a table, after a command that returned one part of it: one command now returns it all. */

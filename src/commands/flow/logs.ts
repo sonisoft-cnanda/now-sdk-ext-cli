@@ -14,8 +14,8 @@ export class FlowLogs extends AuthenticatedCommand<typeof FlowLogs> {
     'the oldest first; --order desc reverses it. Each entry has its level, the action it came from, the ' +
     'message and the time. This is where error messages, step log output and cancellation reasons are ' +
     'written. Nothing says whether more entries exist beyond --limit.\n\n' +
-    'The text output names the level (ERROR, WARN, INFO, DEBUG); --json keeps the stored number: -1 error, 1 ' +
-    'warning, 2 information, 3 debug. A run can have no entries: a simple run that succeeded, or one whose ' +
+    'The text output names the level (ERROR, WARN, INFO, DEBUG); --json keeps the stored number: 2 error, 1 ' +
+    'warning, 0 information, -1 debug. A run can have no entries: a simple run that succeeded, or one whose ' +
     'flow reporting level is off. It is a Table API read, so it works under --read-only.'
   static examples = [
     {
@@ -60,7 +60,7 @@ export class FlowLogs extends AuthenticatedCommand<typeof FlowLogs> {
   static guide: CommandGuide = {
     effect: 'read',
     keywords: ['flow log', 'sys_flow_log', 'error messages', 'step log', 'cancellation reason'],
-    output: '{success, contextId, entries[{sysId, level, message, action, operation, order, createdOn, createdBy}], errorMessage, rawResponse}',
+    output: '{success, contextId, entries[{sysId, level, message, action, operation, order, createdOn, createdBy}], errorMessage, rawResponse, limit, more}: more is true when the read stopped at --limit',
     seeAlso: ['flow details', 'flow error', 'query syslog'],
     useFor: [
       'the error and warning messages of a flow run',
@@ -72,6 +72,9 @@ export class FlowLogs extends AuthenticatedCommand<typeof FlowLogs> {
       {command: 'flow error', for: "only the run's error message"},
       {command: 'query syslog', for: 'the system log, which is not tied to one run'},
       {command: 'log', for: 'watching the system log live'},
+      {command: 'flow report', for: 'the errors in the log joined to the step that raised each'},
+      {command: 'flow runs', for: 'finding the context id of a run'},
+      {command: 'flow why', for: 'a flow that did not run, and so has no log'},
     ],
   }
   static summary = 'Read the log entries one flow run wrote: level, step, message and time.'

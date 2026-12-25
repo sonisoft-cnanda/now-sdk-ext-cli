@@ -6,6 +6,7 @@ import { FlowManager } from '@sonisoft/now-sdk-ext-core'
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
 import { flowRunHints, writeHints } from '../../common/hints.js'
+import { jsonObjectFlag } from '../../common/json-flag.js'
 import { FlowDisplayService } from '../../services/flow-display.service.js'
 
 export class FlowTest extends AuthenticatedCommand<typeof FlowTest> {
@@ -77,21 +78,23 @@ static guide: CommandGuide = {
       {command: 'flow subflow', for: 'running a published subflow'},
       {command: 'flow definition', for: 'reading the flow without running it'},
       {command: 'atf', for: 'running Automated Test Framework tests'},
+      {command: 'flow test-record', for: 'a flow with a record trigger, or a subflow: it takes only the record or the inputs, works out the trigger values, and with --wait says whether the run passed'},
+      {command: 'flow action-type test', for: 'a custom action'},
     ],
   }
 static summary = 'Run a flow in its saved state, published or not, as the Test button does.'
+
+  /** Before the credential is looked for: an --output-map that is not a JSON object is a mistake in the command line. */
+  protected checkInput(): void {
+    this.readOutputMap();
+  }
 
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowTest);
     const displayService = new FlowDisplayService();
 
     try {
-      let outputMap: Record<string, string>;
-      try {
-        outputMap = JSON.parse(flags['output-map']);
-      } catch {
-        this.error('Invalid JSON in --output-map flag.');
-      }
+      const outputMap = this.readOutputMap();
 
       // Constructor scope sets the auth/session context; testFlow scope sets the transaction scope
       const flowManager = new FlowManager(this.instance, flags.scope);
@@ -110,11 +113,15 @@ static summary = 'Run a flow in its saved state, published or not, as the Test b
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
 
-      writeHints([...flowRunHints((result as {contextId?: unknown}).contextId)]);
+      writeHints([...flowRunHints((result as {contextId?: unknown}).contextId, 'nex', {failed: !result.success})]);
 
     } catch (error) {
       this._logger.error("Error testing flow.", error as Error);
       this.error(error as Error);
     }
+  }
+
+  private readOutputMap(): Record<string, string> {
+    return jsonObjectFlag('output-map', this.flags['output-map'] as string, '{"current":"<sys_id>","table_name":"incident"}') as Record<string, string>;
   }
 }

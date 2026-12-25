@@ -1,6 +1,7 @@
 import {Flags} from '@oclif/core'
 import {ActionDesigner} from '@sonisoft/now-sdk-ext-core'
 
+import {type CommandGuide} from '../../../common/command-guide.js'
 import {FlowAuthoringCommand} from '../../../common/flow-authoring-command.js'
 import {FlowAuthoringDisplayService} from '../../../services/flow-authoring-display.service.js'
 
@@ -13,16 +14,32 @@ export const optionalActionScopeFlag = Flags.string({
 export const actionSysIdFlag = Flags.string({char: 'i', description: 'sys_id of the custom action (sys_hub_action_type_definition).', required: true})
 
 export default class FlowActionTypeListStepTypes extends FlowAuthoringCommand<typeof FlowActionTypeListStepTypes> {
-  static description = `List the step types a custom action can be built from in a scope, as the instance defines them. Read-only.
-
-With --json, prints the full schemas: copy one into a definition's steps for nex flow action-type create.`
+  static description = 'Asks the instance, so it lists what this instance offers in that scope. Text output has the id, the type ' +
+    'and the label of each. --json has the full schemas: copy one into the steps of a definition for nex flow ' +
+    'action-type create.'
   static examples = [
-    '<%= config.bin %> <%= command.id %> --scope global --auth dev',
-    '<%= config.bin %> <%= command.id %> --scope global --json --auth dev | jq \'.[] | select(.step_type == "SCRIPT")\'',
+    '<%= config.bin %> <%= command.id %> --scope global',
+    '<%= config.bin %> <%= command.id %> --scope global --json | jq \'.[] | select(.step_type == "SCRIPT")\'',
   ]
   static flags = {
     scope: actionScopeFlag,
   }
+  static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['script step', 'rest step', 'action designer', 'step schema', 'integration step'],
+    output: '[{...}]: one schema for each step type, as the instance defines it',
+    seeAlso: ['flow action-type create', 'flow action-type show'],
+    useFor: [
+      'the schema of a script step, to build a custom action',
+      'which kinds of steps a custom action can have',
+    ],
+    useInstead: [
+      {command: 'flow action-type show', for: 'the steps of an action that exists'},
+      {command: 'query', for: 'the actions that exist: nex query --table sys_hub_action_type_definition'},
+      {command: 'workflow definitions', for: 'activity types of legacy workflows'},
+    ],
+  }
+  static summary = 'List the step types that a custom action can be built from in one scope.'
 
   public async run(): Promise<Array<Record<string, unknown>>> {
     const types = await new ActionDesigner(this.instance).getStepTypes(this.flags.scope)

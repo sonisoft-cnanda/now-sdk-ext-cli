@@ -56,6 +56,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
       { command: 'schema', for: 'the columns of the table' },
       { command: 'acl list', for: 'access controls (who may read or write); they are not part of this output' },
       { command: 'search', for: 'every script that mentions a word, on any table' },
+      { command: 'record references', for: 'what refers to one record, such as a group or a user, on any table' },
     ],
   }
   static positionalFlags = {table: true}

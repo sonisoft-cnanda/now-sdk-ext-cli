@@ -89,6 +89,7 @@ static guide: CommandGuide = {
       {command: 'metadata delete', for: 'one application file (script include, business rule), with its deletion captured in an update set'},
       {command: 'acl delete', for: 'an access control'},
       {command: 'bulk update', for: 'deactivating or changing records and keeping them'},
+      {command: 'record references', for: 'seeing first what refers to a record you mean to delete'},
     ],
   }
 static summary = 'Delete every record matching a query. Dry run unless --confirm.'

@@ -51,6 +51,7 @@ static flags = {
       {command: 'workflow checkout', for: 'editing a workflow that already exists'},
       {command: 'workflow create', for: 'creating a workflow with all its activities and transitions from one JSON file'},
       {command: 'flow copy', for: 'a new Flow Designer flow made from an existing one; this creates a Workflow Editor workflow, not a flow'},
+      {command: 'flow create', for: 'a new Flow Designer flow from a manifest; this creates a Workflow Editor workflow, not a flow'},
     ],
   }
   static summary = 'Create an empty legacy workflow (Begin joined to End) that is checked out to you.'

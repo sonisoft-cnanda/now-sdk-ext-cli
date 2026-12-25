@@ -1,9 +1,10 @@
-import {Errors, Flags} from '@oclif/core'
+import {Flags} from '@oclif/core'
 import {FlowDebugger} from '@sonisoft/now-sdk-ext-core'
 import * as readline from 'node:readline'
 
 import {type CommandGuide} from '../../../common/command-guide.js'
-import {FlowDebugCommand, interruptGuard, mergeBreakpoints, parseInputs, parseSteps, startFlags, timeoutFlag} from '../../../common/flow-debug-command.js'
+import {usageError} from '../../../common/exit-codes.js'
+import {FlowDebugCommand, interruptGuard, mergeBreakpoints, parseSteps, readInputs, startFlags, timeoutFlag} from '../../../common/flow-debug-command.js'
 import {FlowDebugRepl, replPrompt, runRepl} from '../../../common/flow-debug-repl.js'
 import {FLOW_DEBUG_WARNING, FlowDebugDisplayService} from '../../../services/flow-debug-display.service.js'
 
@@ -14,7 +15,7 @@ Start a run with --flow and --inputs, or continue an open one with --context. At
 
 The run is real: the flow's current draft executes, and records it creates or changes are kept. Debug a copy (nex flow copy) in a scratch app. Quitting, Ctrl+C and Ctrl+D cancel the run; detach leaves it open, to continue with --context or to end with nex flow debug cancel.
 
-It needs a terminal and has no --json output: from scripts and agents use nex flow debug run, or the start, step, resume, inspect and cancel subcommands. --timeout is how long each command waits for the run to pause again or end: 60 seconds by default, 3600 at most. Starting a run needs write and execute, so --read-only, --deny-write and --deny-execute each refuse it.`
+It needs a terminal and has no --json output: from scripts and agents use nex flow debug run, or the start, step, resume, inspect and cancel subcommands. Run without a terminal, with neither --flow nor --context, or with a --break, --inputs or --input that does not parse, it is refused as a usage error (exit 2) and no run is started. --timeout is how long each command waits for the run to pause again or end: 60 seconds by default, 3600 at most. Starting a run needs write and execute, so --read-only, --deny-write and --deny-execute each refuse it.`
   static enableJsonFlag = false
   static examples = [
     '<%= config.bin %> <%= command.id %> --flow x_myapp.create_task_copy --inputs \'{"table":"incident"}\' --break 3',
@@ -43,21 +44,36 @@ It needs a terminal and has no --json output: from scripts and agents use nex fl
     ],
   }
   static summary = 'Debug a flow or subflow at an interactive prompt: step, break, inspect, cancel.'
+/** What makes the command line unusable is said before a credential is looked for: no terminal, no run named, steps that do not parse. */
+  /** Read once, by checkInput(): an @file that is a pipe has nothing left for a second read. */
+  private inputs?: Record<string, unknown>
+
+  protected checkInput(): void {
+    const {flags} = this
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      throw usageError('nex flow debug needs a terminal.', [
+        'From a script or agent: nex flow debug run --flow <flow> --inputs <json> --break <steps> --json',
+        'Or step a run with nex flow debug start, step, resume, inspect and cancel.'])
+    }
+
+    if (!flags.flow && !flags.context) {
+      throw usageError('Pass --flow to start a run, or --context to continue one.', [
+        'nex flow debug --flow <sys_id or scope.internal_name> --inputs \'{"table":"incident"}\' --break 3',
+        'nex flow debug --context <root context id>'])
+    }
+
+    // Both raise a usage error themselves.
+    if (!flags.context) this.inputs = readInputs(flags.inputs, flags.input)
+    if (flags.break !== undefined) parseSteps(flags.break)
+  }
 
   public async run(): Promise<void> {
     const {flags} = this
-    if (!process.stdin.isTTY || !process.stdout.isTTY) {
-      throw new Errors.CLIError('nex flow debug needs a terminal.', {suggestions: [
-        'From a script or agent: nex flow debug run --flow <flow> --inputs <json> --break <steps> --json',
-        'Or step a run with nex flow debug start, step, resume, inspect and cancel.']})
-    }
-
-    if (!flags.flow && !flags.context) throw new Errors.CLIError('Pass --flow to start a run, or --context to continue one.')
     const dbg = new FlowDebugger(this.instance)
     const display = new FlowDebugDisplayService()
     const timeoutMs = flags.timeout * 1000
     const steps = flags.break === undefined ? undefined : parseSteps(flags.break)
-    const inputs = flags.context ? {} : await parseInputs(flags.inputs, flags.input)
+    const inputs = this.inputs ?? {}
     // From here a run may be open: an interruption or a failure before the prompt cancels it.
     const guard = interruptGuard(line => this.log(line))
     let contextId: string | undefined

@@ -130,6 +130,10 @@ export class FlowDefinition extends AuthenticatedCommand<typeof FlowDefinition> 
       {command: 'flow run', for: 'running the flow'},
       {command: 'workflow show', for: 'a legacy Workflow Editor workflow, which is not a flow'},
       {command: 'behavior', for: 'which flows and rules act on a table'},
+      {command: 'flow export', for: 'a file to edit and pass to nex flow create or update; they do not accept this document'},
+      {command: 'flow outputs', for: 'the output values one run returned; this has the outputs a flow declares'},
+      {command: 'flow action-type show', for: 'a custom action as the document nex flow action-type update takes'},
+      {command: 'flow health', for: 'whether the flow is published, active and able to run'},
     ],
   }
   static summary = 'Retrieve the read-only design-time definition of a flow, subflow, or action.'

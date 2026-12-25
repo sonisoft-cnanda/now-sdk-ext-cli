@@ -51,6 +51,9 @@ static guide: CommandGuide = {
       {command: 'flow details', for: 'which step failed, with its inputs and outputs'},
       {command: 'flow logs', for: 'every message the run logged, not only the final error'},
       {command: 'flow status', for: 'whether the run ended in ERROR at all'},
+      {command: 'flow report', for: 'the error with the step that raised it; it only reads, and this runs a script'},
+      {command: 'flow runs', for: 'the errors of many runs at once'},
+      {command: 'flow why', for: 'a flow that did not run at all for a record'},
     ],
   }
 static summary = 'Get the error message of one failed flow run by its context id.'

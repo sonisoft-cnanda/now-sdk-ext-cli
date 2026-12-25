@@ -90,9 +90,22 @@ export function firstExample(bin: string, command: UsageSource): string | undefi
 
 type ParseError = Error & {args?: string[]; flags?: string[]; parse?: unknown; showHelp?: boolean; suggestions?: string[]}
 
+/**
+ * A flag whose value its own parser refused: `--limit abc`, or a number outside `min` and `max`. oclif rethrows
+ * the flag's error with this prefix and without the `parse` property its other parse errors carry, so it was
+ * taken for a failure of the command and left with exit code 1.
+ */
+const FLAG_VALUE = /^Parsing --([\w-]+) \n\t/
+
+/**
+ * What oclif's parser refuses while it reads the words, before it builds a parse error: a flag without its value,
+ * and one given twice. They are plain CLIErrors, told apart from a command's own only by their wording.
+ */
+const FLAG_USE = /^Flag --[\w-]+ (?:can only be specified once|can only be read from stdin|expects one of these values|expects a value)/
+
 /** Whether this is one of oclif's parse errors. Their classes are not exported, so they are recognised by shape. */
 export function isUsageError(error: unknown): error is ParseError {
-  return error instanceof Errors.CLIError && 'parse' in error
+  return error instanceof Errors.CLIError && ('parse' in error || FLAG_VALUE.test(error.message) || FLAG_USE.test(error.message))
 }
 
 /**
@@ -128,7 +141,11 @@ export function explainUsageError(error: unknown, bin: string, command: UsageSou
   if (example) suggestions.push(`Example: ${example}`)
   suggestions.push(`All flags: ${bin} ${id} --help`)
 
-  error.message = error.message.replace(HELP_SUFFIX, '')
+  // "Parsing --limit \n\tExpected an integer but received: abc" reads as one sentence about the flag. The message
+  // is what told this error from a failure, so once it is rewritten the error is marked: the exit code is worked
+  // out after this, and without the mark it was 1 again.
+  if (FLAG_VALUE.test(error.message)) (error as {nexUsage?: boolean}).nexUsage = true
+  error.message = error.message.replace(HELP_SUFFIX, '').replace(FLAG_VALUE, (_match, flag: string) => `The value of --${flag} was not accepted. `)
   error.suggestions = [...(error.suggestions ?? []), ...suggestions]
   error.showHelp = false
   return true

@@ -134,12 +134,7 @@
         "description": "Execute scripts remotely on a ServiceNow instance, as Scripts - Background does."
       },
       "flow": {
-        "description": "Execute, author, publish and manage Flow Designer flows, subflows, and actions on a ServiceNow instance.",
-        "subtopics": {
-          "action-type": {
-            "description": "Author custom Flow Designer actions: list step types, show, create, update, test and delete."
-          }
-        }
+        "description": "Execute, author, publish and manage Flow Designer flows, subflows, and actions on a ServiceNow instance."
       },
       "health": {
         "description": "Run consolidated health checks and diagnostics on a ServiceNow instance."
@@ -215,6 +210,9 @@
       },
       "metadata:list-layout": {
         "description": "Read and replace the columns of a list view."
+      },
+      "flow:action-type": {
+        "description": "Author custom Flow Designer actions: list step types, show, create, update, test and delete."
       },
       "flow:debug": {
         "description": "Step through a flow or subflow as Workflow Studio's debugger does.",

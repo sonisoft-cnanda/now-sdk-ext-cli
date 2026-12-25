@@ -130,6 +130,8 @@ static guide: CommandGuide = {
       {command: 'aggregate count', for: 'counting records'},
       {command: 'behavior', for: 'business rules and policies on a table'},
       {command: 'bulk update', for: 'changing many records to the same values; it has a dry run'},
+      {command: 'record undelete', for: 'bringing back a deleted record; a script would create a new one with another sys_id'},
+      {command: 'exec fix-script', for: 'a fix script that is stored on the instance: it runs in its own scope, as Run Fix Script does'},
     ],
   }
 static summary = 'Run a JavaScript file on the instance in Scripts - Background. The escape hatch.'
@@ -150,7 +152,7 @@ static summary = 'Run a JavaScript file on the instance in Scripts - Background.
 
     if (args.scope === 'rollback' || args.scope === 'fix-script') {
       // oclif reads a flag placed before the subcommand as the end of the command name.
-      throw new Errors.CLIError(`Put the flags after the subcommand: nex exec ${args.scope} ${args.file ?? '<id or name>'} --auth <alias>. Nothing was sent.`, {exit: 2});
+      throw usageError(`Put the flags after the subcommand: nex exec ${args.scope} ${args.file ?? '<id or name>'} --auth <alias>. Nothing was sent.`);
     }
 
     if (NowStringUtil.isStringEmpty(args.scope)) {

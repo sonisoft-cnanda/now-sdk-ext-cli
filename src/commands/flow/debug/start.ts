@@ -2,7 +2,7 @@ import {Errors} from '@oclif/core'
 import {FlowDebugger, type FlowDebugSession} from '@sonisoft/now-sdk-ext-core'
 
 import {type CommandGuide} from '../../../common/command-guide.js'
-import {FlowDebugCommand, interruptGuard, parseInputs, parseSteps, startFlags, timeoutFlag} from '../../../common/flow-debug-command.js'
+import {FlowDebugCommand, interruptGuard, parseSteps, readInputs, startFlags, timeoutFlag} from '../../../common/flow-debug-command.js'
 import {FlowDebugDisplayService} from '../../../services/flow-debug-display.service.js'
 
 export default class FlowDebugStart extends FlowDebugCommand<typeof FlowDebugStart> {
@@ -38,10 +38,18 @@ Subflow inputs are checked against the subflow's declared inputs before anything
     ],
   }
   static summary = 'Start a debug run of a flow or subflow and leave it paused before its first step.'
+/** Read once, by checkInput(): an @file that is a pipe has nothing left for a second read. */
+  private inputs?: Record<string, unknown>
+
+  protected checkInput(): void {
+    const {flags} = this
+    if (flags.break !== undefined) parseSteps(flags.break)
+    this.inputs = readInputs(flags.inputs, flags.input)
+  }
 
   public async run(): Promise<FlowDebugSession> {
     const {flags} = this
-    const inputs = await parseInputs(flags.inputs, flags.input)
+    const inputs = this.inputs ?? {}
     const dbg = new FlowDebugger(this.instance)
     const guard = interruptGuard(line => this.log(line))
     try {

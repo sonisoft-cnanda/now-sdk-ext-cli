@@ -20,10 +20,11 @@ const TARGET = ['-t', 'incident', '-s', REC]
 /** Real oclif flag parsing and --json output; only login, logging and policy set-up are replaced. */
 async function cli(Class: {run(argv: string[], opts: string): Promise<unknown>}, argv: string[]) {
   jest.spyOn(AuthenticatedCommand.prototype as never, 'init' as never).mockImplementation((async function (this: {
-    _logger: unknown; args: unknown; ctor: typeof AuthenticatedCommand; flags: unknown; instance: ServiceNowInstance; parse(options: object): Promise<{args: unknown; flags: unknown}>
+    _logger: unknown; args: unknown; checkInput(): void; ctor: typeof AuthenticatedCommand; flags: unknown; instance: ServiceNowInstance; parse(options: object): Promise<{args: unknown; flags: unknown}>
   }) {
     const {args, flags} = await this.parse({args: this.ctor.args, baseFlags: AuthenticatedCommand.baseFlags, enableJsonFlag: this.ctor.enableJsonFlag, flags: this.ctor.flags, strict: this.ctor.strict})
     Object.assign(this, {_logger: {debug() {}, error() {}, info() {}, warn() {}}, args, flags, instance: new ServiceNowInstance({alias: 'unit-test'})})
+    this.checkInput()
   }) as never)
   for (const [method, stream] of [['log', process.stdout], ['error', process.stderr], ['warn', process.stderr]] as const) {
     jest.spyOn(console, method).mockImplementation((...parts: unknown[]) => { stream.write(parts.map(String).join(' ') + '\n') })
@@ -50,6 +51,14 @@ describe('nex record deleted', () => {
     expect(stdout).toContain('deleted, with related')
     expect(stdout).toContain('unknown')
     expect(stdout).toContain('More were deleted')
+  })
+  it('hints how to restore the newest one that is not back, on the same instance', async () => {
+    const list = spy(DeletedRecordManager.prototype, 'listDeleted', {hasMore: false, query: 'q', records: [{...entry, back: true, sysId: OTHER}, entry]})
+    const {stderr, stdout} = await cli(RecordDeleted, ['--auth', 'dev', '--json'])
+    expect(stderr).toContain(`nex record undelete --table incident --sys-id ${REC} --with-related --auth dev`)
+    expect(stdout).not.toContain('hint:')
+    list.mockResolvedValue({hasMore: false, query: 'q', records: [{...entry, back: true}]} as never)
+    expect((await cli(RecordDeleted, [])).stderr).not.toContain('hint:')
   })
   it('explains an empty list; --json is only the result', async () => {
     const empty = {hasMore: false, query: 'q', records: [], visibility: 'does not prove there was none'}
@@ -106,6 +115,14 @@ describe('nex record undelete', () => {
     expect(stderr).toContain('no longer following the restore, which carries on')
     expect((error as unknown as {code: string}).code).toBe('outcome_unknown')
   })
+  it('says how to get the sys_id when a number was given in its place', async () => {
+    const {error} = await cli(RecordUndelete, ['-t', 'incident', '-s', 'INC0010023'])
+    expect(exitOf(error)).toBe(2)
+    const suggestions = (error as {suggestions?: string[]}).suggestions?.join('\n')
+    expect(suggestions).toContain('nex query incident --query "number=INC0010023" --fields sys_id,number')
+    expect(suggestions).toContain('nex record deleted --table incident')
+  })
+
   it('refuses a malformed id before any request', async () => {
     expect(exitOf((await cli(RecordUndelete, ['-t', 'incident', '-s', 'x'])).error)).toBe(2)
     expect(DeletedRecordManager.prototype.findDeleted).not.toHaveBeenCalled()

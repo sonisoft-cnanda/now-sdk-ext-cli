@@ -64,6 +64,7 @@ static flags = {
       {command: 'workflow outline', for: 'reading what the workflow does; --flow-hints marks likely Flow Designer constructs without a plan'},
       {command: 'workflow export', for: 'saving the workflow definition itself as JSON'},
       {command: 'flow copy', for: 'copying an existing Flow Designer flow; this starts from a legacy workflow and creates no flow'},
+      {command: 'flow create', for: 'a new Flow Designer flow from a manifest; this starts from a legacy workflow and creates no flow'},
     ],
   }
   static summary = 'Plan the move of a legacy workflow to Flow Designer and write a Fluent flow skeleton.'

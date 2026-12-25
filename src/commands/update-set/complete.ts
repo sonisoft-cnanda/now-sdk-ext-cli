@@ -34,6 +34,7 @@ A Default set and a set that is not In progress are refused. nex update-set insp
       {command: 'update-set inspect', for: 'counting the captures first (--expected-captures must match)'},
       {command: 'update-set move-capture', for: 'a capture that belongs in another set, before completing'},
       {command: 'update-set export', for: 'the XML of a set that is already Complete'},
+      {command: 'update-set commit', for: 'applying a set on another instance after it was moved there'},
     ],
   }
   static summary = 'Complete an update set after checking what it holds, and read the state back.'

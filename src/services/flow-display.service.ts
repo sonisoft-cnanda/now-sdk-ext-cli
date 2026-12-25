@@ -538,16 +538,18 @@ export class FlowDisplayService {
 
   private _mapLogLevel(level: string): string {
     switch (level) {
-      case '-1': { return 'ERROR';
+      // The choices of sys_flow_log.level, read on an instance. This had -1 as ERROR and 2 as INFO, so the errors
+      // of a run were printed as information.
+      case '-1': { return 'DEBUG';
+      }
+
+      case '0': { return 'INFO ';
       }
 
       case '1': { return 'WARN ';
       }
 
-      case '2': { return 'INFO ';
-      }
-
-      case '3': { return 'DEBUG';
+      case '2': { return 'ERROR';
       }
 
       default: { return `L${level}  `.slice(0, 5);

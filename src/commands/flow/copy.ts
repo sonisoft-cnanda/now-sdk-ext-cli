@@ -5,6 +5,7 @@ import { FlowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { flowDraftHints, writeHints } from '../../common/hints.js'
 import { FlowDisplayService } from '../../services/flow-display.service.js'
 
 export class FlowCopy extends AuthenticatedCommand<typeof FlowCopy> {
@@ -16,7 +17,8 @@ export class FlowCopy extends AuthenticatedCommand<typeof FlowCopy> {
     'Copy a flow before changing one that ships with the platform or belongs to another application, and work ' +
     'on the copy: nex flow test runs the draft, and nex flow debug run stops it at a step. --target-scope is ' +
     'a scope sys_id, which nex scope --list shows. A copy that fails is reported with success false, and the ' +
-    'command still exits 0.'
+    'command exits 1, with the result still printed. Whether the copy was captured in an update set is not ' +
+    'checked.'
   static examples = [
     {
       description: 'Copy an OOB flow into your app scope',
@@ -67,6 +69,10 @@ export class FlowCopy extends AuthenticatedCommand<typeof FlowCopy> {
       {command: 'flow definition', for: 'reading a flow without creating anything'},
       {command: 'flow test', for: 'running a flow as it is, with no copy'},
       {command: 'scope', for: 'finding the sys_id of the target application (--list)'},
+      {command: 'flow copy-verified', for: 'a copy that must be complete and captured in your update set; this makes one call and checks neither'},
+      {command: 'flow create', for: 'a flow from a JSON file, or a copy on another instance (from nex flow export)'},
+      {command: 'flow update', for: 'changing the flow itself'},
+      {command: 'flow publish', for: 'making the copy live; the copy is a draft'},
     ],
   }
   static summary = 'Copy a flow into another application as an unpublished draft with a new name.'
@@ -74,6 +80,7 @@ export class FlowCopy extends AuthenticatedCommand<typeof FlowCopy> {
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowCopy);
     const displayService = new FlowDisplayService();
+    let failed = false;
 
     try {
       // No scope in constructor — copyFlow uses ProcessFlow REST API directly
@@ -92,9 +99,15 @@ export class FlowCopy extends AuthenticatedCommand<typeof FlowCopy> {
         flags.json ? console.log(line) : this.log(line);
       }
 
+      if (result.success) writeHints(flowDraftHints(result.newFlowSysId, {connection: `${flags.auth ? ` --auth ${flags.auth}` : ''}${flags['cred-store'] ? ' --cred-store' : ''}`, type: 'flow'}));
+
+      failed = !result.success;
     } catch (error) {
       this._logger.error("Error copying flow.", error as Error);
       this.error(error as Error);
     }
+
+    // A copy that was not made is a failure of the command: it used to exit 0 with success: false.
+    if (failed) this.exit(1);
   }
 }

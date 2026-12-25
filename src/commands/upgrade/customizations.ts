@@ -1,7 +1,9 @@
-import {Errors, Flags} from '@oclif/core'
+import {Flags} from '@oclif/core'
 import {compareCustomizations, type Customization, type CustomizationComparison, CustomizationInventory, type CustomizationInventoryReport} from '@sonisoft/now-sdk-ext-core'
 import {readFile} from 'node:fs/promises'
 
+import {type CommandGuide} from '../../common/command-guide.js'
+import {usageError} from '../../common/exit-codes.js'
 import {PromotionCommand} from '../../common/promotion-command.js'
 import {clean, sinceFlag} from '../../common/record-command.js'
 
@@ -23,6 +25,22 @@ since an earlier run that was saved with --json and the same filters.`
     'max-read': Flags.integer({default: 5000, description: 'Read at most this many files.', max: 20_000, min: 1}),
     since: sinceFlag,
   }
+  static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['customized', 'out of the box', 'OOB', 'modified files', 'baseline', 'drift'],
+    output: '{customizations[{kind, type, name, application, changedOn, changedBy, updateSet, openFindings[]}], complete, notes[]}; with --baseline {added[], changed[], removed[], reliable}',
+    seeAlso: ['upgrade skipped', 'record versions'],
+    useFor: [
+      'what has been changed from the out-of-the-box state',
+      'what was customized since an earlier run (--baseline)',
+    ],
+    useInstead: [
+      {command: 'upgrade skipped', for: 'only the files that an upgrade left alone and that wait for a review'},
+      {command: 'record versions', for: 'the history of one file'},
+      {command: 'update-set inspect', for: 'what one update set holds'},
+    ],
+  }
+  static summary = 'List every customized file of an instance: modified ones, and ones made on it.'
 
   public async run(): Promise<CustomizationComparison | CustomizationInventoryReport> {
     const {application, baseline, kind, 'max-read': maxRead, since} = this.flags
@@ -49,5 +67,5 @@ async function readBaseline(path: string): Promise<CustomizationInventoryReport>
     if (Array.isArray(report.customizations) && typeof report.complete === 'boolean') return report
   } catch {/* reported below */}
 
-  throw new Errors.CLIError(`${path} is not the --json output of an earlier run. Nothing was sent.`, {exit: 2})
+  throw usageError(`${path} is not the --json output of an earlier run. Nothing was sent.`)
 }

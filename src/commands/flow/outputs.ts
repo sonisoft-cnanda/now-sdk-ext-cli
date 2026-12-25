@@ -57,6 +57,7 @@ static guide: CommandGuide = {
       {command: 'flow status', for: 'whether the run has finished'},
       {command: 'flow details', for: 'the inputs and outputs of every step, not only the final outputs'},
       {command: 'flow error', for: 'why the run failed'},
+      {command: 'flow definition', for: 'the outputs a flow declares, without a run'},
     ],
   }
 static summary = 'Get the output values of one flow, subflow or action run by its context id.'

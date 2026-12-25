@@ -213,7 +213,8 @@ describe('nex OAuth grants in a headless process', () => {
 
   function expectQuery(result: Awaited<ReturnType<typeof nex>>) {
     equal(result.exitCode, 0, result.stdout + result.stderr)
-    expect(JSON.parse(result.stdout)).toEqual({table: 'incident', count: 1, records: [row]})
+    // The page fields (offset, limit, total, more, next) depend on the fixture's total; the records are the point here.
+    expect(JSON.parse(result.stdout)).toMatchObject({table: 'incident', count: 1, records: [row]})
   }
 
   it('requires an explicit instance even when the password is piped to stdin', async () => {
@@ -300,7 +301,7 @@ describe('nex OAuth grants in a headless process', () => {
     const storedEnvelope = JSON.stringify({version: 1, ciphertext: 'synthetic-envelope'})
     if (envelope) await writeFile(store, storedEnvelope, {mode: 0o600})
     const result = await nex([...query, '--auth', alias], {...sdk, PATH: directory, SN_CRED_STORE: backend})
-    expect(result.exitCode).toBe(1)
+    expect(result.exitCode).toBe(3) // no usable credential
     const {error} = JSON.parse(result.stdout)
     expect(error.code).toBe(code)
     expect(error.message).toContain('Nex now uses the bundled store by default')

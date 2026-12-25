@@ -2,6 +2,8 @@ import {Args, Errors, Flags} from '@oclif/core'
 import {inspectUpdateSetXml, type LoadUpdateSetResult, RetrievedUpdateSetManager, UpdateSetXmlError, type UpdateSetXmlInspection} from '@sonisoft/now-sdk-ext-core'
 import {readFile} from 'node:fs/promises'
 
+import {type CommandGuide} from '../../common/command-guide.js'
+import {usageError} from '../../common/exit-codes.js'
 import {PromotionCommand, setLine} from '../../common/promotion-command.js'
 import {clean} from '../../common/record-command.js'
 
@@ -12,7 +14,7 @@ export default class UpdateSetLoad extends PromotionCommand<typeof UpdateSetLoad
   static description = `Load an update set from its XML file, as "Import Update Set from XML" does (--auth is the target).
 
 The file is checked first, and every update is read back. A set that is there already is not loaded again.
-Nothing in it is applied until it is previewed and committed. --dry-run only shows what the file holds and
+Nothing in it is applied yet: in order, load, preview, decide each problem, commit. --dry-run only shows what the file holds and
 needs no instance.`
   static examples = [
     '<%= config.bin %> <%= command.id %> ./update-set.xml --dry-run',
@@ -21,6 +23,21 @@ needs no instance.`
   static flags = {
     'dry-run': Flags.boolean({description: 'Only check the file and show what it holds.'}),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['import update set', 'upload xml', 'promote', 'deploy'],
+    output: '{set, alreadyLoaded, membersVerified, inspection{name, members[], summary[]}}; with --dry-run the inspection alone',
+    seeAlso: ['update-set export', 'update-set preview', 'update-set commit'],
+    useFor: [
+      'moving an update set to another instance as a file',
+      'seeing what an update set XML file holds, without an instance (--dry-run)',
+    ],
+    useInstead: [
+      {command: 'update-set retrieve', for: 'a set on an instance that this one has as a source; no file is needed'},
+      {command: 'xml import', for: 'records exported as XML; it applies them at once, with no preview'},
+    ],
+  }
+  static summary = 'Load an update set from its XML file into this instance; nothing is applied.'
 
   protected needsInstance(): boolean {
     return !this.flags['dry-run']
@@ -28,7 +45,7 @@ needs no instance.`
 
   public async run(): Promise<LoadUpdateSetResult | UpdateSetXmlInspection> {
     const xml = await readFile(this.args.file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      throw new Errors.CLIError(`Could not read ${this.args.file} (${error.code ?? 'error'}). Nothing was sent.`, {exit: 2})
+      throw usageError(`Could not read ${this.args.file} (${error.code ?? 'error'}). Nothing was sent.`)
     })
     if (this.flags['dry-run']) {
       try {

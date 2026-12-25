@@ -71,6 +71,10 @@ export class FlowDetails extends AuthenticatedCommand<typeof FlowDetails> {
       {command: 'flow logs', for: 'the log messages of the run'},
       {command: 'flow definition', for: 'what the flow is made of, with no run involved'},
       {command: 'flow debug run', for: 'stopping a new run at a step to inspect it'},
+      {command: 'flow report', for: 'only the failed steps, each with its error message, also when the step report is not available'},
+      {command: 'flow runs', for: 'finding the context id of a run'},
+      {command: 'flow outputs', for: 'only the final output values of the run'},
+      {command: 'flow why', for: 'a flow that did not run at all for a record'},
     ],
   }
   static summary = 'Show what each step of one flow run did: state, timing, inputs and outputs.'

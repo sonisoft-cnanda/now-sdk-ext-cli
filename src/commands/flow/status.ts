@@ -54,6 +54,9 @@ static guide: CommandGuide = {
       {command: 'flow logs', for: 'the log messages the run wrote'},
       {command: 'flow outputs', for: 'the values the run returned'},
       {command: 'flow error', for: 'the error message of a failed run'},
+      {command: 'flow report', for: 'which steps failed and why; it only reads, and this runs a script'},
+      {command: 'flow runs', for: 'the state of many runs, or finding a context id'},
+      {command: 'flow why', for: 'a flow that did not run at all for a record'},
     ],
   }
 static summary = 'Show the state of one flow run by context id: state, name, started and ended.'

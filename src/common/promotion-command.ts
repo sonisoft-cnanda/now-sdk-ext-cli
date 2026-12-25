@@ -4,6 +4,7 @@ import type {PreviewProblem, RetrievedContents, RetrievedUpdateSet, SkippedFindi
 import {Args, Errors} from '@oclif/core'
 import {flushLogs, isRecordRevertError, isSkippedUpdateError, isUpdateSetPromotionError} from '@sonisoft/now-sdk-ext-core'
 
+import {usageError} from './exit-codes.js'
 import {clean, RecordCommand, SYS_ID} from './record-command.js'
 import {cancelOnInterrupt} from './script-run.js'
 
@@ -11,7 +12,7 @@ export const setArg = Args.string({description: 'sys_id or exact name of the Ret
 
 /** Base of the commands that move update sets and review upgrades: core's reason becomes the error code. */
 export abstract class PromotionCommand<T extends typeof Command> extends RecordCommand<T> {
-  protected async catch(error: Error & {exitCode?: number}): Promise<void> {
+  protected async catch(error: Error & {exitCode?: number}): Promise<unknown> {
     if (!isUpdateSetPromotionError(error) && !isSkippedUpdateError(error) && !isRecordRevertError(error)) return super.catch(error)
     await flushLogs()
     return super.catch(new Errors.CLIError(error.message, {code: error.reason, exit: 1}))
@@ -25,7 +26,7 @@ export abstract class PromotionCommand<T extends typeof Command> extends RecordC
   }
 
   protected requireId(value: string, what: string): void {
-    if (!SYS_ID.test(value)) throw new Errors.CLIError(`${what} must be a 32-character sys_id. Nothing was sent.`, {exit: 2})
+    if (!SYS_ID.test(value)) throw usageError(`${what} must be a 32-character sys_id. Nothing was sent.`)
   }
 }
 

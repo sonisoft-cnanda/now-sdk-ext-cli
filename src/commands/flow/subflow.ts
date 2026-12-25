@@ -6,6 +6,7 @@ import { FlowManager } from '@sonisoft/now-sdk-ext-core'
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
 import { flowRunHints, writeHints } from '../../common/hints.js'
+import { jsonObjectFlag } from '../../common/json-flag.js'
 import { FlowDisplayService } from '../../services/flow-display.service.js'
 
 export class FlowSubflow extends AuthenticatedCommand<typeof FlowSubflow> {
@@ -76,24 +77,22 @@ static guide: CommandGuide = {
       {command: 'flow action', for: 'a single action'},
       {command: 'flow debug run', for: "stopping a subflow at a step to see each step's data; it also runs an unpublished draft"},
       {command: 'flow definition', for: 'the inputs and outputs a subflow declares, without running it'},
+      {command: 'flow test-record', for: 'testing a subflow that is not published (--inputs)'},
     ],
   }
 static summary = 'Run a published subflow by its scoped name and return its context id and outputs.'
+
+  /** Before the credential is looked for: --inputs that is not a JSON object is a mistake in the command line. */
+  protected checkInput(): void {
+    this.readInputs();
+  }
 
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowSubflow);
     const displayService = new FlowDisplayService();
 
     try {
-      let inputs: Record<string, unknown> | undefined;
-      if (flags.inputs) {
-        try {
-          inputs = JSON.parse(flags.inputs);
-        } catch {
-          this.error('Invalid JSON in --inputs flag.');
-          return;
-        }
-      }
+      const inputs = this.readInputs();
 
       const flowManager = new FlowManager(this.instance, flags.scope);
 
@@ -111,11 +110,16 @@ static summary = 'Run a published subflow by its scoped name and return its cont
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
 
-      writeHints([...flowRunHints((result as {contextId?: unknown}).contextId)]);
+      writeHints([...flowRunHints((result as {contextId?: unknown}).contextId, 'nex', {failed: !result.success})]);
 
     } catch (error) {
       this._logger.error("Error executing subflow.", error as Error);
       this.error(error as Error);
     }
+  }
+
+  private readInputs(): Record<string, unknown> | undefined {
+    const text = this.flags.inputs as string | undefined;
+    return text ? jsonObjectFlag('inputs', text, '{"name":"value"}') : undefined;
   }
 }
