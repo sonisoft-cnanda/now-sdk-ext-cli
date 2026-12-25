@@ -124,6 +124,11 @@ export default class Table extends AuthenticatedCommand<typeof Table> {
       throw usageError('--search was given an empty value.', [`${bin} table --search "<part of a name or label>"`])
     }
 
+    // As core's search has it: said here, before a credential is looked for.
+    if (search !== undefined && (search.trim().length > 80 || /[\^\r\n]|^javascript:/i.test(search.trim()))) {
+      throw usageError('--search takes 1 to 80 characters, without ^ or a line break.', [`${bin} table --search "<part of a name or label>"`])
+    }
+
     if (search === undefined && !table) {
       throw usageError('Name a table, or search for one.', [
         `Usage: ${bin} table <table> [flags]`, `Example: ${bin} table incident`, `Find a table by its label: ${bin} table --search "<text>"`,

@@ -8,6 +8,17 @@ import {distance, explainUsageError, firstExample, nearest, usageLine, type Usag
 const INTERNAL = new Set(['nexUsage', 'parse', 'showHelp'])
 
 /**
+ * Wait until what was printed has been handed over. oclif ends a failed command with process.exit(), and output to a
+ * pipe is asynchronous: a result larger than the pipe takes at once was cut off at 64 KB, and `--json | jq` got half
+ * a document. A reader that went away ends the wait with an error, which changes nothing here.
+ */
+async function flushOutput(): Promise<void> {
+  for (const stream of [process.stdout, process.stderr]) {
+    if (stream.writableLength > 0) await new Promise<void>(resolve => { stream.write('', () => resolve()) }) // eslint-disable-line no-await-in-loop
+  }
+}
+
+/**
  * The base of every nex command. It owns what must be the same on all of them, whether or not they talk to an
  * instance:
  *   - a usage error says how to fix the command line (usage-errors.ts);
@@ -24,10 +35,12 @@ export abstract class NexCommand extends Command {
     if ((error as {code?: string}).code === 'EEXIT') {
       const code = (error as {oclif?: {exit?: number}}).oclif?.exit
       if (typeof code === 'number' && this.jsonEnabled()) process.exitCode = code
+      await flushOutput()
       throw error
     }
 
     this.prepareError(error)
+    await flushOutput()
     return super.catch(error)
   }
 

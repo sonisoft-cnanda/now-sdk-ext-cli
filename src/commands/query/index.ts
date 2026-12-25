@@ -23,6 +23,8 @@ const SYS_ID = /^\w{1,32}$/
 
 /** The page size of --all when --limit is not given. */
 const ALL_PAGE_SIZE = 1000
+/** The most core reads in one page. */
+const MAX_PAGE_SIZE = 10_000
 
 export class Query extends AuthenticatedCommand<typeof Query> {
 
@@ -33,7 +35,7 @@ static description = 'Returns one page of records from one table: --limit record
     'matches in all, and when more exist than this page holds, the text ends with how many more and the exact ' +
     'command for the next page, --offset filled in; --json carries more, total and next {command, offset}. Read ' +
     'until more is false. A page shorter than --limit is not the end: the instance leaves out records this user ' +
-    'may not read after counting them, so go by more, not by the number of rows. --limit has no maximum.\n\n' +
+    'may not read after counting them, so go by more, not by the number of rows. A single page takes any --limit; with --all or --output it is at most 10000.\n\n' +
     '--all reads every page, 1000 records at a time unless --limit says otherwise, until nothing more matches. ' +
     '--output writes the records to a file instead of the output, a page at a time: JSON Lines (.jsonl, the ' +
     'default), a JSON array (.json) or CSV (.csv). The output then says how many were written of how many match, ' +
@@ -107,7 +109,7 @@ static flags = {
     }),
     'limit': Flags.integer({
       char: 'l',
-      description: 'Records per page. Default 20; there is no maximum. Does not apply with --sys-id',
+      description: 'Records per page. Default 20; at most 10000 with --all or --output. Does not apply with --sys-id',
       required: false,
       default: 20,
       min: 1,
@@ -196,6 +198,10 @@ static summary = 'Read records from any table, filtered by an encoded query. The
       throw usageError('--sys-id reads one record, so --all and --output do not apply.', [`${bin} query ${this.flags.table ?? '<table>'} --sys-id <sys_id>`])
     }
 
+    if ((this.flags.all || output) && this.pageSize() > MAX_PAGE_SIZE) {
+      throw usageError(`--limit is the records per page here, at most ${MAX_PAGE_SIZE}: ${this.flags.limit} was given.`, [`The same records, whatever their number: ${this.allPages()}`])
+    }
+
     if (output) this.checkOutput(output)
     if (sysId === undefined) return
     const table = this.flags.table ?? '<table>'
@@ -280,6 +286,21 @@ static summary = 'Read records from any table, filtered by an encoded query. The
         ],
       });
     }
+  }
+
+  /** This command line with --all and without --limit: every record it asks for. */
+  private allPages(): string {
+    const {flags} = this
+    const words = [this.config.bin, 'query', flags.table as string]
+    if (flags.query) words.push('--query', shellWord(flags.query as string))
+    if (flags.fields) words.push('--fields', shellWord(flags.fields as string))
+    if (flags['display-value']) words.push('--display-value')
+    words.push('--all')
+    if (flags.output) words.push('--output', shellWord(flags.output as string))
+    if (flags['output-format']) words.push('--output-format', flags['output-format'] as string)
+    if (flags.append) words.push('--append')
+    if (flags.auth) words.push('--auth', shellWord(flags.auth as string))
+    return words.join(' ')
   }
 
   /** A file that cannot be written as asked is refused as a usage error, in this command's own flags. */

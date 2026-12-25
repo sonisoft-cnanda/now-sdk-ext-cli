@@ -159,7 +159,11 @@ static summary = 'Run an ATF test or test suite on the instance, wait for it, an
 
   /** A single test has no call in core that starts it without waiting, so --no-wait cannot apply to one. */
   protected checkInput(): void {
-    const flags = this.flags as {'test-id'?: string; wait?: boolean}
+    const flags = this.flags as {'suite-id'?: string; 'suite-name'?: string; 'test-id'?: string; wait?: boolean}
+    if (isNilOrEmpty(flags['test-id']) && isNilOrEmpty(flags['suite-id']) && isNilOrEmpty(flags['suite-name'])) {
+      throw usageError('Say what to run: --test-id, --suite-id or --suite-name.', [`${this.config.bin} atf --suite-name "<name>"`])
+    }
+
     if (flags.wait === false && !isNilOrEmpty(flags['test-id'])) {
       throw usageError('--no-wait applies to a suite (--suite-id or --suite-name). A single test is always waited for.', [
         `${this.config.bin} atf --test-id ${flags['test-id']}`,
@@ -172,11 +176,6 @@ static summary = 'Run an ATF test or test suite on the instance, wait for it, an
     const {args, flags} = await this.parse(Atf);
     const resultFormatter = new AtfResultFormatterService();
 
-    // Validate that at least one execution option is provided
-    if (isNilOrEmpty(flags['test-id']) && isNilOrEmpty(flags['suite-id']) && isNilOrEmpty(flags['suite-name'])) {
-      this.error('You must specify either --test-id, --suite-id, or --suite-name');
-      return;
-    }
 
     let failed = false;
 

@@ -50,8 +50,8 @@ export async function referenceText(table: string, query: string | undefined, re
     const compared = TEXT_OPERATOR.exec(condition.slice(field.length))
     if (!compared) continue
     const value = compared[2].trim()
-    // A sys_id, an empty value, a script or a dynamic filter: nothing to say.
-    if (value === '' || /^[\da-f]{32}$/i.test(value) || /^(javascript:|dynamic)/i.test(value) || /^[\da-f]{32}(,[\da-f]{32})*$/i.test(value)) continue
+    // A sys_id (global is one), an empty value, a script or a dynamic filter: nothing to say.
+    if (value === '' || value === 'NULL' || value === 'global' || /^[\da-f]{32}$/i.test(value) || /^(javascript:|dynamic)/i.test(value) || /^[\da-f]{32}(,[\da-f]{32})*$/i.test(value)) continue
     candidates.push({condition, field, operator: compared[1], value})
   }
 

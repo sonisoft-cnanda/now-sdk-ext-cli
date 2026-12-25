@@ -137,9 +137,9 @@ static summary = 'Read system log entries once and return. To follow the log liv
       since: window === undefined ? undefined : new Date(Date.now() - window),
     });
 
-    // The query that is sent, not only --query: the window and the level name columns too.
+    // Only what the caller wrote: the window, the level and the order are this command's own columns.
     if (flags.validate) {
-      await validateFields(schemaReader(this.instance), {bin: this.config.bin, query, table: 'syslog'});
+      await validateFields(schemaReader(this.instance), {bin: this.config.bin, query: flags.query, table: 'syslog'});
     }
 
     try {

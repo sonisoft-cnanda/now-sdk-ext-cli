@@ -1,5 +1,5 @@
 import {Flags} from '@oclif/core'
-import {ListLayoutWriter, type ListLayoutWriteResult} from '@sonisoft/now-sdk-ext-core'
+import {ListLayoutWriter, type ListLayoutWriteResult, type MetadataWriteOptions} from '@sonisoft/now-sdk-ext-core'
 import {readFileSync} from 'node:fs'
 
 import {type CommandGuide} from '../../../common/command-guide.js'
@@ -80,13 +80,15 @@ the list back. A refusal names its reason and what to do next (error.metadata wi
   static summary = 'Replace the columns of a table\'s list for one view, in order, and verify the capture.'
 protected metadataAction = 'list-layout set'
   protected metadataTable = 'sys_ui_list'
+/** What checkInput() read. Kept: a file that is a pipe has nothing left for a second read. */
+  private checked?: {columns: string[]; options: Pick<MetadataWriteOptions, 'scope' | 'storeCustomization' | 'updateSet'>; table: string; view: string}
 
   protected checkInput(): void {
-    inputAsUsage(this, () => this.input())
+    inputAsUsage(this, () => { this.checked = this.input() })
   }
 
   public async run(): Promise<ListLayoutWriteResult> {
-    const {columns, options, table, view} = this.input()
+    const {columns, options, table, view} = this.checked ?? this.input()
     const result = await new ListLayoutWriter(this.instance).setListLayout(table, {...options, columns, updateSet: options.updateSet!, view})
     const display = new MetadataDisplayService()
     const safe = display.listLayoutResult(result)

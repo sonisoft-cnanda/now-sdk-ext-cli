@@ -265,6 +265,9 @@ export class QueryDisplayService {
         ...(page ? {
           limit: page.limit, more: page.more, offset: page.offset, ...(page.total === undefined ? {} : {total: page.total}),
           ...(page.more && options.next ? {next: {command: options.next, offset: page.nextOffset}} : {}),
+          // With --all there is no next page: why records are missing, as data.
+          ...(options.all && page.more ? {stopped: 'table_grew'} : {}),
+          ...(options.all && !page.more && page.total !== undefined && page.total - page.offset > records.length ? {unreturned: page.total - page.offset - records.length} : {}),
         } : {}),
       }, null, 2)];
     }
@@ -272,6 +275,11 @@ export class QueryDisplayService {
     const lines: string[] = [];
 
     if (records.length === 0) {
+      if (options.all && page?.total) {
+        lines.push(`\nNo record of "${tableName}" was returned; the query matches ${page.total}, which this user may not read.`)
+        return lines
+      }
+
       // Past the end, or a page whose records this user may not read: the total says which.
       if (page && page.total !== undefined && page.total > 0) {
         lines.push(`\nNo records on this page of "${tableName}" (--offset ${page.offset}); the query matches ${page.total} in all.`)
@@ -333,8 +341,12 @@ export class QueryDisplayService {
 
     // Whatever this table left out, it says: a result that looks complete and is not costs more than a longer one.
     const notes: string[] = [];
-    const hiddenRows = page?.total === undefined || options.all ? 0 : Math.max(end - page.offset - records.length, 0)
-    if (hiddenRows > 0) notes.push(`${hiddenRows} record${hiddenRows === 1 ? '' : 's'} in this range ${hiddenRows === 1 ? 'is' : 'are'} not shown: this user may not read ${hiddenRows === 1 ? 'it' : 'them'}.`)
+    // With --all the range is everything from the offset on.
+    const last = options.all ? page?.total ?? 0 : end
+    const hiddenRows = page?.total === undefined || (options.all && page.more) ? 0 : Math.max(last - page.offset - records.length, 0)
+    // Over several pages the table can have changed since the first one counted.
+    if (hiddenRows > 0 && options.all) notes.push(`${hiddenRows} of the ${page?.total} records counted when the read began ${hiddenRows === 1 ? 'was' : 'were'} not returned: this user may not read ${hiddenRows === 1 ? 'it' : 'them'}, or ${hiddenRows === 1 ? 'it' : 'they'} changed since.`)
+    else if (hiddenRows > 0) notes.push(`${hiddenRows} record${hiddenRows === 1 ? '' : 's'} in this range ${hiddenRows === 1 ? 'is' : 'are'} not shown: this user may not read ${hiddenRows === 1 ? 'it' : 'them'}.`)
     const absent = named.filter(field => !available.includes(field));
     if (absent.length > 0) notes.push(`No record on this page has ${absent.join(', ')}: empty, or not readable by this user.`);
     if (hidden.length > 0) {
@@ -343,7 +355,9 @@ export class QueryDisplayService {
     }
 
     if (cut) notes.push('Values ending in ... are cut to fit. --json returns them whole.');
-    if (page?.more) {
+    if (page?.more && options.all) {
+      notes.push('Records kept being added while the table was read, so reading stopped: more match now than are shown. Narrow the query to a fixed range, such as one that ends at a time.')
+    } else if (page?.more) {
       // Said as a count when the instance gave one: "may match" left a reader to guess whether to read again.
       const rest = page.total === undefined ? 'More records may match' : `${page.total - page.offset - page.limit} more of ${page.total} matching records are not on this page`
       notes.push(`${rest}. Next page: ${options.next ?? `--offset ${page.nextOffset}`}`)
@@ -372,7 +386,7 @@ export class QueryDisplayService {
       return [JSON.stringify({
         fields: written.fields, file: written.file, format: written.format, query: written.query, table: written.table,
         written: written.written, ...(written.total === undefined ? {} : {total: written.total}), more: written.more, offset: written.offset,
-        pages: written.pages, ...(written.more && written.next ? {next: {command: written.next}} : {}), ...(unreturned ? {unreturned} : {}),
+        pages: written.pages, ...(written.more && written.next ? {next: {command: written.next}} : {}), ...(unreturned ? {unreturned} : {}), ...(written.more && written.all ? {stopped: 'table_grew'} : {}),
         preview: written.preview,
       }, null, 2)]
     }
@@ -393,8 +407,10 @@ export class QueryDisplayService {
       }
     }
 
-    if (written.more) {
-      const left = written.total === undefined ? 0 : written.total - written.offset - (written.all ? written.written : written.limit)
+    if (written.more && written.all) {
+      lines.push('  Records kept being added while the table was read, so reading stopped: more match now than are in the file. Narrow the query to a fixed range, such as one that ends at a time.')
+    } else if (written.more) {
+      const left = written.total === undefined ? 0 : written.total - written.offset - written.limit
       const rest = written.total === undefined ? 'More records may match' : `${left} more of ${written.total} matching records are not in the file`
       const where = written.format === 'json' ? 'Next page, to a file of its own' : 'Next page, added to the same file'
       lines.push(`  ${rest}.${written.next ? ` ${where}: ${written.next}` : ''}`)

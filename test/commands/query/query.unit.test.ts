@@ -561,11 +561,12 @@ describe('nex query syslog: the query that is sent is checked', () => {
     expect(querySyslog).not.toHaveBeenCalled()
   })
 
-  it('checks the columns --since, --level and the order name, not only --query', async () => {
-    instanceSchemas({ ...SCHEMAS, syslog: ['message', 'source', 'sys_id'] })
-    const { error } = await run(QuerySyslog, ['--level', 'error'])
-    expect(error?.message).toBe("unknown field 'level' on syslog; unknown field 'sys_created_on' on syslog")
-    expect(querySyslog).not.toHaveBeenCalled()
+  it('checks only what the caller wrote: the window, the level and the order are its own columns', async () => {
+    const { error } = await run(QuerySyslog, ['--since', '15m', '--level', 'error'])
+    expect(error).toBeUndefined()
+    expect(schemaRead).not.toHaveBeenCalled()
+    const wrong = await run(QuerySyslog, ['--query', 'sorce=x'])
+    expect(wrong.error?.message).toContain("unknown field 'sorce' on syslog")
   })
 
   it('sends the query when every field is a column, after one schema read', async () => {
@@ -870,6 +871,19 @@ describe('--all and --output: every page, to a file a page at a time', () => {
     const { text } = await run(Query, ['incident', '--offset', '40', '--output', path.join(dir, 'tail.jsonl')])
     expect(text).toContain('This was the last page: every matching record from 41 on that this user may read was written.')
     expect(text).not.toContain('Every matching record this user may read is in the file.')
+  })
+
+  it('--all says how many of the matching records this user may not read', async () => {
+    get.mockImplementation(async () => ({ status: 200, headers: { 'x-total-count': '45' }, bodyObject: { result: Array.from({ length: 40 }, (_, index) => ({ number: `INC${index}`, sys_id: String(index).padStart(32, '0') })) } }) as unknown as IHttpResponse<{ result: Row[] }>)
+    const { text } = await run(Query, ['incident', '--all'])
+    expect(text).toContain('5 of the 45 records counted when the read began were not returned: this user may not read them, or they changed since.')
+    expect(JSON.parse((await run(Query, ['incident', '--all', '--json'])).text)).toMatchObject({ count: 40, more: false, total: 45, unreturned: 5 })
+  })
+
+  it('a --limit too large for a page is refused with the same query spelled out', async () => {
+    const { error, exit } = await run(Query, ['incident', '--query', 'active=true^priority=1', '--fields', 'number', '--limit', '20000', '--all'])
+    expect(exit).toBe(2)
+    expect((error as Error & { suggestions?: string[] }).suggestions?.join(' ')).toContain("query incident --query 'active=true^priority=1' --fields number --all")
   })
 
   it('leaves no file behind when the first read fails', async () => {

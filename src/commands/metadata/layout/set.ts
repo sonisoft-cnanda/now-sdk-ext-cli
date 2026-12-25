@@ -1,5 +1,5 @@
 import {Flags} from '@oclif/core'
-import {FormLayoutWriter, type FormLayoutWriteResult} from '@sonisoft/now-sdk-ext-core'
+import {FormLayoutWriter, type FormLayoutWriteResult, type MetadataWriteOptions} from '@sonisoft/now-sdk-ext-core'
 import {readFileSync} from 'node:fs'
 
 import {type CommandGuide} from '../../../common/command-guide.js'
@@ -78,13 +78,15 @@ the layout back. A refusal names its reason and what to do next (error.metadata 
   static summary = 'Replace the fields of one form section, in order, and verify its update set capture.'
 protected metadataAction = 'layout set'
   protected metadataTable = 'sys_ui_section'
+/** What checkInput() read. Kept: a file that is a pipe has nothing left for a second read. */
+  private checked?: {elements: string[]; options: Pick<MetadataWriteOptions, 'scope' | 'storeCustomization' | 'updateSet'>; section: string}
 
   protected checkInput(): void {
-    inputAsUsage(this, () => this.input())
+    inputAsUsage(this, () => { this.checked = this.input() })
   }
 
   public async run(): Promise<FormLayoutWriteResult> {
-    const {elements, options, section} = this.input()
+    const {elements, options, section} = this.checked ?? this.input()
     const result = await new FormLayoutWriter(this.instance).setFormLayout(section, {...options, elements, updateSet: options.updateSet!})
     const display = new MetadataDisplayService()
     const safe = display.layoutResult(result)

@@ -20,7 +20,8 @@ const BUILT = fs.existsSync(path.join(REPO, 'dist', 'commands'))
 let home: string
 
 async function nex(args: string[]): Promise<{code: number; stderr: string; stdout: string}> {
-  const env: NodeJS.ProcessEnv = {...process.env, SN_CRED_STORE: 'file', SN_CRED_STORE_PATH: path.join(home, 'credentials.json'), SN_SDK_CREDENTIALS_DIR: path.join(home, 'sdk'), XDG_CONFIG_HOME: home}
+  // Whatever the caller's shell has set: no store but this one, and nothing that could change an instance.
+  const env: NodeJS.ProcessEnv = {...process.env, NEX_POLICY_DENY: 'write,execute', SN_CRED_STORE: 'file', SN_CRED_STORE_DISABLE: '', SN_CRED_STORE_PATH: path.join(home, 'credentials.json'), SN_SDK_CREDENTIALS_DIR: path.join(home, 'sdk'), XDG_CONFIG_HOME: home}
   delete env.NODE_ENV
   for (const key of Object.keys(env)) if (key.startsWith('JEST_') || key === 'SN_INSTANCE_ALIAS') delete env[key]
   try {
@@ -119,6 +120,9 @@ maybe('the command line, before any credential', () => {
       [['flow', 'subflow', '--name', 'global.x', '--inputs', '[1]'], '--inputs must be a JSON object'],
       [['flow', 'action', '--name', 'global.x', '--inputs', '{bad'], '--inputs is not valid JSON'],
       [['flow', 'test', '--flow-id', 'a'.repeat(32), '--output-map', '{bad'], '--output-map is not valid JSON'],
+      [['query', 'incident', '--limit', '20000', '--all'], 'at most 10000: 20000 was given'],
+      [['table', '--search', 'a^b'], '--search takes 1 to 80 characters'],
+      [['atf'], 'Say what to run'],
     ])('%j: an input that cannot be read, with no credential to look for', async (argv, message) => {
       const result = await nex(argv)
       expect(result.stderr.replaceAll(/\s*\n\s*›\s*/g, ' ')).toContain(message)
