@@ -128,6 +128,17 @@ describe('help --json', () => {
 })
 
 describe('root help text', () => {
+  it('fits what an agent harness keeps, with every command of this checkout in the map', () => {
+    // The same limits as help-contract.unit.test.ts sets for the built binary, held here without a build.
+    // oclif's help rewrites ids to the spaced form in place, and pages were rendered above.
+    const all = config.commands.map(command => ({hidden: command.hidden, id: command.id.replaceAll(' ', ':'), own: command.pluginName === config.name, summary: command.summary}))
+    const text = renderRoot({bin: 'nex', extra: all.filter(command => !command.own), own: all.filter(command => command.own), version: config.version, width: 120})
+    expect(text).not.toContain('MORE COMMANDS')
+    expect(text.split('\n').length).toBeLessThanOrEqual(105)
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(8 * 1024)
+    expect(text.split('\n').filter(line => line.length > 120)).toEqual([])
+  })
+
   it('names nex commands in USAGE and in START HERE, from the same model as the document', () => {
     const options = {bin: 'nex', extra: [], own: [{id: 'commands', summary: 'List'}], version: '1.0.0'}
     const text = renderRoot({...options, width: 120})

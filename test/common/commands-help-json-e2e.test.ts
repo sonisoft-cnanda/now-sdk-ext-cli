@@ -58,12 +58,12 @@ maybe('nex commands and help --json, end to end', () => {
     fs.rmSync(home, {force: true, recursive: true})
   })
 
-  it('lists every visible command in under 150 lines, with no credential store at all', async () => {
+  it('lists every visible command on a line each, with no credential store at all', async () => {
     const run = await nex(['commands'])
     expect(run.code).toBe(0)
     expect(run.stderr).toBe('')
     const lines = run.stdout.trimEnd().split('\n')
-    expect(lines.length).toBeLessThan(150)
+    expect(lines.length).toBeLessThan(200)
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}update-set use +write +/))
     expect(lines.filter(line => /^ {2}\S+:\S/.test(line))).toEqual([])
     expect(lines.map(line => line.trim().split(/\s{2,}/)[0])).not.toContain('query columns')

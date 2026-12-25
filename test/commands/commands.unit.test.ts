@@ -42,11 +42,12 @@ const visibleIds = (): string[] => own().filter(command => !command.hidden && co
 const listed = (text: string): string[] => text.split('\n').filter(line => line.startsWith('  ')).map(line => line.trim().split(/\s{2,}/)[0])
 
 describe('nex commands', () => {
-  it('lists every visible command, one line each, in under 150 lines', async () => {
+  it('lists every visible command, one line each, in a line each and little else', async () => {
     const {error, result, text} = await run([])
     expect(error).toBeUndefined()
     const lines = text.split('\n')
-    expect(lines.length).toBeLessThan(150)
+    // 166 commands since the flow authoring, record and exec commands joined; one line each is the point of the list.
+    expect(lines.length).toBeLessThan(visibleIds().length + 20)
     expect(listed(text).sort()).toEqual(visibleIds())
     expect(result!.count).toBe(visibleIds().length)
     // The name, the effect, the summary.
