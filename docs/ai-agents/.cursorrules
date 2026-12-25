@@ -150,6 +150,12 @@ Always run without `--confirm` first to preview, then add `--confirm` to execute
 | `nex update-set compare --source <alias>` | Did the sets arrive? | `--since`, `--set` |
 | `nex upgrade skipped [finding]` | What upgrades skipped | then `nex upgrade retain\|revert <finding> --yes` |
 | `nex upgrade customizations` | Every customized file | `--kind`, `--application`, `--since` |
+| `nex access check <user> <table> -s <id>` | What a user may do, and which rules stop them | `--field`, `--operation`, `--with-role` |
+| `nex access read-as <user> <table>` | Read exactly what that user gets | `--query`, `--fields` |
+| `nex access roles <user>` / `holders <role>` / `sign-in <user>` | How roles are held / by whom / what blocks a sign-in | `--role`, `--direct` |
+| `nex access sees <user>` | Whether a user sees an item or article | `--item`, `--article`, `--knowledge-base` |
+| `nex access grant\|revoke <role>` | Plan a role change; `--yes` makes it | `--user`, `--group`, `--in-role` |
+| `nex behavior field <field> -t <table> -s <id>` | Why a field is read-only, mandatory or hidden | |
 
 ### Batch Operations
 

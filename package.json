@@ -17,7 +17,7 @@
     "@servicenow/sdk-cli": "4.15.0",
     "@servicenow/sdk-cli-core": "3.0.3",
     "@servicenow/sdk-core": "4.15.0",
-    "@sonisoft/now-sdk-ext-core": "^6.33.0",
+    "@sonisoft/now-sdk-ext-core": "^6.38.0",
     "@sonisoft/sn-credstore": "^1.7.0",
     "@ts-morph/common": "^0.29.0",
     "chalk": "^4.1.2",
@@ -105,6 +105,9 @@
     ],
     "topicSeparator": " ",
     "topics": {
+      "access": {
+        "description": "Explain what a user may see and do and why, and grant or revoke roles."
+      },
       "metadata": {
         "description": "Write application metadata through forms with explicit scope and verified update-set capture."
       },
