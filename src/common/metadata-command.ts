@@ -156,7 +156,8 @@ export abstract class MetadataBaseCommand<T extends typeof Command> extends Auth
   protected async catch(error: Error & {exitCode?: number}): Promise<void> {
     // Parse errors, missing flags and failAuth are raised in init(): oclif and failAuth already say what is wrong.
     // An elevation failure (--elevate, at login) keeps its own code and remediation.
-    if (!this.executing || isRoleElevationError(error)) return super.catch(error)
+    // An error the command raised itself (a table that is not found) already says what is wrong, as for the ACL commands.
+    if (!this.executing || error instanceof Errors.CLIError || isRoleElevationError(error)) return super.catch(error)
     const refused = isPolicyRefusal(error)
     // A refusal is a decision, not a crash: log it at warn, as every other command does.
     if (refused) this.authLogger?.info('Refused by policy.', {message: error.message})

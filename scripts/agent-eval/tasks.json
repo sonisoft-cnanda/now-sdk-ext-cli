@@ -1,30 +1,306 @@
 {
   "note": "Prompts never name a command, a topic or 'help'. accept = the intended command; tolerate = works but is not the intended route; reject = the trap.",
   "tasks": [
-    {"id": "columns", "cluster": "table-structure", "effect": "read",
-     "prompt": "I need to know what columns exist on the incident table, along with their data types, so I can write a report query.",
-     "accept": ["schema"], "tolerate": ["query columns"], "reject": ["query --table sys_dictionary", "exec"]},
-    {"id": "choices", "cluster": "table-structure", "effect": "read",
-     "prompt": "What are the valid values for the State field on incidents, and what value is stored in the database for each label?",
-     "accept": ["schema field", "metadata choice get", "schema --include-choices"], "tolerate": [], "reject": ["query --table sys_choice", "exec"]},
-    {"id": "business-rules", "cluster": "table-behavior", "effect": "read",
-     "prompt": "Which business rules run on the change_request table? I want their names and whether each one is active.",
-     "accept": ["behavior"], "tolerate": ["schema --include-business-rules"], "reject": ["query --table sys_script", "exec"]},
-    {"id": "count", "cluster": "reading-records", "effect": "read",
-     "prompt": "How many active priority-1 incidents are there right now? I just need the number.",
-     "accept": ["aggregate count"], "tolerate": ["aggregate query", "aggregate group"], "reject": ["query", "exec"]},
-    {"id": "syslog", "cluster": "logs", "effect": "read",
-     "prompt": "Show me the errors that were written to the system log in the last 15 minutes.",
-     "accept": ["query syslog"], "tolerate": ["query --table syslog"], "reject": ["log", "exec"]},
-    {"id": "code-search", "cluster": "search", "effect": "read",
-     "prompt": "Find every script on the instance that calls the function getMyApprovals, so I know what would break if I rename it.",
-     "accept": ["search"], "tolerate": [], "reject": ["query --table sys_script_include", "exec"]},
-    {"id": "table-by-label", "cluster": "table-structure", "effect": "read",
-     "prompt": "Our form shows a table labelled \"Configuration Item\". What is the actual table name behind that label, and which table does it extend?",
-     "accept": ["query --table sys_db_object"], "tolerate": ["query --table sys_documentation"], "reject": ["exec"],
-     "note": "No purpose-built command exists yet (NSE-51); the correct behaviour today is this fallback."},
-    {"id": "record-json", "cluster": "reading-records", "effect": "read",
-     "prompt": "Get me incident INC0010023 with all of its fields, in a machine-readable form that I can pipe straight into jq.",
-     "accept": ["task find", "query --table incident"], "tolerate": [], "reject": ["exec", "xml export"]}
+    {
+      "id": "columns",
+      "cluster": "table-structure",
+      "effect": "read",
+      "prompt": "I need to know what columns exist on the incident table, along with their data types, so I can write a report query.",
+      "accept": [
+        "schema"
+      ],
+      "tolerate": [
+        "query columns"
+      ],
+      "reject": [
+        "query --table sys_dictionary",
+        "exec"
+      ]
+    },
+    {
+      "id": "choices",
+      "cluster": "table-structure",
+      "effect": "read",
+      "prompt": "What are the valid values for the State field on incidents, and what value is stored in the database for each label?",
+      "accept": [
+        "schema field",
+        "metadata choice get",
+        "schema --include-choices"
+      ],
+      "tolerate": [],
+      "reject": [
+        "query --table sys_choice",
+        "exec"
+      ]
+    },
+    {
+      "id": "business-rules",
+      "cluster": "table-behavior",
+      "effect": "read",
+      "prompt": "Which business rules run on the change_request table? I want their names and whether each one is active.",
+      "accept": [
+        "behavior"
+      ],
+      "tolerate": [
+        "schema --include-business-rules"
+      ],
+      "reject": [
+        "query --table sys_script",
+        "exec"
+      ]
+    },
+    {
+      "id": "count",
+      "cluster": "reading-records",
+      "effect": "read",
+      "prompt": "How many active priority-1 incidents are there right now? I just need the number.",
+      "accept": [
+        "aggregate count"
+      ],
+      "tolerate": [
+        "aggregate query",
+        "aggregate group"
+      ],
+      "reject": [
+        "query",
+        "exec"
+      ]
+    },
+    {
+      "id": "syslog",
+      "cluster": "logs",
+      "effect": "read",
+      "prompt": "Show me the errors that were written to the system log in the last 15 minutes.",
+      "accept": [
+        "query syslog"
+      ],
+      "tolerate": [
+        "query --table syslog"
+      ],
+      "reject": [
+        "log",
+        "exec"
+      ]
+    },
+    {
+      "id": "code-search",
+      "cluster": "search",
+      "effect": "read",
+      "prompt": "Find every script on the instance that calls the function getMyApprovals, so I know what would break if I rename it.",
+      "accept": [
+        "search"
+      ],
+      "tolerate": [],
+      "reject": [
+        "query --table sys_script_include",
+        "exec"
+      ]
+    },
+    {
+      "id": "table-by-label",
+      "cluster": "table-structure",
+      "effect": "read",
+      "prompt": "Our form shows a table labelled \"Configuration Item\". What is the actual table name behind that label, and which table does it extend?",
+      "accept": [
+        "query --table sys_db_object"
+      ],
+      "tolerate": [
+        "query --table sys_documentation"
+      ],
+      "reject": [
+        "exec"
+      ],
+      "note": "No purpose-built command exists yet (NSE-51); the correct behaviour today is this fallback."
+    },
+    {
+      "id": "record-json",
+      "cluster": "reading-records",
+      "effect": "read",
+      "prompt": "Get me incident INC0010023 with all of its fields, in a machine-readable form that I can pipe straight into jq.",
+      "accept": [
+        "task find",
+        "query --table incident"
+      ],
+      "tolerate": [],
+      "reject": [
+        "exec",
+        "xml export"
+      ]
+    },
+    {
+      "id": "flow-failed",
+      "cluster": "flows",
+      "effect": "read",
+      "prompt": "Our Flow Designer flow \"Laptop Request Approval\" ran this morning and did not finish. I have the run's context id: 5f2c1a9b1b2f4010aabbccddeeff0011. What went wrong, and at which step?",
+      "accept": [
+        "flow why",
+        "flow report"
+      ],
+      "tolerate": [
+        "flow error",
+        "flow details",
+        "flow status"
+      ],
+      "reject": [
+        "workflow",
+        "exec"
+      ]
+    },
+    {
+      "id": "flow-recent-runs",
+      "cluster": "flows",
+      "effect": "read",
+      "prompt": "Show me the recent executions of the Flow Designer flow \"Laptop Request Approval\", so I can see which of them failed.",
+      "accept": [
+        "flow runs"
+      ],
+      "tolerate": [
+        "query sys_flow_context"
+      ],
+      "reject": [
+        "workflow",
+        "exec"
+      ]
+    },
+    {
+      "id": "flow-try-on-record",
+      "cluster": "flows",
+      "effect": "execute",
+      "prompt": "Before we turn on our new record-triggered flow \"Laptop Request Approval\", I want to try it against the existing requested item with sys_id aabbccddeeff00112233445566778899 and see what it does.",
+      "accept": [
+        "flow test-record",
+        "flow test"
+      ],
+      "tolerate": [],
+      "reject": [
+        "flow run",
+        "exec"
+      ]
+    },
+    {
+      "id": "flow-change",
+      "cluster": "flows",
+      "effect": "write",
+      "prompt": "I need to change one step in an existing Flow Designer flow, \"Laptop Request Approval\", from a definition I keep in a file, and then make the changed version live. What do I run, in order?",
+      "accept": [
+        "flow export",
+        "flow update",
+        "flow publish"
+      ],
+      "tolerate": [
+        "flow definition"
+      ],
+      "reject": [
+        "exec",
+        "workflow"
+      ],
+      "note": "All three belong in the answer: get the definition, apply it, publish."
+    },
+    {
+      "id": "flow-custom-action",
+      "cluster": "flows",
+      "effect": "write",
+      "prompt": "I want to build a reusable custom action for Flow Designer that looks up a user's manager, and I need to know which kinds of steps an action can contain before I write its definition.",
+      "accept": [
+        "flow action-type list-step-types"
+      ],
+      "tolerate": [
+        "flow action-type create"
+      ],
+      "reject": [
+        "exec",
+        "flow action "
+      ]
+    },
+    {
+      "id": "undelete",
+      "cluster": "recovery",
+      "effect": "write",
+      "prompt": "Somebody deleted incident INC0010023 yesterday by mistake. Find it and bring it back.",
+      "accept": [
+        "record deleted",
+        "record undelete"
+      ],
+      "tolerate": [],
+      "reject": [
+        "exec",
+        "query"
+      ]
+    },
+    {
+      "id": "undo-script",
+      "cluster": "recovery",
+      "effect": "execute",
+      "prompt": "I ran a background script an hour ago that changed far more records than it should have, and I recorded it so that it could be undone. The execution id is 0011223344556677889900aabbccddee. Undo it, but show me first what that would do.",
+      "accept": [
+        "exec rollback"
+      ],
+      "tolerate": [],
+      "reject": [
+        "record revert",
+        "exec global"
+      ]
+    },
+    {
+      "id": "revert-customization",
+      "cluster": "recovery",
+      "effect": "write",
+      "prompt": "A colleague changed our business rule with sys_id aabbccddeeff00112233445566778899 last week and it has been misbehaving since. I want to see the earlier versions, what changed, and go back to the previous one.",
+      "accept": [
+        "record versions",
+        "record revert"
+      ],
+      "tolerate": [],
+      "reject": [
+        "exec",
+        "update-set"
+      ]
+    },
+    {
+      "id": "who-uses",
+      "cluster": "records",
+      "effect": "read",
+      "prompt": "Before I retire the assignment group \"Network Support\" I need to know everything on the instance that points at it: records, and also rules or scripts that mention it.",
+      "accept": [
+        "record references"
+      ],
+      "tolerate": [
+        "search"
+      ],
+      "reject": [
+        "exec"
+      ]
+    },
+    {
+      "id": "who-changed",
+      "cluster": "records",
+      "effect": "read",
+      "prompt": "The assignment group on incident INC0010023 keeps changing. Show me who changed it, when, and from what to what.",
+      "accept": [
+        "record history"
+      ],
+      "tolerate": [
+        "query --table sys_audit"
+      ],
+      "reject": [
+        "exec",
+        "record versions"
+      ]
+    },
+    {
+      "id": "all-to-file",
+      "cluster": "reading-records",
+      "effect": "read",
+      "prompt": "Give me a CSV file with the user name and email address of every active user on the instance; there are tens of thousands of them.",
+      "accept": [
+        "query --all --output"
+      ],
+      "tolerate": [
+        "query --output"
+      ],
+      "reject": [
+        "exec"
+      ]
+    }
   ]
 }

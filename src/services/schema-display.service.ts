@@ -82,8 +82,11 @@ export class SchemaDisplayService {
       }
 
       lines.push("  " + "\u2500".repeat(50));
+    } else if (field.choiceCount > 0) {
+      lines.push(`\n  Choices: ${field.choiceCount}, too many to list here. Read them with: nex query sys_choice --query "name=${field.choicesFrom}^element=${field.field}^inactive!=true" --fields label,value,language --all --output choices.csv`);
     }
 
+    for (const warning of field.warnings ?? []) lines.push(`  Incomplete: ${warning}`);
     return lines;
   }
 

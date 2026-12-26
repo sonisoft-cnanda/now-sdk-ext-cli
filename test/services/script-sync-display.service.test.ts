@@ -27,6 +27,11 @@ describe('ScriptSyncDisplayService', () => {
       timestamp: '2025-01-01T00:00:00.000Z',
     }
 
+    it('says why a push failed: it was only in the JSON document', () => {
+      const text = service.formatSyncResult({...pushResult, error: 'Update failed with status: 403', message: "Failed to push Script Include 'TestScript'", success: false}, false).join('\n')
+      expect(text).toContain('Reason:    Update failed with status: 403')
+    })
+
     describe('JSON output', () => {
       it('should return JSON string for pull result', () => {
         const lines = service.formatSyncResult(pullResult, true)

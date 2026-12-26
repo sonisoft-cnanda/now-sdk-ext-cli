@@ -66,8 +66,8 @@ describe('transaction commands', () => {
 
   it('returns complete empty and populated result objects for native JSON serialization', async () => {
     getTransactions.mockResolvedValueOnce([])
-    expect(await TransactionList.run(['--auth', 'test', '--json'])).toEqual({count: 0, transactions: []})
-    expect(await TransactionList.run(['--auth', 'test', '--json'])).toEqual({count: 1, transactions: [record]})
+    expect(await TransactionList.run(['--auth', 'test', '--json'])).toEqual({count: 0, limit: 1000, more: false, transactions: []})
+    expect(await TransactionList.run(['--auth', 'test', '--json'])).toEqual({count: 1, limit: 1000, more: false, transactions: [record]})
   })
 
   it('emits exactly one complete JSON document on stdout', async () => {
@@ -75,7 +75,7 @@ describe('transaction commands', () => {
     try {
       await TransactionList.run(['--auth', 'test', '--json'])
       const stdout = output.mock.calls.flat().join('\n')
-      expect(JSON.parse(stdout)).toEqual({count: 1, transactions: [record]})
+      expect(JSON.parse(stdout)).toEqual({count: 1, limit: 1000, more: false, transactions: [record]})
       expect(output).toHaveBeenCalledTimes(1)
     } finally {
       output.mockRestore()

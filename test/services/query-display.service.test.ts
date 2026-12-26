@@ -95,9 +95,13 @@ describe('QueryDisplayService', () => {
           expect(lines.join('\n')).not.toContain('not shown')
         })
 
-        it('ignores a named field the instance did not return', () => {
-          const lines = service.formatTableResults(wide, 'incident', false, {fields: 'a,nope'})
-          expect(lines.find(line => /^\s+a\s*$/.test(line))).toBeDefined()
+        it('shows a named field that only a later record has, and says when no record has one', () => {
+          // A dot-walked column is absent from a record whose reference is empty.
+          const records = [{number: 'INC1'}, {'caller_id.email': 'a@b.c', number: 'INC2'}]
+          const output = service.formatTableResults(records, 'incident', false, {fields: 'number,caller_id.email,nope'}).join('\n')
+          expect(output).toContain('a@b.c')
+          expect(output).toContain('No record on this page has nope: empty, or not readable by this user.')
+          expect(output).not.toContain('page has caller_id.email')
         })
 
         it('prints what a reference holds, never [object Object]', () => {
@@ -452,9 +456,9 @@ describe('QueryDisplayService', () => {
 
       it('in the JSON document, as limit and limitReached, with the query that was sent', () => {
         const query = 'sys_created_on>=2026-12-21 02:45:00^ORDERBYDESCsys_created_on'
-        expect(JSON.parse(service.formatSyslogResults(stored, true, { limit: 2, query })[0])).toEqual({ count: 2, limit: 2, limitReached: true, query, records: stored })
-        expect(JSON.parse(service.formatSyslogResults(stored, true, { limit: 100, query })[0])).toEqual({ count: 2, limit: 100, limitReached: false, query, records: stored })
-        expect(JSON.parse(service.formatSyslogResults([], true, { limit: 100, query })[0])).toEqual({ count: 0, limit: 100, limitReached: false, query, records: [] })
+        expect(JSON.parse(service.formatSyslogResults(stored, true, { limit: 2, query })[0])).toEqual({ count: 2, limit: 2, limitReached: true, more: true, query, records: stored })
+        expect(JSON.parse(service.formatSyslogResults(stored, true, { limit: 100, query })[0])).toEqual({ count: 2, limit: 100, limitReached: false, more: false, query, records: stored })
+        expect(JSON.parse(service.formatSyslogResults([], true, { limit: 100, query })[0])).toEqual({ count: 0, limit: 100, limitReached: false, more: false, query, records: [] })
       })
 
       it('leaves the document as it was when no limit is passed', () => {

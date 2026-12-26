@@ -155,4 +155,11 @@ describe('nex aggregate: an answer without a count or statistics', () => {
     expect(error?.message).toBe('The aggregate of incident returned no statistics: stats is missing.')
     expect(exit).toBe(1)
   })
+
+  it('query fails when the statistics asked for are not there', async () => {
+    aggregate.mockResolvedValue({ stats: {} } as AggregateResult)
+    const { error, exit } = await run(AggregateQueryCmd, ['incident', '--count'])
+    expect(exit).toBe(1)
+    expect(error?.message ?? '').toContain('came back without the count that was asked for')
+  })
 })

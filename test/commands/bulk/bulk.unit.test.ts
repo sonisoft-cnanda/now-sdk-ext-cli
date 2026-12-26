@@ -202,6 +202,14 @@ describe('nex bulk: the fields are checked before any record is matched (NSE-6)'
     expect(queryUpdate).not.toHaveBeenCalled()
   })
 
+  it.each(['[{"state":"7"}]', '"state"', 'null', '{}', '{state:7}'])('update refuses --data %s as a usage error: it would be sent to every record that matches', async data => {
+    const { error, exit } = await run(BulkUpdate, ['--table', 'incident', '--query', 'active=true', '--data', data, '--confirm'])
+    expect(exit).toBe(2)
+    expect(error?.message).toContain('--data')
+    expect(schemaRead).not.toHaveBeenCalled()
+    expect(queryUpdate).not.toHaveBeenCalled()
+  })
+
   it('update checks the keys of --data as well', async () => {
     const { error, exit } = await run(BulkUpdate, ['--table', 'incident', '--query', 'active=true', '--data', '{"priorty":"4"}', '--confirm'])
     expect(error?.message).toBe("unknown field 'priorty' on incident (did you mean priority?)")

@@ -20,8 +20,10 @@ export class QuerySyslog extends AuthenticatedCommand<typeof QuerySyslog> {
   static args = {}
 static description = `Returns up to --limit entries of the syslog table (100 by default, ${MAX_LIMIT} at most), newest first. ` +
     '--since, --level and --query narrow the read, and every one that is given applies. A --query with its own ' +
-    '^ORDERBY replaces the newest-first order. A result that reaches --limit says so, in a line under the table ' +
-    'and as limitReached in --json, since more entries may match.\n\n' +
+    '^ORDERBY replaces the newest-first order. The read is one request: there is no --offset, and the total ' +
+    'number of matching entries is not reported. A result that reaches --limit says that more entries may match, ' +
+    'in a line under the table and as more (and limitReached) in --json. To read the entries before the oldest ' +
+    'one shown, add a condition on sys_created_on to --query: "sys_created_on<2026-12-21 02:00:00".\n\n' +
     '--since takes a whole number and a unit: s, m, h or d, as in 90s, 15m, 2h, 1d. The window is measured back ' +
     'from this machine\'s clock and sent as a UTC timestamp on sys_created_on, so a clock that differs from the ' +
     'instance\'s moves the window by the difference. --json returns the query that was sent.\n\n' +
@@ -91,8 +93,8 @@ static flags = {
   }
 static guide: CommandGuide = {
     effect: 'read',
-    keywords: ['logs', 'errors', 'warnings', 'system log', 'syslog', 'last 15 minutes', 'time window', 'since'],
-    output: '{count, limit, limitReached, query, records[]}',
+    keywords: ['logs', 'errors', 'warnings', 'system log', 'syslog', 'last 15 minutes', 'time window', 'since', 'more entries'],
+    output: '{count, limit, more, limitReached, query, records[]}: more (the same as limitReached) is true when the read stopped at --limit',
     seeAlso: ['log', 'flow logs'],
     useFor: [
       'recent errors or warnings in the system log',
@@ -135,9 +137,9 @@ static summary = 'Read system log entries once and return. To follow the log liv
       since: window === undefined ? undefined : new Date(Date.now() - window),
     });
 
-    // The query that is sent, not only --query: the window and the level name columns too.
+    // Only what the caller wrote: the window, the level and the order are this command's own columns.
     if (flags.validate) {
-      await validateFields(schemaReader(this.instance), {bin: this.config.bin, query, table: 'syslog'});
+      await validateFields(schemaReader(this.instance), {bin: this.config.bin, query: flags.query, table: 'syslog'});
     }
 
     try {

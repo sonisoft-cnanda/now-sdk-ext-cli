@@ -1,3 +1,4 @@
+import { mayHaveMore } from '../common/list-paging.js'
 import { referenceText } from '../common/reference-value.js'
 
  
@@ -154,9 +155,13 @@ export class UpdateSetDisplayService {
    * Format a list of update sets for display.
    * Returns lines for console output, or JSON string if jsonOutput is true.
    */
-  formatUpdateSetList(sets: any[], jsonOutput: boolean): string[] {
+  formatUpdateSetList(sets: any[], jsonOutput: boolean, options: {limit?: number} = {}): string[] {
+    // Core returns no total, so a full page is the only sign that more sets match.
+    const more = mayHaveMore(sets.length, options.limit)
     if (jsonOutput) {
+      // total is the number returned, as it always was; more says whether others may match.
       return [JSON.stringify({
+        ...(options.limit === undefined ? {} : {limit: options.limit, more}),
         total: sets.length,
         updateSets: sets.map(set => ({
           name: set.name,
@@ -185,6 +190,7 @@ export class UpdateSetDisplayService {
     }
 
     lines.push(`\nTotal: ${sets.length} update set(s)`)
+    if (more) lines.push(`Stopped at --limit ${options.limit}; more update sets may match. Raise --limit, or narrow --query.`)
 
     return lines
   }

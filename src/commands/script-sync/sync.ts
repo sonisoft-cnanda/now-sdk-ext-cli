@@ -2,7 +2,7 @@
 /* eslint-disable perfectionist/sort-objects */
 import {Args, Command, Flags} from '@oclif/core'
 import { Logger, NowStringUtil, SCRIPT_TYPES, ScriptSync, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
-import { existsSync, statSync } from 'node:fs'
+import {existsSync, readdirSync, statSync} from 'node:fs'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
@@ -74,6 +74,12 @@ static summary = 'Push every <name>.<type>.js file in a directory to its script 
     const directory = this.flags.directory as string
     if (!existsSync(directory) || !statSync(directory).isDirectory()) {
       throw usageError(`"${directory}" is not a directory.`, [`${this.config.bin} script-sync sync --directory <a directory of <name>.<type>.js files>`])
+    }
+
+    try {
+      readdirSync(directory)
+    } catch (error) {
+      throw usageError(`"${directory}" cannot be read (${(error as NodeJS.ErrnoException).code ?? 'error'}).`)
     }
   }
 

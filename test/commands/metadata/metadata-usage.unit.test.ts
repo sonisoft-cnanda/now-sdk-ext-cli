@@ -153,3 +153,17 @@ describe('a command line that can work is accepted (it reaches the credential st
     expect(resolveSessionCredentials).toHaveBeenCalledTimes(1)
   })
 })
+
+it('metadata layout get --table says that the table was not found, not "Metadata command failed."', async () => {
+  resolveSessionCredentials.mockResolvedValue({instanceUrl: 'https://x.example', password: 'p', type: 'basic', username: 'u'})
+  const warning = {code: 'not_found' as const, message: 'Table u_nope was not found, or this user cannot read its definition.', sourceTable: 'sys_db_object'}
+  const read = jest.spyOn(actual.TableForm.prototype, 'read').mockRejectedValue(new actual.TableReadError(warning))
+  try {
+    const error = await failure(MetadataLayoutGet, ['--table', 'u_nope'])
+    expect(error.message).toContain('Table u_nope was not found')
+    expect(error.code).toBe('not_found')
+    expect(error.oclif?.exit).toBe(1)
+  } finally {
+    read.mockRestore()
+  }
+})

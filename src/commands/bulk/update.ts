@@ -107,6 +107,7 @@ static summary = 'Set the same field values on every record matching a query. Dr
 
   /** A --limit that core would lower without saying so, or that selects nothing, is refused before a credential is looked for. */
   protected checkInput(): void {
+    this.changes()
     const limit = this.flags.limit as number
     if (limit < 1 || limit > MAX_LIMIT) {
       throw usageError(`--limit must be from 1 to ${MAX_LIMIT}: ${limit} was given.`, [
@@ -115,23 +116,17 @@ static summary = 'Set the same field values on every record matching a query. Dr
     }
   }
 
-  async run(): Promise<void> {
+async run(): Promise<void> {
     const { flags } = await this.parse(BulkUpdate);
     const displayService = new BulkDisplayService();
     let failed = false;
 
     try {
-      let data: Record<string, unknown>;
-      try {
-        data = JSON.parse(flags.data);
-      } catch {
-        this.error('Invalid JSON in --data flag. Provide a valid JSON object, e.g. \'{"field":"value"}\'');
-        return;
-      }
+      const data = this.changes();
 
       // A condition on a field the table does not have is ignored, and the change would reach other records.
       if (flags.validate) {
-        await validateFields(schemaReader(this.instance), {bin: this.config.bin, fields: data && typeof data === 'object' && !Array.isArray(data) ? Object.keys(data) : [], query: flags.query, strict: {action: 'bulk update'}, table: flags.table});
+        await validateFields(schemaReader(this.instance), {bin: this.config.bin, fields: Object.keys(data), query: flags.query, strict: {action: 'bulk update'}, table: flags.table});
       }
 
       const ops = new QueryBatchOperations(this.instance);
@@ -167,5 +162,22 @@ static summary = 'Set the same field values on every record matching a query. Dr
 
     // A record that was not updated is a failure of the command: it used to exit 0 with success: false.
     if (failed) this.exit(1);
+  }
+
+  /** --data as an object of column values. An array or a string would be sent to every record that matches. */
+  private changes(): Record<string, unknown> {
+    const example = `Example: ${this.config.bin} bulk update --table incident --query "active=true^priority=5" --data '{"state":"7"}'`
+    let data: unknown
+    try {
+      data = JSON.parse(this.flags.data as string)
+    } catch {
+      throw usageError('--data is not valid JSON. It takes an object of column names and values.', [example])
+    }
+
+    if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).length === 0) {
+      throw usageError('--data must be a JSON object with at least one column, such as {"state":"7"}.', [example])
+    }
+
+    return data as Record<string, unknown>
   }
 }

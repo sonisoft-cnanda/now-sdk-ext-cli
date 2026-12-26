@@ -63,12 +63,15 @@ static flags = {
     ],
   }
   static summary = 'Change an activity on your checked-out draft: variables, name, stage or position.'
+private variables?: ReturnType<typeof parseVariables>
 
   /** The draft must be named and a change given. With no change the command used to report success and write nothing. */
   protected checkInput(): void {
     const { flags } = this
     requireDraftRef(flags.workflow, flags.version)
+    // Kept: a --vars-file that is a pipe can be read only once, and a file must not change between check and write.
     const variables = parseVariables(flags.var, flags['vars-file'])
+    this.variables = variables
     parseInput(flags.input)
     const changed = [flags.rename, flags.stage, flags.input, flags.x, flags.y].some(value => value !== undefined) || Object.keys(variables ?? {}).length > 0
     if (!changed) {
@@ -90,7 +93,7 @@ static flags = {
         input: parseInput(flags.input),
         name: flags.rename,
         stage: flags.stage,
-        variables: parseVariables(flags.var, flags['vars-file']) as Parameters<WorkflowManager['updateActivity']>[1]['variables'],
+        variables: this.variables as Parameters<WorkflowManager['updateActivity']>[1]['variables'],
         x: flags.x,
         y: flags.y,
       })

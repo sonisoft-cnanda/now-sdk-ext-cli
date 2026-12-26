@@ -54,7 +54,7 @@ export function queryHint(table: string, query: string | undefined, bin = 'nex')
   switch (table) {
     case 'sys_app':
     case 'sys_store_app': {
-      return `${bin} query app --name <text> finds applications by part of their name and reads both sys_app and sys_store_app.`
+      return `${bin} query app --search <text> finds applications by part of their name and reads both sys_app and sys_store_app.`
     }
 
     case 'sys_choice': {
@@ -80,7 +80,7 @@ export function queryHint(table: string, query: string | undefined, bin = 'nex')
     }
 
     case 'sys_update_xml': {
-      return `${bin} update-set inspect <update set> shows what an update set holds, grouped by type.`
+      return `${bin} update-set inspect --sys-id <update set> shows what an update set holds, grouped by type.`
     }
 
     case 'syslog': {

@@ -1,12 +1,14 @@
 import type { ApplicationDetailModel, BatchValidationResult } from '@sonisoft/now-sdk-ext-core';
 
+import { mayHaveMore } from '../common/list-paging.js';
+
 /**
  * Format store search results for display.
  * Returns lines for console output, or JSON string if jsonOutput is true.
  *
  * Core's ApplicationManager.searchApplications returns the array of applications itself, not {apps, total}.
  */
-export function formatSearchResults(results: ApplicationDetailModel[], jsonOutput: boolean): string[] {
+export function formatSearchResults(results: ApplicationDetailModel[], jsonOutput: boolean, options: {limit?: number; next?: string; offset?: number} = {}): string[] {
   if (jsonOutput) {
     return [JSON.stringify(results, null, 2)];
   }
@@ -57,6 +59,13 @@ export function formatSearchResults(results: ApplicationDetailModel[], jsonOutpu
   }
 
   lines.push(`\nTotal: ${results.length} application(s)`);
+
+  // The Application Manager returns no total: a page that holds --limit applications may not be the last.
+  if (mayHaveMore(results.length, options.limit)) {
+    const offset = options.offset ?? 0
+    const shown = offset > 0 ? `Applications ${offset + 1}-${offset + results.length} shown` : `Stopped at --limit ${options.limit}`
+    lines.push(`${shown}; more may match. Next page: ${options.next ?? `--offset ${offset + results.length}`}`)
+  }
 
   return lines;
 }

@@ -77,7 +77,8 @@ export function syslogQuery(options: {level?: string; query?: string; since?: Da
   alternatives.push(given.slice(start))
   const filtered = alternatives
     // A query that starts with a single caret already has its separator.
-    .map(alternative => alternative.replace(/^\^(?!\^)/, ''))
+    // One that ends in a single caret would join the next condition to its value: two carets are a caret in a value.
+    .map(alternative => alternative.replace(/^\^(?!\^)/, '').replace(/(?<!\^)((?:\^\^)*)\^$/, '$1'))
     // An empty alternative ("a=1^NQ") would match every entry once the window is added to it.
     .filter((alternative, _index, all) => alternative !== '' || all.length === 1)
     .map(alternative => [...terms, alternative].filter(Boolean).join('^'))

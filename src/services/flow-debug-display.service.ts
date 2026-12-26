@@ -3,6 +3,8 @@ import type {
   FlowDebugSessionSummary, FlowDebugSnapshot, FlowDebugStepData, FlowDebugValue,
 } from '@sonisoft/now-sdk-ext-core'
 
+import {mayHaveMore} from '../common/list-paging.js'
+
 /** A FlowDebugError as nex reports it, in text and under --json. */
 export interface FlowDebugFailure {
   code: string
@@ -98,11 +100,21 @@ export class FlowDebugDisplayService {
     ]
   }
 
-  sessions(sessions: FlowDebugSessionSummary[]): string[] {
+  /**
+   * The open debug runs. With the --limit of the read, a list that reached it says that older open runs may exist:
+   * the reader returns no total, so a full list is the only sign.
+   */
+  sessions(sessions: FlowDebugSessionSummary[], options: {limit?: number; max?: number} = {}): string[] {
     if (sessions.length === 0) return ['No open debug runs.']
-    return ['Open debug runs (newest first):',
-      ...sessions.map(s => `  ${s.contextId}  ${clean(s.state).padEnd(16)} ${clean(s.createdOn)}  ${clean(s.createdBy).padEnd(12)} ${clean(s.flowName)}`),
-      'End one with nex flow debug cancel --context <id>.']
+    const lines = ['Open debug runs (newest first):',
+      ...sessions.map(s => `  ${s.contextId}  ${clean(s.state).padEnd(16)} ${clean(s.createdOn)}  ${clean(s.createdBy).padEnd(12)} ${clean(s.flowName)}`)]
+    if (mayHaveMore(sessions.length, options.limit)) {
+      const wider = options.max !== undefined && options.limit! >= options.max ? 'Narrow the list with --created-by' : 'Raise --limit to see them'
+      lines.push(`Stopped at --limit ${options.limit}; older open runs may exist. ${wider}.`)
+    }
+
+    lines.push('End one with nex flow debug cancel --context <id>.')
+    return lines
   }
 
   snapshot(snapshot: FlowDebugSnapshot, options: FlowDebugDisplayOptions = {}): string[] {

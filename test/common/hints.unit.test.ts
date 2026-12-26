@@ -40,6 +40,14 @@ describe('hints', () => {
       expect(queryHint('sys_store_app', '')).toContain('nex query app')
     })
 
+    it('names only flags the commands have', async () => {
+      const {QueryApp} = await import('../../src/commands/query/app.js')
+      const {Inspect} = await import('../../src/commands/update-set/inspect.js')
+      const flagOf = (hint: string | undefined): string => /--([a-z-]+)/.exec(hint ?? '')?.[1] ?? 'none'
+      expect(Object.keys(QueryApp.flags)).toContain(flagOf(queryHint('sys_app', '')))
+      expect(Object.keys(Inspect.flags)).toContain(flagOf(queryHint('sys_update_xml', '')))
+    })
+
     it('uses a placeholder when the query does not name one table', () => {
       expect(queryHint('sys_script', 'collectionINincident,task')).toContain('nex table <table> ')
       expect(queryHint('sys_script', undefined)).toContain('nex table <table> ')

@@ -1,5 +1,6 @@
 import type { CodeSearchGroup, CodeSearchResult } from '@sonisoft/now-sdk-ext-core';
 
+import { mayHaveMore } from '../common/list-paging.js';
 import { referenceText } from '../common/reference-value.js';
 
 /** A matching line longer than this is cut in the text output: one line of minified code can be a whole file. */
@@ -99,7 +100,7 @@ export class CodeSearchDisplayService {
    * the first of them. It used to read sys_id, match and context, which a result does not have, so it never
    * showed a line of code at all.
    */
-  formatSearchResults(results: CodeSearchResult[], jsonOutput: boolean): string[] {
+  formatSearchResults(results: CodeSearchResult[], jsonOutput: boolean, options: {limit?: number} = {}): string[] {
     if (jsonOutput) {
       return [JSON.stringify(results, null, 2)];
     }
@@ -151,6 +152,13 @@ export class CodeSearchDisplayService {
 
     if (moreLines) {
       lines.push('Only the first matching line of each result is shown. --json has every line.');
+    }
+
+    // --limit counts records, and a record can match in several fields, each a result here. The search returns
+    // no total, so a search that came back with --limit records or more may have left some behind.
+    const records = new Set(results.map(result => `${result.table}\u0000${result.name}`)).size;
+    if (mayHaveMore(records, options.limit)) {
+      lines.push(`Stopped at --limit ${options.limit} (${records} records); more may match. Raise --limit, or narrow the search with --scope, --search-group or --table.`);
     }
 
     return lines;

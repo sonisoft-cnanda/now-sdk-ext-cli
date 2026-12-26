@@ -157,6 +157,15 @@ describe('nex flow create', () => {
   const created = {capture: captured, captureContext: context, definition: {big: true}, editLock: {status: 'released' as const}, flowSysId: FLOW,
     name: 'P1 note', stage: 'complete' as const, success: true, type: 'flow' as const, version, warnings: []}
 
+  it('reads --file once: a pipe has nothing left for a second read', async () => {
+    const path = await file('once.json', {name: 'P1 note', type: 'flow'})
+    const command = Object.assign(Object.create(FlowCreate.prototype), {flags: {file: path}}) as {checkInput(): void; readDocument(): Promise<Record<string, unknown>>}
+    command.checkInput()
+    // What a second reader of a pipe would find.
+    await writeFile(path, '')
+    expect(await command.readDocument()).toEqual({name: 'P1 note', type: 'flow'})
+  })
+
   it('parses flags and calls core with the manifest, the scope and dry-run', async () => {
     const create = jest.spyOn(FlowAuthoringManager.prototype, 'createFlowFromManifest').mockResolvedValue(created as never)
     const path = await file('flow.json', {name: 'P1 note', trigger: {type: 'record_create'}})

@@ -133,6 +133,10 @@ static summary = 'Compute the average, minimum, maximum or sum of fields over re
         throw malformedResponse(`The aggregate of ${flags.table} returned no statistics: stats is ${shapeOf(result?.stats)}.`);
       }
 
+      if (Object.keys(result.stats).length === 0 || (flags.count && !/^\d+$/.test(String((result.stats as {count?: unknown}).count ?? '')))) {
+        throw malformedResponse(`The aggregate of ${flags.table} came back without ${flags.count ? 'the count' : 'the statistics'} that was asked for.`);
+      }
+
       const lines = displayService.formatAggregateResult(result.stats, flags.table, flags.json ?? false);
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line);

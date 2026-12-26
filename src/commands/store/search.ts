@@ -5,6 +5,8 @@ import { APP_TAB_CONTEXT, ApplicationManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { mayHaveMore } from '../../common/list-paging.js'
+import { shellWord } from '../../common/paging.js'
 import { formatSearchResults } from '../../services/store-app-display.service.js'
 
 export class Search extends AuthenticatedCommand<typeof Search> {
@@ -13,7 +15,11 @@ export class Search extends AuthenticatedCommand<typeof Search> {
   }
   static description = 'Returns up to --limit applications (20 by default) from one tab of the Application Manager: ' +
     'available_for_you (the default), installed, or updates. --term filters the tab by keyword; without it ' +
-    'the tab is listed.\n\n' +
+    'the tab is listed. --offset skips that many: the page to read.\n\n' +
+    'The Application Manager does not report how many applications match in all. A page that holds --limit ' +
+    'applications says that more may match and gives the command for the next page, --offset filled in; a ' +
+    'shorter page says nothing more. --json is the array of applications, so compare its length with --limit: as ' +
+    'long as it is, read the next page with --offset.\n\n' +
     'The text output lists each application with its name, scope, version, latest version when it differs, ' +
     'whether it is installed, vendor and sys_id. --json returns the full application records as an array, ' +
     'with can_install_or_upgrade and more. The sys_id and a version are what nex store install and nex store ' +
@@ -34,14 +40,21 @@ export class Search extends AuthenticatedCommand<typeof Search> {
       description: 'List applications with available updates',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --term "ITSM" --json',
-      description: 'The full application records as a JSON array',
+      command: '<%= config.bin %> <%= command.id %> --tab installed --limit 20 --offset 20',
+      description: 'The next page of installed applications',
     },
   ]
   static flags = {
     limit: Flags.integer({
       default: 20,
-      description: 'Maximum number of results to return',
+      description: 'Applications per page, 1 or more. Default 20',
+      min: 1,
+      required: false,
+    }),
+    offset: Flags.integer({
+      default: 0,
+      description: 'Skip this many applications: the page to read. Default 0. The text names the next page\'s --offset when the page is full',
+      min: 0,
       required: false,
     }),
     tab: Flags.string({
@@ -58,7 +71,7 @@ export class Search extends AuthenticatedCommand<typeof Search> {
   }
 static guide: CommandGuide = {
     effect: 'read',
-    keywords: ['servicenow store', 'application manager', 'available updates', 'installed applications'],
+    keywords: ['servicenow store', 'application manager', 'available updates', 'installed applications', 'next page', 'offset'],
     output: '[{sys_id, name, scope, version, latest_version, vendor, isInstalled, can_install_or_upgrade, ...}]',
     seeAlso: ['store install', 'store update', 'query app'],
     useFor: [
@@ -88,13 +101,18 @@ static summary = 'List or search ServiceNow Store applications: available, insta
       }
 
       const appMgr = new ApplicationManager(this.instance)
+      const offset = flags.offset as number
       const results = await appMgr.searchApplications({
         limit,
+        // Sent only for a page after the first, as before --offset existed.
+        ...(offset > 0 ? {offset} : {}),
         searchKey: term,
         tabContext: tab as APP_TAB_CONTEXT,
       })
 
-      const lines = formatSearchResults(results, (flags.json ?? false) ?? false)
+      // No total comes back: a full page is the only sign that more may match.
+      const next = Array.isArray(results) && mayHaveMore(results.length, limit) ? this.nextPage(offset + results.length) : undefined
+      const lines = formatSearchResults(results, flags.json ?? false, {limit, next, offset})
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line)
       }
@@ -102,5 +120,15 @@ static summary = 'List or search ServiceNow Store applications: available, insta
       this._logger.error("Error occurred when searching store applications.", error as Error)
       this.error(error as Error)
     }
+  }
+
+  /** The command that reads the page at `offset`: this command line with that --offset. */
+  private nextPage(offset: number): string {
+    const {flags} = this
+    const words = [this.config.bin, 'store', 'search', '--tab', flags.tab as string]
+    if (flags.term) words.push('--term', shellWord(flags.term as string))
+    words.push('--limit', String(flags.limit), '--offset', String(offset))
+    if (flags.auth) words.push('--auth', shellWord(flags.auth as string))
+    return words.join(' ')
   }
 }

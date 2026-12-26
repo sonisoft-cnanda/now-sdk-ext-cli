@@ -10,6 +10,8 @@ import type {
   WorkflowValidationReport,
 } from '@sonisoft/now-sdk-ext-core'
 
+import { mayHaveMore } from '../common/list-paging.js'
+
 const RULE = '─'.repeat(60)
 
 export class WorkflowDisplayService {
@@ -227,7 +229,7 @@ export class WorkflowDisplayService {
   /**
    * Format a list of workflows with the state of their versions.
    */
-  formatWorkflowList(workflows: WorkflowSummary[], jsonOutput: boolean): string[] {
+  formatWorkflowList(workflows: WorkflowSummary[], jsonOutput: boolean, options: {limit?: number} = {}): string[] {
     if (jsonOutput) return [JSON.stringify(workflows, null, 2)]
 
     const lines: string[] = [`\n=== Workflows (${workflows.length}) ===`, RULE]
@@ -240,6 +242,11 @@ export class WorkflowDisplayService {
     }
 
     lines.push(RULE)
+    // Core returns no total: a list as long as --limit is the only sign that more workflows match.
+    if (mayHaveMore(workflows.length, options.limit)) {
+      lines.push(`  Stopped at --limit ${options.limit}; more workflows may match. Raise --limit, or narrow with --name, --table or --query.`)
+    }
+
     return lines
   }
 

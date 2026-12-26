@@ -193,6 +193,9 @@ type SharedFlags = {'context-id'?: string; file?: string; scope?: string; 'sys-i
  * credentials) keeps AuthenticatedCommand's handling.
  */
 export abstract class FlowAuthoringCommand<T extends typeof Command> extends AuthenticatedCommand<T> {
+  /** --file as checkInput() read it. Kept: a pipe (<(jq …)) has nothing left for a second read. */
+  private document?: Record<string, unknown>
+
   protected async catch(error: Error & {exitCode?: number}): Promise<void> {
     if (!isFlowAuthoringError(error)) return super.catch(error)
     const failure = projectFlowAuthoringError(error)
@@ -223,7 +226,10 @@ export abstract class FlowAuthoringCommand<T extends typeof Command> extends Aut
     }
 
     if (flags.file === '-' && process.stdin.isTTY) throw usageError('--file - reads stdin, and nothing is piped to it.', ['Pass the path of a JSON file.'])
-    if (flags.file !== undefined && flags.file !== '-') this.checkDocument(readJsonFile(flags.file))
+    if (flags.file !== undefined && flags.file !== '-') {
+      this.document = readJsonFile(flags.file)
+      this.checkDocument(this.document)
+    }
   }
 
   /** The connection flags to repeat in a suggested command. */
@@ -254,6 +260,7 @@ export abstract class FlowAuthoringCommand<T extends typeof Command> extends Aut
 
   /** The --file document, read and checked. */
   protected async readDocument(): Promise<Record<string, unknown>> {
+    if (this.document) return this.document
     const document = await readJsonObject((this.flags as {file: string}).file)
     this.checkDocument(document)
     return document

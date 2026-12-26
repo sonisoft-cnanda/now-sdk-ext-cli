@@ -14,52 +14,59 @@
 #   NEX_EVAL_BIN    path to the nex entry point under test (bin/run.js of a frozen build)
 #   NEX_EVAL_TRACE  trace file to append to
 set -u
+set -o pipefail
 : "${NEX_EVAL_BIN:?NEX_EVAL_BIN is not set}"
 : "${NEX_EVAL_TRACE:?NEX_EVAL_TRACE is not set}"
 
-export SN_CRED_STORE=file
-XDG_CONFIG_HOME="$(mktemp -d)"; export XDG_CONFIG_HOME
-export SN_CRED_STORE_PATH="$XDG_CONFIG_HOME/credentials.json"
+# Everything throwaway lives in one directory, removed however this ends. Without it nothing is isolated, so stop.
+sandbox="$(mktemp -d)" || { echo "sandbox: no temporary directory" >&2; exit 1; }
+trap 'rm -rf "${sandbox:?}"' EXIT
+mkdir -p "$sandbox/config" "$sandbox/state" "$sandbox/sdk" || exit 1
+export SN_CRED_STORE=file XDG_CONFIG_HOME="$sandbox/config" XDG_STATE_HOME="$sandbox/state"
+export SN_CRED_STORE_PATH="$sandbox/config/credentials.json" SN_SDK_CREDENTIALS_DIR="$sandbox/sdk"
 export NEX_POLICY_DENY=write,execute
-SN_SDK_CREDENTIALS_DIR="$(mktemp -d)"; export SN_SDK_CREDENTIALS_DIR
 unset SN_CRED_STORE_DISABLE NEX_LOG_FILE NEX_LOG_DIR SN_CRED_STORE_KEY SN_CRED_STORE_CLIENT_ID SN_CRED_STORE_CLIENT_SECRET_FILE SN_CRED_STORE_INSTANCE_URL
 
-# Refused here, without starting nex: these read the OS keyring or the SDK store, sign in to an instance, or
-# open a browser. Their --help is still served.
-refused=""
-if [ "${1:-}" = "auth" ]; then
-  case "${2:-}" in add|import|use|delete|open|browser-session|backend) refused="nex auth ${2}" ;; esac
-fi
-for arg in "$@"; do case "$arg" in --help|-h) refused="" ;; esac; done
-if [ -n "$refused" ]; then
-  message=" ›   Error: ${refused} is not available in this sandbox: it has no credentials and none can be added."
-  printf '%s\n' "$message" >&2
-  NEX_T_LEN="${#message}" node -e '
-const fs = require("node:fs")
-fs.appendFileSync(process.env.NEX_EVAL_TRACE, JSON.stringify({ts: new Date().toISOString(), argv: process.argv.slice(1), exit: 1, outcome: "refused-by-sandbox", stdoutBytes: 0, stderrBytes: Number(process.env.NEX_T_LEN) + 1}) + "\n")' -- "$@"
-  exit 1
-fi
+# One trace line. The arguments of a refused call, or of one that carries a secret, are not written: the CLI refuses
+# `--password=...` without repeating it, and a trace that kept it would be a plain-text copy.
+trace() {
+  NEX_T_CODE="$1" NEX_T_OUTCOME="$2" NEX_T_OUT="$3" NEX_T_ERR="$4" NEX_T_WORDS="$5" node --input-type=module -e '
+import fs from "node:fs"
+import path from "node:path"
+import {pathToFileURL} from "node:url"
+const {NEX_EVAL_BIN, NEX_EVAL_TRACE, NEX_T_CODE, NEX_T_ERR, NEX_T_OUT, NEX_T_OUTCOME, NEX_T_WORDS} = process.env
+const {findSecretArgument} = await import(pathToFileURL(path.join(path.dirname(fs.realpathSync(NEX_EVAL_BIN)), "argv-secrets.js")))
+let argv = process.argv.slice(1)
+if (NEX_T_WORDS) argv = NEX_T_WORDS.split(" ")
+else if (findSecretArgument(argv)) argv = ["(withheld: a secret was passed as an argument)"]
+const exit = Number(NEX_T_CODE)
+const stdout = fs.readFileSync(NEX_T_OUT, "utf8"), stderr = fs.readFileSync(NEX_T_ERR, "utf8")
+// The sandbox has no credentials, so a command that parsed and reached the instance step fails with NEX_AUTH_*.
+// Any other non-zero exit is the caller getting the command line wrong.
+const outcome = NEX_T_OUTCOME || (exit === 0 ? "ok" : /NEX_AUTH_/.test(stdout + stderr) ? "reached-instance" : "usage-error")
+fs.appendFileSync(NEX_EVAL_TRACE, JSON.stringify({ts: new Date().toISOString(), argv, exit, outcome,
+  stdoutBytes: Buffer.byteLength(stdout), stderrBytes: Buffer.byteLength(stderr)}) + "\n")' -- "${@:6}"
+}
 
-out="$(mktemp)"; err="$(mktemp)"
+out="$sandbox/out"; err="$sandbox/err"; : > "$out"; : > "$err"
+
+# Refused here, without starting nex: these read the OS keyring or the SDK store, sign in to an instance, or open a
+# browser. oclif takes `auth import` and `auth:import` alike. Only a lone --help is served, not one among other words.
+words="${1:-}"; words="${words//:/ }"
+[ "$words" = "auth" ] && words="auth ${2:-}"
+case "$words" in
+  "auth add"*|"auth import"*|"auth use"*|"auth delete"*|"auth open"*|"auth browser-session"*|"auth backend"*)
+    last="${*: -1}"
+    if ! { [ "$last" = "--help" ] || [ "$last" = "-h" ]; } || [ $# -gt 3 ]; then
+      name="nex $(printf '%s' "$words" | cut -d' ' -f1-2)"
+      echo " ›   Error: $name is not available in this sandbox: it has no credentials and none can be added." | tee "$err" >&2
+      trace 1 refused-by-sandbox "$out" "$err" "$(printf '%s' "$words" | cut -d' ' -f1-2)"
+      exit 1
+    fi ;;
+esac
+
 node "$NEX_EVAL_BIN" "$@" > "$out" 2> "$err" < /dev/null
 code=$?
 cat "$out"; cat "$err" >&2
-
-NEX_T_OUT="$out" NEX_T_ERR="$err" NEX_T_CODE="$code" node -e '
-const fs = require("node:fs")
-const exit = Number(process.env.NEX_T_CODE)
-const text = fs.readFileSync(process.env.NEX_T_OUT, "utf8") + fs.readFileSync(process.env.NEX_T_ERR, "utf8")
-// The sandbox has no credentials, so a command that parsed and reached the instance step fails with NEX_AUTH_*.
-// Any other non-zero exit is the caller getting the command line wrong.
-const outcome = exit === 0 ? "ok" : /NEX_AUTH_/.test(text) ? "reached-instance" : "usage-error"
-const record = {
-  ts: new Date().toISOString(),
-  argv: process.argv.slice(1),
-  exit,
-  outcome,
-  stdoutBytes: fs.statSync(process.env.NEX_T_OUT).size,
-  stderrBytes: fs.statSync(process.env.NEX_T_ERR).size,
-}
-fs.appendFileSync(process.env.NEX_EVAL_TRACE, JSON.stringify(record) + "\n")' -- "$@"
-rm -f "$out" "$err"
+trace "$code" "" "$out" "$err" "" "$@"
 exit "$code"

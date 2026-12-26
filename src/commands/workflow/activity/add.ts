@@ -78,11 +78,13 @@ static flags = {
     ],
   }
   static summary = 'Add an activity to your checked-out draft of a legacy workflow and wire it in.'
+private variables?: ReturnType<typeof parseVariables>
 
   protected checkInput(): void {
     const { flags } = this
     requireDraftRef(flags.workflow, flags.version)
-    parseVariables(flags.var, flags['vars-file'])
+    // Kept: a --vars-file that is a pipe can be read only once, and a file must not change between check and write.
+    this.variables = parseVariables(flags.var, flags['vars-file'])
     parseInput(flags.input)
   }
 
@@ -109,7 +111,7 @@ static flags = {
         insertOn,
         name: flags.name,
         stage: flags.stage,
-        variables: parseVariables(flags.var, flags['vars-file']) as Parameters<WorkflowManager['addActivity']>[1]['variables'],
+        variables: this.variables as Parameters<WorkflowManager['addActivity']>[1]['variables'],
         x: flags.x,
         y: flags.y,
       })

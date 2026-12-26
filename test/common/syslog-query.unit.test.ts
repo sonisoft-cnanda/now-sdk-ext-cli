@@ -54,6 +54,9 @@ describe('syslogQuery', () => {
   it('applies the window, the level and the caller\'s query together', () => {
     expect(syslogQuery({level: '2', since: SINCE})).toBe(`${WINDOW}^level=2^${NEWEST_FIRST}`)
     expect(syslogQuery({level: '-1'})).toBe(`level=-1^${NEWEST_FIRST}`)
+    // Two carets are a caret in a value: a trailing one would join the order to the condition before it.
+    expect(syslogQuery({query: 'source=x^'})).toBe(`source=x^${NEWEST_FIRST}`)
+    expect(syslogQuery({query: 'source=x^^'})).toBe(`source=x^^^${NEWEST_FIRST}`)
     expect(syslogQuery({level: '2', query: 'sourceLIKEincident', since: SINCE})).toBe(`${WINDOW}^level=2^sourceLIKEincident^${NEWEST_FIRST}`)
   })
 

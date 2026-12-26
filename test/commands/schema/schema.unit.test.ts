@@ -5,13 +5,14 @@ import type { EffectiveSchemaResult, ServiceNowInstance } from '@sonisoft/now-sd
 
 const read = jest.fn<(table: string, options?: object) => Promise<EffectiveSchemaResult>>()
 const discoverTableSchema = jest.fn<(table: string, options?: object) => Promise<Record<string, unknown>>>()
+const explainField = jest.fn<(table: string, field: string) => Promise<Record<string, unknown>>>()
 jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
   EffectiveSchema: jest.fn().mockImplementation(() => ({ read })),
   isPolicyRefusal: () => false,
   isTableReadError: (value: unknown) => (value as {name?: string} | undefined)?.name === 'TableReadError',
   Logger: jest.fn(),
   NowStringUtil: {},
-  SchemaDiscovery: jest.fn().mockImplementation(() => ({ discoverTableSchema })),
+  SchemaDiscovery: jest.fn().mockImplementation(() => ({ discoverTableSchema, explainField })),
 }))
 jest.unstable_mockModule('../../../src/common/authenticated-command.js', () => ({
   AuthenticatedCommand: class extends Command {
@@ -35,6 +36,7 @@ beforeEach(() => {
   printed = []
   jest.spyOn(Schema.prototype, 'log').mockImplementation((line?: string) => { printed.push(line ?? '') })
   read.mockResolvedValue(effective)
+  explainField.mockResolvedValue({})
   discoverTableSchema.mockResolvedValue({businessRules: [], fields: [], label: 'Incident', table: 'incident'})
 })
 
@@ -86,5 +88,35 @@ describe('nex schema field', () => {
     expect(error?.message).toBe('Table u_no_table was not found, or this user cannot read its definition.')
     expect((error as {suggestions?: string[]}).suggestions?.[0]).toMatch(/table --search "<text>"$/)
     expect((error as {oclif?: {exit?: number}}).oclif?.exit).toBe(1)
+  })
+
+  const field = async (result: EffectiveSchemaResult, name = 'caller_id'): Promise<{error?: Error; text: string}> => {
+    const { Field } = await import('../../../src/commands/schema/field.js')
+    read.mockResolvedValue(result)
+    const lines: string[] = []
+    jest.spyOn(Field.prototype, 'log').mockImplementation((line?: string) => { lines.push(line ?? '') })
+    const { error } = await captureOutput(async () => Field.run(['--table', 'incident', '--field', name]))
+    return { error, text: lines.join('\n') }
+  }
+
+  const unread = (sourceTable: string) => ({code: 'request_failed' as const, message: `${sourceTable} could not be read.`, sourceTable})
+
+  it('says what could not be read: an override that was not seen changes the answer', async () => {
+    const { text } = await field({...effective, status: 'partial', warnings: [unread('sys_dictionary_override')]})
+    expect(text).toContain('Incomplete: sys_dictionary_override could not be read.')
+    explainField.mockRejectedValue(new Error('HTTP 403'))
+    expect((await field(effective)).text).toContain('Incomplete: The comments and the help text of the column could not be read.')
+  })
+
+  it('does not say that a column is absent when the dictionary was not read to the end', async () => {
+    const { error } = await field({...effective, status: 'partial', warnings: [unread('sys_dictionary')]}, 'nope')
+    expect(error?.message).toContain('among the columns of incident that could be read; not all of them could')
+    expect((await field(effective, 'nope')).error?.message).toContain('has no column "nope"')
+  })
+
+  it('gives the number of choices, and how to read them, when there are too many to list', async () => {
+    const [column] = effective.columns
+    const { text } = await field({...effective, columns: [{...column, choices: {count: 5001, table: 'incident'}}]})
+    expect(text).toContain('Choices: 5001, too many to list here. Read them with: nex query sys_choice --query "name=incident^element=caller_id')
   })
 })

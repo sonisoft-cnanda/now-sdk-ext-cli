@@ -79,6 +79,9 @@ export class ScriptSyncDisplayService {
       lines.push(`   Message:   ${result.message}`);
     }
 
+    // Why it failed: it was only in the --json document.
+    if (!result.success && result.error && !String(result.message ?? '').includes(result.error)) lines.push(`   Reason:    ${result.error}`);
+
     // More than one record has the name: nothing was done, and these are the ones it could have been.
     if (Array.isArray(result.matches) && result.matches.length > 0) {
       lines.push(`   Records with this name:`);

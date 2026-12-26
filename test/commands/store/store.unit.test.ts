@@ -33,7 +33,9 @@ const installStoreApplicationAndWait = jest.fn<(options: StoreAppInstallOptions,
 const updateStoreApplication = jest.fn<(options: StoreAppUpdateOptions) => Promise<StoreAppOperationResult>>()
 const updateStoreApplicationAndWait = jest.fn<(options: StoreAppUpdateOptions, pollIntervalMs?: number, timeoutMs?: number) => Promise<StoreAppFinalResult>>()
 
+const realCore = await import('@sonisoft/now-sdk-ext-core')
 jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
+  ...realCore,
   ApplicationManager: jest.fn().mockImplementation(() => ({
     installStoreApplication, installStoreApplicationAndWait, searchApplications, updateStoreApplication, updateStoreApplicationAndWait, validateBatchDefinition,
   })),
