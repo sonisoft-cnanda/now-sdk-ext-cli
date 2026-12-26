@@ -17,7 +17,7 @@ export function analyzerHelp(url: string | undefined, options: {auth?: string; t
   const table = options.table ?? 'TABLE'
   const auth = options.auth ? ` --auth ${quote(options.auth)}` : ''
   return [
-    `Find Access Analyzer in App Manager: ${origin}/now/app-manager/home`,
+    `Find Access Analyzer in App Manager: ${origin}/now/app-manager/home/app/id/21d5e77677171110638cfe21fe5a993c/`,
     `nex access roles ${quote(options.user ?? 'USER')} --why${auth}`,
     `nex query --table sys_security_acl --query ${quote(`name=${table}^ORnameSTARTSWITH${table}.^active=true`)}${auth}`,
     `nex query --table sys_script --query ${quote(`collection=${table}^active=true`)}${auth}`,
