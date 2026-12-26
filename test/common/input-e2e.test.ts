@@ -1,0 +1,136 @@
+/**
+ * What the command line accepts, through the real binary, with no credential anywhere.
+ *
+ * Every case runs against an empty, throwaway credential store, so the furthest a command gets is "no
+ * credential" (exit 3). That is the point: exit 3 means the command line was accepted, and exit 2 means it was
+ * refused before a credential was looked for.
+ */
+
+import {afterAll, beforeAll, describe, expect, it} from '@jest/globals'
+import {execFile} from 'node:child_process'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import {promisify} from 'node:util'
+
+const execFileAsync = promisify(execFile)
+const REPO = process.cwd()
+const RUN = path.join(REPO, 'bin', 'run.js')
+const BUILT = fs.existsSync(path.join(REPO, 'dist', 'commands'))
+let home: string
+
+async function nex(args: string[]): Promise<{code: number; stderr: string; stdout: string}> {
+  const env: NodeJS.ProcessEnv = {...process.env, SN_CRED_STORE: 'file', SN_CRED_STORE_PATH: path.join(home, 'credentials.json'), SN_SDK_CREDENTIALS_DIR: path.join(home, 'sdk'), XDG_CONFIG_HOME: home}
+  delete env.NODE_ENV
+  for (const key of Object.keys(env)) if (key.startsWith('JEST_') || key === 'SN_INSTANCE_ALIAS') delete env[key]
+  try {
+    const {stderr, stdout} = await execFileAsync(process.execPath, [RUN, ...args], {env, timeout: 60_000})
+    return {code: 0, stderr, stdout}
+  } catch (error) {
+    const failure = error as {code?: number; stderr?: string; stdout?: string}
+    return {code: failure.code ?? -1, stderr: failure.stderr ?? '', stdout: failure.stdout ?? ''}
+  }
+}
+
+const maybe = BUILT ? describe : describe.skip
+
+maybe('the command line, before any credential', () => {
+  beforeAll(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'nex-input-')) })
+  afterAll(() => { fs.rmSync(home, {force: true, recursive: true}) })
+
+  describe('accepted (reaches the credential step, exit 3)', () => {
+    // Each of these was typed by a model in an eval and refused, at the cost of a failed call and a --help.
+    it.each([
+      ['metadata choice get incident state'],
+      ['metadata choice get --table incident --column state'],
+      ['metadata choice get --table incident --field state'],
+      ['schema field incident state'],
+      ['schema field --table incident --column state'],
+      ['schema field --table incident --field state'],
+      ['metadata layout get --table incident'],
+      ['metadata layout get --table incident --view ess'],
+      ['metadata layout get --section 0123456789abcdef0123456789abcdef'],
+      ['table incident --show acls,form'],
+      ['schema incident --search state'],
+      ['schema incident -s state --own'],
+      ['query columns incident --search state'],
+      ['instance'],
+    ])('nex %s', async line => {
+      const result = await nex(line.split(' '))
+      expect(result.stderr).toMatch(/credential/i)
+      expect(result.code).toBe(3)
+    })
+  })
+
+  it('nex query columns still runs, and says what replaces it', async () => {
+    const result = await nex(['query', 'columns', 'incident', '--search', 'state'])
+    expect(result.code).toBe(3)
+    // oclif wraps the notice and marks each line; read it as one sentence.
+    const notice = result.stderr.replaceAll(/\s*›\s*/g, ' ').replaceAll(/\s+/g, ' ')
+    expect(notice).toContain('The "query columns" command has been deprecated. Use "schema --search" instead.')
+  })
+
+  it('nex query columns is not in the root help, and nex schema names --search', async () => {
+    const root = await nex(['--help'])
+    expect(root.stdout).not.toMatch(/^ {2}query columns/m)
+    expect(root.stdout).toMatch(/^ {2}schema .*--search/m)
+  })
+
+  describe('refused as a usage error (exit 2), without asking for a credential', () => {
+    it('nex metadata layout get with neither a section nor a table', async () => {
+      const result = await nex(['metadata', 'layout', 'get'])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('Name a form section with --section <sys_id>, or a table with')
+      expect(result.stderr).toContain('nex metadata layout get --table incident')
+      expect(result.stderr).not.toMatch(/credential/i)
+    })
+
+    it('nex metadata layout get with both a section and a table', async () => {
+      const result = await nex(['metadata', 'layout', 'get', '--section', '0123456789abcdef0123456789abcdef', '--table', 'incident'])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('Use one or the other')
+    })
+
+    it.each([
+      [['flow', 'debug', 'run', '--flow', 'x.y', '--inputs', '{}'], '--break is required'],
+      [['flow', 'debug', 'run', '--flow', 'x.y', '--break', '3', '--inputs', '{bad'], '--inputs is not valid JSON'],
+      [['flow', 'debug', 'start', '--flow', 'x.y', '--break', 'zz'], 'Steps must be whole numbers'],
+      [['flow', 'debug', 'start', '--flow', 'x.y', '--input', 'novalue'], 'expected name=value'],
+      [['flow', 'debug', 'break', '--context', 'a'.repeat(32), '--add', 'zz'], 'Steps must be whole numbers'],
+      [['flow', 'run', '--name', 'global.x', '--inputs', '{bad'], '--inputs is not valid JSON'],
+      [['flow', 'subflow', '--name', 'global.x', '--inputs', '[1]'], '--inputs must be a JSON object'],
+      [['flow', 'action', '--name', 'global.x', '--inputs', '{bad'], '--inputs is not valid JSON'],
+      [['flow', 'test', '--flow-id', 'a'.repeat(32), '--output-map', '{bad'], '--output-map is not valid JSON'],
+    ])('%j: an input that cannot be read, with no credential to look for', async (argv, message) => {
+      const result = await nex(argv)
+      expect(result.stderr.replaceAll(/\s*\n\s*›\s*/g, ' ')).toContain(message)
+      expect(result.code).toBe(2)
+    })
+
+    it.each([
+      [['schema', '--table'], 'Flag --table expects a value'],
+      [['schema', '--table', 'incident', '--table', 'task'], 'Flag --table can only be specified once'],
+    ])('%j, which the parser refuses while it reads the words', async (argv, message) => {
+      const text = await nex(argv)
+      expect(text.code).toBe(2)
+      expect(text.stderr).toContain(message)
+      expect(text.stderr).toContain('Usage: nex schema')
+      const json = await nex([...argv, '--json'])
+      expect(json.code).toBe(2)
+      expect(JSON.parse(json.stdout).error.oclif.exit).toBe(2)
+    })
+
+    it('nex table with a part that does not exist', async () => {
+      const result = await nex(['table', 'incident', '--show', 'rules'])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('"rules" is not a part of a table')
+      expect(result.stderr).not.toMatch(/credential/i)
+    })
+
+    it('nex metadata choice get with the table and no column', async () => {
+      const result = await nex(['metadata', 'choice', 'get', 'incident'])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toMatch(/column/)
+    })
+  })
+})

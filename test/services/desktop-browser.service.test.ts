@@ -41,8 +41,8 @@ describe('desktop browser discovery', () => {
   })
 
   it('keeps profiles under XDG state and rejects path-like aliases', () => {
-    expect(profileDirectory('bcbsscdev', {XDG_STATE_HOME: '/tmp/state'}))
-      .toBe(join('/tmp/state', 'nex', 'ui-profiles', 'bcbsscdev'))
+    expect(profileDirectory('dev', {XDG_STATE_HOME: '/tmp/state'}))
+      .toBe(join('/tmp/state', 'nex', 'ui-profiles', 'dev'))
     expect(() => profileDirectory('../etc', {})).toThrow(/letters/)
   })
 

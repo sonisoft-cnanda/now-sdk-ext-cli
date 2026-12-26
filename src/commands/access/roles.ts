@@ -1,6 +1,8 @@
 import {Flags} from '@oclif/core'
 import {RoleInspector, type RolePath, type UserRolesResult} from '@sonisoft/now-sdk-ext-core'
 
+import type {CommandGuide} from '../../common/command-guide.js'
+
 import {AccessCommand, userArg} from '../../common/access-command.js'
 import {clean} from '../../common/record-command.js'
 
@@ -8,14 +10,27 @@ const pathText = ({group, roles}: RolePath): string => `${group === null ? 'give
 
 export default class AccessRoles extends AccessCommand<typeof AccessRoles> {
   static args = {user: userArg}
-  static description = `List the roles of a user, and how the user comes by each. Read-only.
-
-Shows the shortest way to each role; --role shows every way to one. Needs the user_admin or admin role.`
-  static examples = ['<%= config.bin %> <%= command.id %> abel.tuter --auth dev', '<%= config.bin %> <%= command.id %> abel.tuter --role itil --auth dev']
+  static description = `Text shows the shortest path to each role. Use --why for every path or --role to focus on one role. Requires user_admin or admin.`
+  static examples = [
+    '<%= config.bin %> <%= command.id %> abel.tuter',
+    '<%= config.bin %> <%= command.id %> abel.tuter --role itil',
+    '<%= config.bin %> <%= command.id %> abel.tuter --why',
+  ]
   static flags = {
     role: Flags.string({char: 'r', description: 'Only this role, with every way the user comes by it.'}),
     why: Flags.boolean({description: 'Show every role path.'}),
   }
+  static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['group membership', 'effective permissions', 'inheritance', 'role path'],
+    output: '{user, roles[{role, paths[{group, roles[]}]}]}',
+    seeAlso: ['access grant', 'access revoke', 'access check'],
+    useFor: ['finding which roles a user has', 'explaining how someone inherited a role'],
+    useInstead: [
+      {command: 'access holders', for: 'listing users who have a particular role'},
+    ],
+  }
+  static summary = 'Trace a user’s direct and inherited roles through groups and other roles.'
 
   public async run(): Promise<UserRolesResult> {
     const result = await new RoleInspector(this.instance).rolesOf(this.args.user, this.flags.role)

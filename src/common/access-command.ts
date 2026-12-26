@@ -5,6 +5,7 @@ import {Args, Errors} from '@oclif/core'
 import {flushLogs, ImpersonationError, isAccessAnalyzerError, RoleGrantError, RoleGrants} from '@sonisoft/now-sdk-ext-core'
 
 import {analyzerHelp, planLines, rerun} from '../services/access-display.service.js'
+import {usageError} from './exit-codes.js'
 import {clean, RecordCommand, SYS_ID} from './record-command.js'
 import {cancelOnInterrupt} from './script-run.js'
 
@@ -12,6 +13,9 @@ export const userArg = Args.string({description: 'User name or sys_id of the use
 
 /** Base of the `nex access` commands: core's reason becomes the error code. */
 export abstract class AccessCommand<T extends typeof Command> extends RecordCommand<T> {
+  // oclif stops collecting inherited flags at a class with no static properties of its own.
+  static enableJsonFlag = true
+
   /** Run something that acts as another user. Ctrl-C waits until that session has been ended; a second one does not. */
   protected asUser<R>(operation: () => Promise<R>): Promise<R> {
     return cancelOnInterrupt(line => this.note(line), async signal => {
@@ -46,13 +50,13 @@ export abstract class AccessCommand<T extends typeof Command> extends RecordComm
     const targets = {group: flags.group, role: flags['in-role'], user: flags.user}
     const kinds = (['group', 'role', 'user'] as const).filter(kind => targets[kind] !== undefined)
     if (kinds.length !== 1) {
-      this.error('Specify exactly one of --user, --group or --in-role.', {exit: 2})
+      throw usageError('Specify exactly one of --user, --group or --in-role.')
     }
 
     const updateSet = flags['update-set']
-    if (updateSet !== undefined && !SYS_ID.test(updateSet)) this.error('--update-set must be a 32-character sys_id. Nothing was sent.', {exit: 2})
+    if (updateSet !== undefined && !SYS_ID.test(updateSet)) throw usageError('--update-set must be a 32-character sys_id. Nothing was sent.')
     const expected = flags['expect-count']
-    if (action === 'revoke' && flags.yes && expected === undefined) this.error('Revoke requires --expect-count with --yes. Preview first.', {exit: 2})
+    if (action === 'revoke' && flags.yes && expected === undefined) throw usageError('Revoke requires --expect-count with --yes. Preview first.')
     const [kind] = kinds
     const grants = new RoleGrants(this.instance); const plan = await grants.plan({action, kind, recipients: targets[kind]!, role})
     this.print(...planLines(plan))

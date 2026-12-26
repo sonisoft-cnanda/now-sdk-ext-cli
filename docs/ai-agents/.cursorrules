@@ -180,8 +180,8 @@ Always run without `--confirm` first to preview, then add `--confirm` to execute
 | Command | Description | Key Flags |
 |---------|-------------|-----------|
 | `nex store search` | Search store apps | `-t` term, `--tab` (installed/updates/available_for_you) |
-| `nex store install -a <id> -v <ver>` | Install store app | `--demo-data`, `--no-wait` |
-| `nex store update -a <id> -v <ver>` | Update store app | `--no-wait` |
+| `nex store install --app-id <id> -v <ver>` | Install store app | `--demo-data`, `--no-wait` |
+| `nex store update --app-id <id> -v <ver>` | Update store app | `--no-wait` |
 | `nex store validate -f <file>` | Validate batch install file | |
 | `nex app repo-list` | List company repo apps | `--installed`, `--installable` |
 | `nex app repo-install -s <scope>` | Install from company repo | `-v` version |
@@ -193,7 +193,7 @@ Always run without `--confirm` first to preview, then add `--confirm` to execute
 | Command | Description | Key Flags |
 |---------|-------------|-----------|
 | `nex scope` | Get current scope | `--list` to list all apps |
-| `nex scope set -a <app-id>` | Set current scope | |
+| `nex scope set --app-id <app-id>` | Set current scope | |
 
 ### ATF Testing
 

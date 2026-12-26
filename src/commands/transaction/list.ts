@@ -7,24 +7,50 @@ import {
 } from '@sonisoft/now-sdk-ext-core'
 
 import {AuthenticatedCommand} from '../../common/authenticated-command.js'
+import {type CommandGuide} from '../../common/command-guide.js'
 import {TransactionDisplayService} from '../../services/transaction-display.service.js'
 
 type TransactionListResult = {count: number; transactions: ClusterTransaction[]}
 
 export default class TransactionList extends AuthenticatedCommand<typeof TransactionList> {
-  static description = 'List active transactions from all responding ServiceNow cluster nodes.'
+  static description = 'Asks the instance to collect the active transactions of its nodes, waits for the collection, and returns them.\n\n' +
+    'The rows are read from the v_cluster_transaction list. Up to --limit are returned (1000 by default), and ' +
+    '--query is an encoded query on that list, such as user=admin. The wait for the collection is polled every ' +
+    '--poll-interval-ms (1000 by default) and fails after --timeout-ms (60000 by default); Ctrl+C aborts it.\n\n' +
+    'Text output shows sys_id, node, user, age, state, type, thread and URL, with long values cut. --json adds ' +
+    'foreground, query_count, db_time, acl_time, br_count, br_time, business_rule and event_count; every value ' +
+    'is text, as the list shows it. The sys_id is what nex transaction kill takes. The list is a moment in ' +
+    'time: a transaction may have ended by the time you read it. Every request is a read, so --read-only ' +
+    'allows it.'
   static examples = [
-    '<%= config.bin %> <%= command.id %> --auth dev',
-    '<%= config.bin %> <%= command.id %> --json --auth dev',
-    '<%= config.bin %> <%= command.id %> --query "user=admin" --limit 50 --auth dev',
-    '<%= config.bin %> <%= command.id %> --timeout-ms 120000 --poll-interval-ms 2000 --auth dev',
+    '<%= config.bin %> <%= command.id %>',
+    '<%= config.bin %> <%= command.id %> --json',
+    '<%= config.bin %> <%= command.id %> --query "user=admin" --limit 50',
+    '<%= config.bin %> <%= command.id %> --timeout-ms 120000 --poll-interval-ms 2000',
   ]
   static flags = {
-    limit: Flags.integer({char: 'l', description: 'Maximum transactions to return. Core default: 1000.'}),
-    'poll-interval-ms': Flags.integer({description: 'Interval between collection status polls. Core default: 1000.'}),
-    query: Flags.string({char: 'q', description: 'Encoded query used to filter transactions. Core default: none.'}),
-    'timeout-ms': Flags.integer({description: 'Collection timeout in milliseconds. Core default: 60000.'}),
+    limit: Flags.integer({char: 'l', description: 'Maximum transactions to return; a positive integer. Default: 1000.'}),
+    'poll-interval-ms': Flags.integer({description: 'Milliseconds between polls of the collection. Default: 1000.'}),
+    query: Flags.string({char: 'q', description: 'Encoded query on v_cluster_transaction to filter by, e.g. user=admin. Default: none.'}),
+    'timeout-ms': Flags.integer({description: 'Milliseconds to wait for the collection before failing. Default: 60000.'}),
   }
+  static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['active transactions', 'running requests', 'stuck', 'long-running', 'slow instance', 'cluster nodes', 'v_cluster_transaction'],
+    output: '{count, transactions[{sys_id, node_id, user, age, state, type, thread, url, foreground, query_count, db_time, acl_time, br_count, br_time, business_rule, event_count}]}',
+    seeAlso: ['transaction kill', 'health check'],
+    useFor: [
+      'what is running on the instance right now, and for how long',
+      'finding a long-running or stuck transaction and its sys_id',
+      'which user or URL is behind a slow request',
+    ],
+    useInstead: [
+      {command: 'health check', for: 'an overall health report: version, cluster nodes, stuck jobs, semaphores'},
+      {command: 'query syslog', for: 'what the instance logged; this shows only what is running now'},
+      {command: 'flow debug list', for: 'flow debug runs left open, which are flow contexts, not transactions'},
+    ],
+  }
+  static summary = 'List the transactions running on the cluster nodes: user, age, state, URL.'
 
   public async run(): Promise<TransactionListResult> {
     const {flags} = await this.parse(TransactionList)

@@ -1,5 +1,7 @@
 import {RoleInspector, type SignInState} from '@sonisoft/now-sdk-ext-core'
 
+import type {CommandGuide} from '../../common/command-guide.js'
+
 import {AccessCommand, userArg} from '../../common/access-command.js'
 import {clean} from '../../common/record-command.js'
 
@@ -7,10 +9,22 @@ const VERDICTS = {blocked: 'BLOCKED', limited: 'limited', not_blocked: 'nothing 
 
 export default class AccessSignIn extends AccessCommand<typeof AccessSignIn> {
   static args = {user: userArg}
-  static description = `Say what stops a user from signing in, as far as the account itself says. Read-only.
-
-It knows nothing about passwords, single sign-on or network rules. nex access unlock unlocks a user.`
-  static examples = ['<%= config.bin %> <%= command.id %> abel.tuter --auth dev']
+  static description = `Checks the account, not the password, single sign-on or network rules. Shows up to ten failed sign-ins from the event log, newest first. Times are UTC.`
+  static examples = [
+    '<%= config.bin %> <%= command.id %> abel.tuter',
+    '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef --json',
+  ]
+  static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['login', 'authentication', 'locked out', 'failed attempts', 'inactive user'],
+    output: '{user, verdict, findings[], lastSignIn, failedSignIns[]}',
+    seeAlso: ['access roles', 'access check'],
+    useFor: ['finding why a user cannot log in', 'checking account lockout and recent failed attempts'],
+    useInstead: [
+      {command: 'access unlock', for: 'clearing a lockout after checking the account'},
+    ],
+  }
+  static summary = 'Diagnose account restrictions and recent failed sign-ins for a user.'
 
   public async run(): Promise<SignInState> {
     const state = await new RoleInspector(this.instance).signInState(this.args.user)

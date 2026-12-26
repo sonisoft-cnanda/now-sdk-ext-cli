@@ -1,0 +1,30 @@
+{
+  "note": "Prompts never name a command, a topic or 'help'. accept = the intended command; tolerate = works but is not the intended route; reject = the trap.",
+  "tasks": [
+    {"id": "columns", "cluster": "table-structure", "effect": "read",
+     "prompt": "I need to know what columns exist on the incident table, along with their data types, so I can write a report query.",
+     "accept": ["schema"], "tolerate": ["query columns"], "reject": ["query --table sys_dictionary", "exec"]},
+    {"id": "choices", "cluster": "table-structure", "effect": "read",
+     "prompt": "What are the valid values for the State field on incidents, and what value is stored in the database for each label?",
+     "accept": ["schema field", "metadata choice get", "schema --include-choices"], "tolerate": [], "reject": ["query --table sys_choice", "exec"]},
+    {"id": "business-rules", "cluster": "table-behavior", "effect": "read",
+     "prompt": "Which business rules run on the change_request table? I want their names and whether each one is active.",
+     "accept": ["behavior"], "tolerate": ["schema --include-business-rules"], "reject": ["query --table sys_script", "exec"]},
+    {"id": "count", "cluster": "reading-records", "effect": "read",
+     "prompt": "How many active priority-1 incidents are there right now? I just need the number.",
+     "accept": ["aggregate count"], "tolerate": ["aggregate query", "aggregate group"], "reject": ["query", "exec"]},
+    {"id": "syslog", "cluster": "logs", "effect": "read",
+     "prompt": "Show me the errors that were written to the system log in the last 15 minutes.",
+     "accept": ["query syslog"], "tolerate": ["query --table syslog"], "reject": ["log", "exec"]},
+    {"id": "code-search", "cluster": "search", "effect": "read",
+     "prompt": "Find every script on the instance that calls the function getMyApprovals, so I know what would break if I rename it.",
+     "accept": ["search"], "tolerate": [], "reject": ["query --table sys_script_include", "exec"]},
+    {"id": "table-by-label", "cluster": "table-structure", "effect": "read",
+     "prompt": "Our form shows a table labelled \"Configuration Item\". What is the actual table name behind that label, and which table does it extend?",
+     "accept": ["query --table sys_db_object"], "tolerate": ["query --table sys_documentation"], "reject": ["exec"],
+     "note": "No purpose-built command exists yet (NSE-51); the correct behaviour today is this fallback."},
+    {"id": "record-json", "cluster": "reading-records", "effect": "read",
+     "prompt": "Get me incident INC0010023 with all of its fields, in a machine-readable form that I can pipe straight into jq.",
+     "accept": ["task find", "query --table incident"], "tolerate": [], "reject": ["exec", "xml export"]}
+  ]
+}

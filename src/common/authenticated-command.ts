@@ -7,17 +7,20 @@ import { configureLogging, flushLogs, isPolicyRefusal, Logger, redactValue, reso
 import { LogFactory } from '../util/log-factory.js';
 import {credStoreFlag} from './cred-store-flag.js';
 import {credentialAlias, credentialMigration, usesNativeCredentials} from './credential-mode.js';
+import { EXIT } from './exit-codes.js';
+import { NexCommand } from './nex-command.js';
 import { installCliPolicy, type PolicyFlags } from './policy.js';
+import { quietOnDeliberateErrors } from './quiet-logger.js'
 
 
 
 export type Flags<T extends typeof Command> = Interfaces.InferredFlags<T['flags'] & typeof AuthenticatedCommand['baseFlags']>
 export type Args<T extends typeof Command> = Interfaces.InferredArgs<T['args']>
 
-export abstract class AuthenticatedCommand<T extends typeof Command> extends Command {
+export abstract class AuthenticatedCommand<T extends typeof Command> extends NexCommand {
 //   // define flags that can be inherited by any command that extends BaseCommand
   static baseFlags = {
-    'auth': Flags.string({char: 'a', description: 'Auth alias to use.', required: false}),
+    'auth': Flags.string({char: 'a', description: 'Auth alias of the instance to use. Omit it to use the default alias; nex auth list shows the aliases.', required: false}),
     ...credStoreFlag,
     // Changes are PERMITTED by default; these take permission away.
     //
@@ -115,21 +118,32 @@ protected instance!:ServiceNowInstance;
     }
 
     if (isPolicyRefusal(err)) {
-      this.authLogger?.warn("Refused by policy.", {message: err.message});
+      // At info, for the log file: the error below is what the caller reads.
+      this.authLogger?.info("Refused by policy.", {message: err.message});
       await flushLogs();
-      this.error(err.message, {
+      // As a CLIError through the shared catch, like the elevation failure above: that is what writes the --json
+      // error document. It used to be re-thrown from here, which printed text on stderr even with --json.
+      const refusal = new Errors.CLIError(err.message, {
+        code: 'policy_refused',
+        exit: EXIT.REFUSED,
         suggestions: [
           'Reads are unaffected — only changes to the instance were refused.',
           'Run `nex policy status` to see what is permitted and which layer decided.',
         ],
       });
+      return super.catch(refusal);
     }
 
     // authLogger is assigned partway through init(), so anything that throws
     // before that point — a missing required flag, for instance — arrived here
     // with it still undefined and produced "Cannot read properties of undefined
     // (reading 'error')", hiding the actual usage error behind a TypeError.
-    this.authLogger?.error("Globally caught exception occurred.", err);
+    //
+    // An error the CLI raised on purpose (a usage error, a missing credential, a command's own this.error(message))
+    // is about to be printed by oclif with its code and suggestions. Logging it at error as well put the same
+    // failure on stderr two or three times, and ahead of the readable one. It stays in the log file at info.
+    if (err instanceof Errors.CLIError) this.authLogger?.info("Command failed.", {code: (err as {code?: string}).code, message: err.message});
+    else this.authLogger?.error("Globally caught exception occurred.", err);
 
     // Flush HERE, not only in finally(). super.catch() routes into oclif's error
     // handler, which can terminate the process — so finally() is not guaranteed to
@@ -140,6 +154,16 @@ protected instance!:ServiceNowInstance;
     return super.catch(err)
   }
 
+  /**
+   * Whether this invocation talks to an instance. Commands that can also work from a
+   * file override this (reading `this.flags`), so they run without credentials there.
+   */
+  /**
+   * Checks of the command line that the parser cannot make: flags that exclude each other, a value from a list.
+   * Throw usageError(...) here. Runs after parsing and before a credential is resolved or an instance contacted.
+   */
+  protected checkInput(): void {}
+
   protected async finally(_: Error | undefined): Promise<any> {
     // called after run and catch regardless of whether or not the command errored.
     // Covers the success path; the failure path already flushed in catch().
@@ -149,6 +173,7 @@ protected instance!:ServiceNowInstance;
 
   public async init(): Promise<void> {
     await super.init();
+    await this.positionalsToFlags();
     const {args, flags} = await this.parse({
       args: this.ctor.args,
       baseFlags: (super.ctor as typeof AuthenticatedCommand).baseFlags,
@@ -159,6 +184,9 @@ protected instance!:ServiceNowInstance;
    
     this.flags = flags as Flags<T>
     this.args = args as Args<T>
+    // What is wrong with the command line is said before a credential is looked for: a caller with a typo and
+    // no credential is told about the typo.
+    this.checkInput()
 
     // The flag is declared as 'log-level' in baseFlags, so oclif keys the parsed
     // value under that exact name. Reading `flags.logLevel` always yielded
@@ -181,7 +209,7 @@ protected instance!:ServiceNowInstance;
       ...(this.jsonEnabled() && !this.argvHasLogLevel() ? {consoleLevel: 'error'} : {}),
     });
 
-    this.logger = LogFactory.createLogger(this.ctor.name);
+    this.logger = quietOnDeliberateErrors(LogFactory.createLogger(this.ctor.name));
     this.authLogger = LogFactory.createLogger("AuthenticatedCommand");
     if (this.jsonEnabled()) {
       const sdkLog = LogFactory.createLogger('ServiceNow SDK')
@@ -246,10 +274,6 @@ protected instance!:ServiceNowInstance;
     }
   }
 
-  /**
-   * Whether this invocation talks to an instance. Commands that can also work from a
-   * file override this (reading `this.flags`), so they run without credentials there.
-   */
   protected needsInstance(): boolean {
     return true;
   }
@@ -283,7 +307,8 @@ protected instance!:ServiceNowInstance;
     const {code, remediation} = (cause ?? {}) as {code?: string; remediation?: string};
     const detail = remediation ?? (cause instanceof Error ? cause.message : `No credentials found for alias "${alias}".`);
 
-    this.authLogger.warn('Credential lookup failed.', {alias, code: typeof code === 'string' ? code : undefined});
+    // info, not warn: the error raised below says the same thing with its code and suggestions.
+    this.authLogger.info('Credential lookup failed.', {alias, code: typeof code === 'string' ? code : undefined});
     // Keep core's code (NEX_AUTH_STORE_UNAVAILABLE, NEX_AUTH_ALIAS_NOT_FOUND, ...):
     // it is what a --json caller branches on, and the message alone cannot carry it.
     // Keep this advice in the message too, since JSON clients may only read error.message.

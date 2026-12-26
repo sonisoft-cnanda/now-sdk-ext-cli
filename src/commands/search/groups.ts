@@ -2,31 +2,44 @@
 import { CodeSearch } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { CodeSearchDisplayService } from '../../services/code-search-display.service.js'
 
 export class SearchGroups extends AuthenticatedCommand<typeof SearchGroups> {
 
   static args = {
   }
-static description = 'List all available code search groups on a ServiceNow instance.\n\n' +
-    'Search groups organize searchable tables into logical categories. Use this command to discover ' +
-    'which search groups are configured, then use the group names with other search commands to ' +
-    'narrow your search scope.\n\n' +
-    'Features:\n' +
-    '  • List all configured search groups\n' +
-    '  • JSON output for scripting and automation'
+static description = 'Returns the code search groups of the instance (sn_codesearch_search_group records), 100 at most: the name, ' +
+    'sys_id and description of each. A group is a named set of tables that code search covers. Its name is the ' +
+    'value that nex search --search-group and nex search tables take.\n\n' +
+    '--json returns the records as an array, with every column of the record.'
 static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %>',
       description: 'List all search groups',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --json --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --json',
       description: 'List search groups with JSON output',
     },
   ]
 static flags = {
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['code search', 'search group', 'sn_codesearch'],
+    output: '[{sys_id, name, description, ...}]',
+    seeAlso: ['search', 'search tables', 'search add-table'],
+    useFor: [
+      'the search group names to pass to nex search --search-group',
+      'which code search groups an instance has',
+    ],
+    useInstead: [
+      {command: 'search', for: 'searching code; this only lists the groups'},
+      {command: 'search tables', for: 'the tables that one group covers'},
+    ],
+  }
+static summary = 'List the code search groups on the instance, by name.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(SearchGroups)

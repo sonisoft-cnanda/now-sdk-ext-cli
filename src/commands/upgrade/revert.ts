@@ -1,6 +1,7 @@
 import {Args} from '@oclif/core'
 import {type SkippedDecisionResult, type SkippedReview, SkippedUpdateReview} from '@sonisoft/now-sdk-ext-core'
 
+import {type CommandGuide} from '../../common/command-guide.js'
 import {PromotionCommand} from '../../common/promotion-command.js'
 import {yesFlag} from '../../common/record-command.js'
 import {cancelOnInterrupt, timeoutFlag} from '../../common/script-run.js'
@@ -22,9 +23,26 @@ right one first (nex update-set). The run is recorded: nex exec rollback <execut
     timeout: timeoutFlag('Seconds before the revert is cancelled on the instance.', 240),
     yes: yesFlag('Revert.'),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['skipped update', 'revert to out of the box', 'OOB'],
+    output: 'without --yes the review {finding, revert, problem}; with it {finding, reverted{executionId, unverified[]}}',
+    seeAlso: ['upgrade skipped', 'upgrade retain', 'exec rollback'],
+    useFor: [
+      'giving up a customization for the version an upgrade brought',
+    ],
+    useInstead: [
+      {command: 'upgrade retain', for: 'keeping your version'},
+      {command: 'record revert', for: 'going back to any earlier version of a file, with no upgrade finding involved'},
+    ],
+  }
+  static summary = 'Take the installed version of a file an upgrade skipped; preview without --yes.'
+
+  protected checkInput(): void {
+    this.requireId(this.args.finding, 'The finding')
+  }
 
   public async run(): Promise<SkippedDecisionResult | SkippedReview> {
-    this.requireId(this.args.finding, 'The finding')
     const upgrades = new SkippedUpdateReview(this.instance); const review = await upgrades.review(this.args.finding)
     this.print(...reviewLines(review))
     for (const line of driftLines(review)) this.note(line)

@@ -4,37 +4,35 @@ import { Flags } from '@oclif/core'
 import { QueryBatchOperations } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { BulkDisplayService } from '../../services/bulk-display.service.js'
 
 export class BulkUpdate extends AuthenticatedCommand<typeof BulkUpdate> {
 
   static args = {}
-static description = 'Bulk update records matching an encoded query.\n\n' +
-    'Finds all records in a table matching the given query, then applies field updates to each one. ' +
-    'Defaults to dry-run mode — use --confirm to execute.\n\n' +
-    'Features:\n' +
-    '  \u2022 Safe dry-run by default (shows match count without modifying data)\n' +
-    '  \u2022 Encoded query filtering\n' +
-    '  \u2022 JSON field=value pairs for update data\n' +
-    '  \u2022 Configurable record limit (default 200, max 10000)\n' +
-    '  \u2022 Progress reporting for large operations\n' +
-    '  \u2022 Error collection — operation continues even if individual records fail';
+static description = 'Finds the records that match --query, up to --limit, and sets the --data fields on each one, one request per ' +
+    'record. Without --confirm nothing is changed: the run reports how many records matched and stops.\n\n' +
+    'The match count stops at --limit (200 by default; a value above 10000 is lowered to 10000), so a count equal ' +
+    'to the limit means that more may match. Raise --limit, or count first with nex aggregate count. The dry run ' +
+    'gives the count only, not the records: nex query with the same --query shows them.\n\n' +
+    'A record that fails is listed in errors[] and the rest continue. The command still exits 0, so check success. ' +
+    '--json returns {table, dryRun, matchCount, updatedCount, success, errors[], executionTimeMs}.';
 static examples = [
     {
       description: 'Dry run — see how many records would be updated',
-      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true^priority=5" --data \'{"priority":"4"}\' --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true^priority=5" --data \'{"priority":"4"}\'',
     },
     {
       description: 'Execute the update (requires --confirm)',
-      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true^priority=5" --data \'{"priority":"4"}\' --confirm --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true^priority=5" --data \'{"priority":"4"}\' --confirm',
     },
     {
       description: 'Update with custom limit',
-      command: '<%= config.bin %> <%= command.id %> --table incident --query "state=1" --data \'{"assignment_group":"group-sys-id"}\' --limit 500 --confirm --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --query "state=1" --data \'{"assignment_group":"group-sys-id"}\' --limit 500 --confirm',
     },
     {
       description: 'Update as JSON output',
-      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true" --data \'{"state":"6"}\' --confirm --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --query "active=true" --data \'{"state":"6"}\' --confirm --json',
     },
   ]
 static flags = {
@@ -71,6 +69,23 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'mixed',
+    keywords: ['mass update', 'update many records', 'update where', 'set a field on all', 'dry run'],
+    output: '{table, dryRun, matchCount, updatedCount, success, errors[{sysId, error}], executionTimeMs}',
+    seeAlso: ['bulk delete', 'batch update', 'aggregate count', 'query'],
+    useFor: [
+      'setting the same field values on every record that matches a query',
+      'seeing how many records a change would touch before making it',
+    ],
+    useInstead: [
+      {command: 'batch update', for: 'different values for each record, listed by sys_id in a file'},
+      {command: 'aggregate count', for: 'only counting the matches; the dry run count stops at --limit'},
+      {command: 'task assign', for: 'assigning one task by its number'},
+      {command: 'metadata update', for: 'application files (script includes, business rules), with the update set capture verified'},
+    ],
+  }
+static summary = 'Set the same field values on every record matching a query. Dry run unless --confirm.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(BulkUpdate);

@@ -4,52 +4,69 @@ import {Args, Command, Flags} from '@oclif/core'
 import { Logger, NowStringUtil, SCRIPT_TYPES, ScriptSync, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { ScriptSyncDisplayService } from '../../services/script-sync-display.service.js'
 
 export class Pull extends AuthenticatedCommand<typeof Pull> {
 
   static args = {}
-static description = 'Pull a script from a ServiceNow instance to a local file.\n\n' +
-    'This command downloads a script record from your ServiceNow instance and saves it as a local file. ' +
-    'Supports multiple script types including Script Includes, Business Rules, UI Scripts, UI Actions, ' +
-    'and Client Scripts.\n\n' +
-    'Features:\n' +
-    '  \u2022 Download scripts by name and type\n' +
-    '  \u2022 Custom output file path support\n' +
-    '  \u2022 Auto-generated file names based on script name and type\n' +
-    '  \u2022 JSON output for CI/CD integration';
+static description = 'Reads one record by exact name from the table given by --type and writes its script field to a local file.\n\n' +
+    'Types: sys_script_include (script include), sys_script (business rule), sys_ui_script (UI script), sys_ui_action (UI action) and sys_script_client (client script). The file is --output, or <name>.<type>.js in the current directory, which is the ' +
+    'name nex script-sync sync expects. An existing file is overwritten without asking.\n\n' +
+    'Only the script field is written: no other field of the record. The first record with that name is taken, ' +
+    'so where two records share a name (a business rule name used on two tables) you cannot choose between ' +
+    'them here. A script that is not found is reported with success false, and the command still exits 0. ' +
+    'Nothing is changed on the instance.';
 static examples = [
     {
       description: 'Pull a Script Include to auto-generated file name',
-      command: '<%= config.bin %> <%= command.id %> --name MyScriptInclude --type sys_script_include --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --name MyScriptInclude --type sys_script_include',
     },
     {
       description: 'Pull a Business Rule to a specific file',
-      command: '<%= config.bin %> <%= command.id %> --name MyBusinessRule --type sys_script --output ./scripts/my-rule.js --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --name MyBusinessRule --type sys_script --output ./scripts/my-rule.js',
     },
     {
       description: 'Pull a Client Script with JSON output',
-      command: '<%= config.bin %> <%= command.id %> -n MyClientScript -t sys_script_client --json --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --name MyClientScript --type sys_script_client --json',
     },
   ]
 static flags = {
     name: Flags.string({
       char: 'n',
-      description: 'Name of the script to pull',
+      description: 'Exact name of the script record to pull',
       required: true,
     }),
     type: Flags.string({
       char: 't',
-      description: 'Type of script to pull',
+      description: 'Script type, the name of its table: sys_script is a business rule',
       required: true,
       options: ['sys_script_include', 'sys_script', 'sys_ui_script', 'sys_ui_action', 'sys_script_client'],
     }),
     output: Flags.string({
       char: 'o',
-      description: 'Output file path. If not specified, a file name is auto-generated.',
+      description: 'File to write; an existing file is overwritten. Default: <name>.<type>.js in the current directory.',
       required: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['download script', 'script include', 'business rule', 'client script', 'ui action', 'ui script', 'source code', 'edit locally'],
+    output: '{scriptName, scriptType, filePath, direction, success, sysId, message, error, timestamp}',
+    seeAlso: ['script-sync push', 'script-sync sync', 'search'],
+    useFor: [
+      'getting the current source of a script include or business rule into a file',
+      'starting to edit a script locally',
+      'saving a copy of a script before changing it',
+    ],
+    useInstead: [
+      {command: 'search', for: 'finding which scripts contain some text when you do not know the name'},
+      {command: 'query', for: 'other fields of the record, or choosing between records that share a name'},
+      {command: 'xml export', for: 'the whole record as unload XML, not only its script'},
+      {command: 'behavior details', for: 'the scripts of the rules and policies that act on a table'},
+    ],
+  }
+static summary = 'Download the script of one script record (by name and type) into a local file.'
 
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Pull);

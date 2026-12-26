@@ -3,20 +3,25 @@ import { Flags } from '@oclif/core'
 import { AttachmentManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { AttachmentDisplayService } from '../../services/attachment-display.service.js'
 
 export class List extends AuthenticatedCommand<typeof List> {
 
   static args = {
   }
-static description = 'List attachments on a ServiceNow record.'
+static description = 'Returns the sys_attachment records of one record, named by --table and --record-id (its sys_id, not its ' +
+    'number). At most --limit are returned, in no particular order, and nothing in the output says whether more exist.\n\n' +
+    'This is metadata only: the contents of the files are not downloaded.\n\n' +
+    'Text output shows the file name, sys_id, content type and size in bytes of each. --json returns ' +
+    '{attachments[], total}: total is the number returned, and each attachment is the whole sys_attachment record.'
 static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --table incident --record-id abc123 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --record-id abc123',
       description: 'List attachments on an incident',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -t incident -r abc123 --limit 50 --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> -t incident -r abc123 --limit 50 --json',
       description: 'List up to 50 attachments as JSON',
     },
   ]
@@ -28,15 +33,31 @@ static flags = {
     }),
     'record-id': Flags.string({
       char: 'r',
-      description: 'Sys ID of the record',
+      description: 'sys_id of the record the files are attached to (not its number)',
       required: true,
     }),
     'table': Flags.string({
       char: 't',
-      description: 'Table name',
+      description: 'Table of the record the files are attached to',
       required: true,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['attachments', 'attached files', 'documents', 'sys_attachment'],
+    output: '{total, attachments[{sys_id, file_name, content_type, size_bytes, table_name, table_sys_id, ...}]}',
+    seeAlso: ['attachment get', 'attachment upload', 'task find'],
+    useFor: [
+      'which files are attached to a record',
+      'the sys_id, type and size of an attachment on a record',
+    ],
+    useInstead: [
+      {command: 'attachment get', for: 'one attachment when you have its own sys_id'},
+      {command: 'task find', for: 'the sys_id of a task when you have only its number; --record-id takes a sys_id'},
+      {command: 'query', for: 'attachments across many records (query sys_attachment)'},
+    ],
+  }
+static summary = 'List the files attached to a record: file name, sys_id, content type and size.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(List)

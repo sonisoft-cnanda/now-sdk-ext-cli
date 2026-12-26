@@ -7,56 +7,38 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { isNilOrEmpty } from '../../common/utils.js';
 
 export class RepoList extends AuthenticatedCommand<typeof RepoList> {
 
   static args = {
   }
-static description = 'List applications available in your ServiceNow company repository.\n\n' +
-    'This command retrieves and displays all applications that are available in your company\'s ' +
-    'internal application repository. These are applications that have been published internally ' +
-    'and are available for installation across your ServiceNow instances.\n\n' +
-    'Features:\n' +
-    '  • List all available company repository applications\n' +
-    '  • Filter to show only installed applications\n' +
-    '  • Filter to show only installable (not yet installed) applications\n' +
-    '  • View application details including versions and dependencies\n' +
-    '  • JSON output support for automation and scripting\n' +
-    '  • Vendor-based filtering\n\n' +
-    'Use Cases:\n' +
-    '  • Discover available applications for installation\n' +
-    '  • Audit installed company applications\n' +
-    '  • Find applications that can be upgraded\n' +
-    '  • Integration with CI/CD pipelines\n' +
-    '  • Automated environment setup and configuration';
-static examples = [
+  static description = 'Returns every application the company application repository shares with this instance: name, scope, ' +
+    'sys_id, vendor, latest version, whether it is installed and at which version, whether it can be ' +
+    'installed or upgraded, its dependencies and its three most recent versions, followed by counts. There is ' +
+    'no limit and no filter by name.\n\n' +
+    '--installed keeps the installed applications; --installable keeps those that are not installed and can ' +
+    'be; when both are given --installed is used. Read the text output: --json prints nothing at present.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %>',
       description: 'List all company repository applications',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --installed --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --installed',
       description: 'List only installed applications',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --installable --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --installable',
       description: 'List only installable (not installed) applications',
     },
-    {
-      command: '<%= config.bin %> <%= command.id %> --json --auth dev-instance',
-      description: 'Get JSON output for scripting',
-    },
-    {
-      command: '<%= config.bin %> <%= command.id %> -a dev-instance',
-      description: 'List with short flags',
-    },
   ]
-static flags = {
+  static flags = {
     installable: Flags.boolean({
       char: 'n',
       default: false,
-      description: 'Show only applications that can be installed (not yet installed)',
+      description: 'Show only applications that are not installed and can be. Ignored when --installed is given.',
       required: false
     }),
     installed: Flags.boolean({
@@ -68,10 +50,26 @@ static flags = {
     json: Flags.boolean({
       char: 'j',
       default: false,
-      description: 'Output results as JSON',
+      description: 'Accepted, but prints nothing at present: read the text output',
       required: false
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['company applications', 'app repo', 'internal applications', 'available versions'],
+    seeAlso: ['app repo-install', 'store search', 'query app'],
+    useFor: [
+      'what the company repository offers and which versions exist',
+      'which company applications are installed on an instance, and at which version',
+      'the scope of an application, to pass to nex app repo-install',
+    ],
+    useInstead: [
+      {command: 'store search', for: 'applications from the ServiceNow Store rather than the company repository'},
+      {command: 'query app', for: 'any application on the instance by name, whatever its source'},
+      {command: 'app repo-install', for: 'installing one of the listed applications'},
+    ],
+  }
+static summary = 'List the applications in the company repository, with versions and install state.'
 
   async run(): Promise<void> {
     const {args, flags} = await this.parse(RepoList);

@@ -496,12 +496,10 @@ export class FlowAuthoringDisplayService {
   }
 
   health(result: FlowStatusResult): string[] {
-    const published = result.checks.find(check => check.name === 'Published')
     return [
       `Flow "${clean(result.flow.name)}" (${result.flow.sysId}, ${clean(result.flow.type)})${result.flow.triggerType ? `: ${clean(result.flow.triggerType)}` : ''}${result.flow.table ? ` on ${clean(result.flow.table)}` : ''}`,
       ...this.checks(result.checks),
       result.ok ? 'Result: ok' : 'Result: NOT OK',
-      ...(published && !published.ok ? [`Hint: publish it with nex flow publish --flow ${result.flow.sysId}`] : []),
     ]
   }
 

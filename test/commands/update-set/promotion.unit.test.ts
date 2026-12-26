@@ -31,7 +31,8 @@ async function cli(Class: {run(argv: string[], opts: string): Promise<unknown>},
     _logger: unknown; args: unknown; ctor: typeof AuthenticatedCommand; flags: unknown; instance: ServiceNowInstance; parse(options: object): Promise<{args: unknown; flags: unknown}>
   }) {
     const {args, flags} = await this.parse({args: this.ctor.args, baseFlags: AuthenticatedCommand.baseFlags, enableJsonFlag: this.ctor.enableJsonFlag, flags: this.ctor.flags, strict: this.ctor.strict})
-    Object.assign(this, {_logger: {debug() {}, error() {}, info() {}, warn() {}}, args, flags, instance: new ServiceNowInstance({alias: 'unit-test'})})
+    Object.assign(this, {_logger: {debug() {}, error() {}, info() {}, warn() {}}, args, flags, instance: new ServiceNowInstance({alias: 'unit-test'})});
+    (this as unknown as {checkInput(): void}).checkInput()
   }) as never)
   for (const [method, stream] of [['log', process.stdout], ['error', process.stderr], ['warn', process.stderr]] as const) {
     jest.spyOn(console, method).mockImplementation((...parts: unknown[]) => { stream.write(parts.map(String).join(' ') + '\n') })
@@ -121,7 +122,8 @@ describe('preview', () => {
   it('does not discard decisions unless told to', async () => {
     const preview = spy('preview', {...found(), clean: true, set: set()})
     spy('listProblems', found(problem({decided: true, status: 'skipped'})))
-    expect(exitOf((await cli(UpdateSetPreview, ['Sprint'])).error)).toBe(2)
+    // What is on the instance stops it, not the command line.
+    expect(exitOf((await cli(UpdateSetPreview, ['Sprint'])).error)).toBe(1)
     expect(preview).not.toHaveBeenCalled()
     expect((await cli(UpdateSetPreview, ['Sprint', '--discard-decisions'])).stdout).toContain('Next: nex update-set commit')
   })

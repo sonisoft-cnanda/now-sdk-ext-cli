@@ -34,6 +34,8 @@ const startBridge = jest.fn(async () => ({
 jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
   createBrowserSession,
   injectBrowserSessionCdp,
+  // Every command's base class classifies a failure for its exit code (src/common/exit-codes.ts).
+  isPolicyRefusal: () => false,
 }))
 jest.unstable_mockModule('../../../src/services/browser-session-writer.js', () => ({
   writeBrowserSession,

@@ -1,6 +1,7 @@
 import {Args, Flags} from '@oclif/core'
 import {type ProblemDecisionPlan, type ProblemDecisionResult, RetrievedUpdateSetManager} from '@sonisoft/now-sdk-ext-core'
 
+import {type CommandGuide} from '../../common/command-guide.js'
 import {problemLine, PromotionCommand, setArg} from '../../common/promotion-command.js'
 import {yesFlag} from '../../common/record-command.js'
 
@@ -24,9 +25,25 @@ way to decide several at once.`
     skip: Flags.boolean({description: 'Leave the update out.'}),
     yes: yesFlag('Record the decision.'),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['accept remote update', 'skip remote update', 'resolve a collision'],
+    output: 'without --yes the plan {problem, effect, sameUpdate[], alreadyDecided}; with it {problem, undecided}',
+    seeAlso: ['update-set problems', 'update-set commit'],
+    useFor: [
+      'deciding a collision before a commit: take the update, or keep what the instance has',
+    ],
+    useInstead: [
+      {command: 'update-set problems', for: 'finding the problem and its sys_id'},
+    ],
+  }
+  static summary = 'Accept or skip the update behind one preview problem; preview without --yes.'
+
+  protected checkInput(): void {
+    this.requireId(this.args.problem, 'The problem')
+  }
 
   public async run(): Promise<ProblemDecisionPlan | ProblemDecisionResult> {
-    this.requireId(this.args.problem, 'The problem')
     const manager = new RetrievedUpdateSetManager(this.instance)
     const plan = await manager.planDecision((await manager.get(this.args.set)).sysId, this.args.problem, this.flags.accept ? 'accept' : 'skip')
     this.print(problemLine(plan.problem), plan.effect, ...(plan.sameUpdate.length > 0 ? ['Other problems of the same update:', ...plan.sameUpdate.map(problem => `  ${problemLine(problem)}`)] : []))

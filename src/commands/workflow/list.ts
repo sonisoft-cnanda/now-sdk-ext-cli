@@ -3,29 +3,52 @@ import { Flags } from '@oclif/core'
 import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { WorkflowDisplayService } from '../../services/workflow-display.service.js'
 
 export class List extends AuthenticatedCommand<typeof List> {
 
   static args = {
   }
-static description = 'List legacy workflows with the state of their published and checked-out versions.'
-static examples = [
+  static description = 'Returns up to --limit workflows (50 by default) from wf_workflow, ordered by name, each with its sys_id, ' +
+    'table, whether it has a published version, who has it checked out, and whether it is active. --name ' +
+    'matches part of the name, --table the table the workflow runs on, and --query adds an encoded query on ' +
+    'wf_workflow.\n\n' +
+    'These are the workflows of the legacy Workflow Editor, not Flow Designer flows: a flow is read with nex ' +
+    'flow definition and run with nex flow run. The text output leaves out the description and the version ' +
+    'sys_ids, which are in --json.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --name "Hardware" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --name "Hardware"',
       description: 'List workflows whose name contains "Hardware"',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --table sc_req_item --json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table sc_req_item --json',
       description: 'List catalog item workflows as JSON',
     },
   ]
-static flags = {
+  static flags = {
     'limit': Flags.integer({ default: 50, description: 'Maximum number of workflows to list' }),
     'name': Flags.string({ char: 'n', description: 'Name contains this text' }),
     'query': Flags.string({ char: 'q', description: 'Additional encoded query on wf_workflow' }),
     'table': Flags.string({ char: 't', description: 'Workflow table (e.g. incident, sc_req_item)' }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['wf_workflow', 'workflow editor', 'legacy workflow', 'graphical workflow', 'checked out'],
+    output: '[{sysId, name, table, description, publishedVersionSysId, checkedOutVersion{sysId, checkedOutBy, checkedOutByName, checkedOutOn, byCurrentUser}, active}]',
+    seeAlso: ['workflow show', 'workflow outline', 'flow definition'],
+    useFor: [
+      'finding a legacy workflow by name or by the table it runs on',
+      'which workflows are checked out, and by whom',
+    ],
+    useInstead: [
+      {command: 'flow definition', for: 'Flow Designer flows, subflows and actions, which are not in this list'},
+      {command: 'workflow show', for: 'the activities and transitions of one workflow'},
+      {command: 'workflow outline', for: 'one workflow as a readable outline'},
+    ],
+  }
+static summary = 'List legacy Workflow Editor workflows with their published and checked-out state.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(List)

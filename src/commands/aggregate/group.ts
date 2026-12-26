@@ -4,38 +4,37 @@ import { Flags } from '@oclif/core'
 import { AggregateQuery } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
+import { tableArg } from '../../common/table-arg.js'
 import { AggregateDisplayService } from '../../services/aggregate-display.service.js'
 
 export class AggregateGroup extends AuthenticatedCommand<typeof AggregateGroup> {
 
-  static args = {}
-static description = 'Run a grouped aggregate query on a ServiceNow table.\n\n' +
-    'Compute aggregate statistics (COUNT, AVG, MIN, MAX, SUM) grouped by one or more fields ' +
-    'using the Stats API. Supports HAVING clauses for filtering groups.\n\n' +
-    'Features:\n' +
-    '  \u2022 GROUP BY one or more fields\n' +
-    '  \u2022 Compute AVG, MIN, MAX, SUM per group\n' +
-    '  \u2022 HAVING clause for group filtering\n' +
-    '  \u2022 Display values for reference fields\n' +
-    '  \u2022 JSON output for scripting';
+  static args = {table: tableArg}
+static description = 'Returns one group per distinct combination of the --group-by fields among the records matching --query (the ' +
+    'whole table when omitted), each with the statistics asked for. Only what is asked for is computed: --count for ' +
+    'the number of records in the group, and --avg, --min, --max and --sum on named fields.\n\n' +
+    'Group values are stored values (a priority code, a group sys_id) unless --display-value is given, which adds ' +
+    'their labels. --having is sent to the instance unchanged. nex applies no ordering and no limit to the groups.\n\n' +
+    'Text output prints each group as field=value with its statistics. --json returns {table, groupCount, groups[]}.';
 static examples = [
     {
       description: 'Count incidents grouped by priority',
-      command: '<%= config.bin %> <%= command.id %> --table incident --group-by priority --count --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --group-by priority --count',
     },
     {
       description: 'Average reassignment count grouped by priority and assignment group',
-      command: '<%= config.bin %> <%= command.id %> --table incident --group-by priority --group-by assignment_group --avg reassignment_count --count --display-value --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --group-by priority --group-by assignment_group --avg reassignment_count --count --display-value',
     },
     {
       description: 'Groups with HAVING clause',
-      command: '<%= config.bin %> <%= command.id %> --table incident --group-by priority --count --having "count>10" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --group-by priority --count --having "count>10"',
     },
   ]
 static flags = {
     'table': Flags.string({
       char: 't',
-      description: 'ServiceNow table name to aggregate',
+      description: 'ServiceNow table name to aggregate. Also accepted as the first argument',
       required: true,
     }),
     'query': Flags.string({
@@ -45,7 +44,7 @@ static flags = {
     }),
     'group-by': Flags.string({
       char: 'g',
-      description: 'Field name(s) to group by',
+      description: 'Field name to group by; repeat the flag for several fields',
       required: true,
       multiple: true,
     }),
@@ -76,12 +75,12 @@ static flags = {
       multiple: true,
     }),
     'having': Flags.string({
-      description: 'HAVING clause to filter groups (e.g. "count>10")',
+      description: 'HAVING clause to filter groups (e.g. "count>10"), sent to the instance unchanged',
       required: false,
     }),
     'display-value': Flags.boolean({
       char: 'd',
-      description: 'Return display values for group-by fields',
+      description: 'Return display values (labels) for group-by fields as well as stored values',
       required: false,
       default: false,
     }),
@@ -92,6 +91,24 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['group by', 'breakdown', 'distribution', 'count by', 'per category', 'having', 'stats'],
+    output: '{table, groupCount, groups[{groupby_fields[{field, value, display_value}], stats}]}',
+    seeAlso: ['aggregate count', 'aggregate query'],
+    useFor: [
+      'how many records there are per value of a field: incidents by priority or by state',
+      'an average, minimum, maximum or sum per group',
+      'which values a field holds, and how often',
+    ],
+    useInstead: [
+      {command: 'aggregate count', for: 'one total with no breakdown'},
+      {command: 'aggregate query', for: 'statistics over all matching records, ungrouped'},
+      {command: 'query', for: 'the records themselves'},
+    ],
+  }
+  static positionalFlags = {table: true}
+static summary = 'Count or aggregate records per value of one or more fields (group by).'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(AggregateGroup);

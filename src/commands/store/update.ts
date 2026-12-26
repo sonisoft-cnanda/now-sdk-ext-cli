@@ -4,36 +4,42 @@ import { Flags } from '@oclif/core'
 import { ApplicationManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { formatInstallResult } from '../../services/store-app-display.service.js'
 
 export class Update extends AuthenticatedCommand<typeof Update> {
 
   static args = {
   }
-static description = 'Update a ServiceNow Store application to a new version.'
-static examples = [
+  static description = 'Starts the update of one installed Store application through the Application Manager and waits for it, ' +
+    'polling every --poll-interval (5000 ms by default) for up to --timeout (1800000 ms, 30 minutes). ' +
+    '--app-id is the sys_id of the application and --version the version to move to; nex store search --tab ' +
+    'updates --json lists the applications that have one. There is no flag for demo data here.\n\n' +
+    'The result has success, the final status and any error. A failed or timed-out update is reported there ' +
+    'with success false, and the command still exits 0: check success. --no-wait returns as soon as the ' +
+    'update is started, with the tracker details the instance returned and no success field.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --app-id abc123 --version 2.0.0 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --app-id abc123 --version 2.0.0',
       description: 'Update a store application and wait for completion',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --app-id abc123 --version 2.0.0 --no-wait --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --app-id abc123 --version 2.0.0 --no-wait',
       description: 'Update without waiting for completion',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -a abc123 -v 2.0.0 --timeout 3600000 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --app-id abc123 -v 2.0.0 --timeout 3600000',
       description: 'Update with custom timeout (1 hour)',
     },
   ]
-static flags = {
+  static flags = {
     'app-id': Flags.string({
-      char: 'a',
-      description: 'Store application sys_id',
+      description: 'sys_id of the installed Store application, as nex store search --json returns it',
       required: true,
     }),
     'no-wait': Flags.boolean({
       default: false,
-      description: 'Do not wait for update to complete',
+      description: 'Start the update and return its tracker details without waiting',
       required: false,
     }),
     'poll-interval': Flags.integer({
@@ -43,7 +49,7 @@ static flags = {
     }),
     timeout: Flags.integer({
       default: 1_800_000,
-      description: 'Update timeout in milliseconds',
+      description: 'How long to wait for the update, in milliseconds (the default is 30 minutes)',
       required: false,
     }),
     version: Flags.string({
@@ -52,6 +58,23 @@ static flags = {
       required: true,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['upgrade application', 'servicenow store', 'new version', 'application manager'],
+    output: 'waited: {success, status, status_label, status_message, percent_complete, error}; --no-wait: {trackerId, status, message, links}',
+    seeAlso: ['store search', 'store install', 'store repair'],
+    useFor: [
+      'moving an installed Store application to a newer version',
+      'applying the updates that nex store search --tab updates lists',
+    ],
+    useInstead: [
+      {command: 'store install', for: 'an application that is not installed yet'},
+      {command: 'store repair', for: 'reinstalling the same version, when the installed application is broken'},
+      {command: 'app repo-install', for: 'upgrading an application from your company repository (pass --version)'},
+      {command: 'app install', for: 'installing or upgrading several applications from a batch definition file'},
+    ],
+  }
+static summary = 'Update an installed ServiceNow Store application to a given version, and wait for it.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Update)

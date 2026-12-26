@@ -3,30 +3,52 @@ import { Flags } from '@oclif/core'
 import { UpdateSetManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { UpdateSetDisplayService } from '../../services/update-set-display.service.js'
 
 export class Inspect extends AuthenticatedCommand<typeof Inspect> {
 
   static args = {
   }
-static description = 'Inspect the components of an update set.'
-static examples = [
+  static description = "Returns the set's name, state and description, the number of captured changes (sys_update_xml records), " +
+    'and those changes grouped by type with the target name of each. At most 10000 captures are read.\n\n' +
+    'It lists names, not sys_ids or payloads. For the sys_id of a capture, which nex update-set move-capture ' +
+    'needs, read the captures with nex query --table sys_update_xml --query "update_set=<sys_id>". The text ' +
+    'output leaves out the description.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --sys-id us-001 --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --sys-id us-001',
       description: 'Inspect an update set by sys_id',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --sys-id us-001 --json --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --sys-id us-001 --json',
       description: 'Inspect with JSON output',
     },
   ]
-static flags = {
+  static flags = {
     'sys-id': Flags.string({
       char: 's',
       description: 'sys_id of the update set to inspect',
       required: true,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['contents', 'captures', 'customer updates', 'sys_update_xml', 'components'],
+    output: '{updateSet{sys_id, name, state, description}, totalRecords, components[{type, count, items[]}]}',
+    seeAlso: ['update-set complete', 'update-set export', 'update-set move-capture'],
+    useFor: [
+      'what changes an update set contains',
+      'counting the captures of a set before completing it',
+      'checking that a change was captured in the expected set',
+    ],
+    useInstead: [
+      {command: 'update-set', for: "finding the set's sys_id first"},
+      {command: 'update-set export', for: 'the full XML payload of every capture'},
+      {command: 'query', for: 'capture sys_ids and other sys_update_xml columns'},
+    ],
+  }
+static summary = 'Show what an update set holds: its captured changes, grouped by type.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Inspect)

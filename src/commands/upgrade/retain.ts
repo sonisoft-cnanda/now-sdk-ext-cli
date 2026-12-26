@@ -1,6 +1,7 @@
 import {Args} from '@oclif/core'
 import {type SkippedDecisionResult, type SkippedReview, SkippedUpdateReview} from '@sonisoft/now-sdk-ext-core'
 
+import {type CommandGuide} from '../../common/command-guide.js'
 import {findingLine, PromotionCommand} from '../../common/promotion-command.js'
 import {yesFlag} from '../../common/record-command.js'
 
@@ -13,9 +14,26 @@ export default class UpgradeRetain extends PromotionCommand<typeof UpgradeRetain
   static flags = {
     yes: yesFlag('Mark it as reviewed.'),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['skipped update', 'keep my change', 'reviewed'],
+    output: 'without --yes the review {finding, revert, problem}; with it the finding as it was read back',
+    seeAlso: ['upgrade skipped', 'upgrade revert'],
+    useFor: [
+      'closing a finding when your version is the one to keep',
+    ],
+    useInstead: [
+      {command: 'upgrade revert', for: 'taking the version the upgrade brought'},
+      {command: 'upgrade skipped', for: 'seeing the difference first'},
+    ],
+  }
+  static summary = 'Keep a customization that an upgrade skipped, and mark it reviewed; preview without --yes.'
+
+  protected checkInput(): void {
+    this.requireId(this.args.finding, 'The finding')
+  }
 
   public async run(): Promise<SkippedDecisionResult | SkippedReview> {
-    this.requireId(this.args.finding, 'The finding')
     const upgrades = new SkippedUpdateReview(this.instance); const review = await upgrades.review(this.args.finding)
     this.print(findingLine(review.finding))
     if (!this.flags.yes) {

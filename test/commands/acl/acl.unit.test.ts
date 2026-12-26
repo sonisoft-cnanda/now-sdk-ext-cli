@@ -38,7 +38,7 @@ const result: AclWriteResult = {acl: record, removedAutomaticRoles: ['snc_intern
 const command = (Ctor: any, args: object, flags: object, json = true) => {
   const lines: string[] = []
   const target = Object.assign(Object.create(Ctor.prototype), {
-    _logger: {debug: jest.fn(), error: jest.fn()}, args, authLogger: {error: jest.fn(), warn: jest.fn()}, flags,
+    _logger: {debug: jest.fn(), error: jest.fn()}, args, authLogger: {error: jest.fn(), info: jest.fn(), warn: jest.fn()}, flags,
     instance: new ServiceNowInstance({alias: 'unit-test'}), jsonEnabled: () => json, log: (line: string) => lines.push(line),
   })
   return {lines, target}

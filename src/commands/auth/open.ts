@@ -1,9 +1,11 @@
-import {Command, Flags} from '@oclif/core'
+import {Flags} from '@oclif/core'
 import {createBrowserSession, injectBrowserSessionCdp} from '@sonisoft/now-sdk-ext-core'
 import {mkdir} from 'node:fs/promises'
 
+import {type CommandGuide} from '../../common/command-guide.js'
 import {credStoreFlag} from '../../common/cred-store-flag.js'
 import {activateCredentialMode, credentialMigration} from '../../common/credential-mode.js'
+import {NexCommand} from '../../common/nex-command.js'
 import {silenceSdkLoggers} from '../../common/sdk-logger.js'
 import {writeBrowserSession} from '../../services/browser-session-writer.js'
 import {
@@ -24,26 +26,49 @@ function remediationOf(error: unknown): string | undefined {
   return typeof value.remediation === 'string' ? value.remediation : undefined
 }
 
-export default class AuthOpen extends Command {
-  static description = 'Open a verified UI session in a dedicated desktop browser using a stored credential alias.'
+export default class AuthOpen extends NexCommand {
+  static description = 'Signs in with the stored credential of --auth, starts a browser with its own profile, and puts the session in it.\n\n' +
+    'The browser is Edge unless --browser chrome or brave. It is started detached, with a profile directory of ' +
+    'its own per alias (under $XDG_STATE_HOME/nex/ui-profiles, ~/.local/state by default) and a DevTools port ' +
+    'on loopback, and it stays open after nex returns. --cdp skips the launch and injects the session into a ' +
+    'browser that is already running with a remote debugging port. --output also writes the cookies as a ' +
+    'Playwright storage-state file, owner-only; --force replaces an existing one.\n\n' +
+    '--auth is required here; the default alias is not used, and an alias that holds OAuth client credentials ' +
+    'is refused. It needs a desktop browser: for a headless agent use nex auth browser-session. Nothing is ' +
+    'changed on the instance beyond signing in; what is then done in the browser is done as that user.'
   static enableJsonFlag = true
   static examples = [
-    {command: '<%= config.bin %> <%= command.id %> -a bcbsscdev --cred-store', description: 'Open the alias in Edge'},
-    {command: '<%= config.bin %> <%= command.id %> -a dev206299 --browser chrome', description: 'Open in Chrome'},
-    {command: '<%= config.bin %> <%= command.id %> -a dev206299 --cdp http://127.0.0.1:9222', description: 'Inject into an already-debuggable browser'},
+    {command: '<%= config.bin %> <%= command.id %> --auth dev', description: 'Open the alias dev in Edge'},
+    {command: '<%= config.bin %> <%= command.id %> --auth dev --browser chrome', description: 'Open in Chrome'},
+    {command: '<%= config.bin %> <%= command.id %> --auth dev --cdp http://127.0.0.1:9222', description: 'Inject into an already-debuggable browser'},
   ]
   static flags = {
-    auth: Flags.string({char: 'a', description: 'Stored credential alias.', required: true}),
+    auth: Flags.string({char: 'a', description: 'Stored credential alias to sign in as. Required: the default alias is not used. nex auth list shows the aliases.', required: true}),
     browser: Flags.option({
       default: 'edge',
       description: 'Desktop browser to launch. Ignored when --cdp is set.',
       options: ['edge', 'chrome', 'brave'] as const,
     })(),
-    cdp: Flags.string({description: 'Existing DevTools URL. Skips launching a browser.'}),
+    cdp: Flags.string({description: 'DevTools URL of a browser that is already running, e.g. http://127.0.0.1:9222. Skips launching one.'}),
     ...credStoreFlag,
-    force: Flags.boolean({description: 'Replace an existing regular output file.'}),
-    output: Flags.string({description: 'Optional owner-only Playwright storage-state file.'}),
+    force: Flags.boolean({description: 'With --output: replace an existing regular file. Default: refuse.'}),
+    output: Flags.string({description: 'Also write the session as a Playwright storage-state file at this path, with owner-only permissions.'}),
   }
+  static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['browser', 'open instance', 'ui', 'login', 'edge', 'chrome', 'brave', 'devtools', 'cdp'],
+    output: '{alias, browser, cdpUrl, instanceUrl, path, oauthExpiresAt}',
+    seeAlso: ['auth browser-session', 'auth list'],
+    useFor: [
+      'opening the instance UI as the stored user without typing a password',
+      'looking at a record or form in the browser after changing it from the command line',
+    ],
+    useInstead: [
+      {command: 'auth browser-session', for: 'a session file for Playwright or a headless agent; this opens a window'},
+      {command: 'auth add', for: 'an alias that is not stored yet'},
+    ],
+  }
+  static summary = 'Open an instance in a desktop browser, already signed in as a stored alias.'
 
   async run(): Promise<unknown> {
     const {flags} = await this.parse(AuthOpen)

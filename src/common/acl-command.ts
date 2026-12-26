@@ -44,6 +44,11 @@ export async function scriptInput(flags: MetadataFlags): Promise<string | undefi
 
 /** Projects failures while running into public codes; usage, credential and policy errors before that keep their own handling. */
 export abstract class AclBaseCommand<T extends typeof Command> extends AuthenticatedCommand<T> {
+  // Load-bearing: oclif builds a command's manifest entry by walking up the class chain, and stops at the first
+  // class that has no static property of its own. Without this one, AclWriteCommand's subclasses lost every base
+  // flag (--auth, --read-only, --elevate, …) from their help, though they still parsed them.
+  static enableJsonFlag = true
+
   protected abstract aclAction: string
   private executing = false
 
@@ -51,7 +56,7 @@ export abstract class AclBaseCommand<T extends typeof Command> extends Authentic
     // Elevation fails at login, with its own remediation in AuthenticatedCommand.
     if (!this.executing || error instanceof Errors.CLIError || isRoleElevationError(error)) return super.catch(error)
     const refused = isPolicyRefusal(error)
-    if (refused) this.authLogger?.warn('Refused by policy.', {message: error.message})
+    if (refused) this.authLogger?.info('Refused by policy.', {message: error.message})
     const args = this.args as Record<string, unknown> | undefined
     const failure = projectAclError(error, {action: this.aclAction, sysId: args?.sys_id ?? args?.acl})
     this._logger?.debug('ACL command error before projection.', {code: (error as {code?: unknown}).code,
@@ -60,7 +65,11 @@ export abstract class AclBaseCommand<T extends typeof Command> extends Authentic
     const message = this.jsonEnabled() ? failure.message : new AclDisplayService().failure(failure).join('\n')
     const safe = new Errors.CLIError(message, {code: failure.code, exit: 1, suggestions: failure.remediation})
     Object.assign(safe, {acl: failure})
-    if (refused) return (Command.prototype as unknown as {catch(error: Error): Promise<void>}).catch.call(this, safe)
+    if (refused) {
+      this.prepareError(safe)
+      return (Command.prototype as unknown as {catch(error: Error): Promise<void>}).catch.call(this, safe)
+    }
+
     return super.catch(safe)
   }
 

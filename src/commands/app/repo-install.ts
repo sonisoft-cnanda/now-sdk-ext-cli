@@ -15,61 +15,49 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { isNilOrEmpty } from '../../common/utils.js';
 
 export class RepoInstall extends AuthenticatedCommand<typeof RepoInstall> {
 
   static args = {
   }
-static description = 'Install an application from your ServiceNow company repository.\n\n' +
-    'This command installs an application from your company\'s internal application repository. ' +
-    'You can specify the application by its scope name, and optionally specify a particular version. ' +
-    'The command will automatically look up the application details and initiate the installation.\n\n' +
-    'Features:\n' +
-    '  • Install applications by scope name\n' +
-    '  • Automatic lookup of application sys_id\n' +
-    '  • Optional version specification (defaults to latest)\n' +
-    '  • Wait for installation completion with progress monitoring\n' +
-    '  • No-wait mode for background installations\n' +
-    '  • Configurable polling intervals and timeouts\n' +
-    '  • Detailed installation status and error reporting\n\n' +
-    'Installation Process:\n' +
-    '  1. Looks up the application in the company repository by scope\n' +
-    '  2. Verifies the application is available and installable\n' +
-    '  3. Initiates the installation via CI/CD API\n' +
-    '  4. Monitors progress until completion (unless --no-wait specified)\n' +
-    '  5. Reports final status and any errors\n\n' +
-    'Requirements:\n' +
-    '  • User must have sn_cicd.sys_ci_automation role\n' +
-    '  • Application must exist in company repository\n' +
-    '  • Application must not be already installed (or use upgrade)';
-static examples = [
+  static description = 'Looks the application up in the company application repository by --scope, installs --version (the ' +
+    'latest by default) through the CI/CD app repo API, and waits for the install, polling every ' +
+    '--poll-interval (5000 ms by default) for up to --timeout (1800000 ms, 30 minutes). After a successful ' +
+    'install it reads the application back and reports the installed version.\n\n' +
+    'If the application is already installed and no --version is given, nothing is installed and the command ' +
+    'exits 0: pass --version to upgrade or reinstall. It stops with an error when the scope is not in the ' +
+    'repository, or the repository says the application cannot be installed or upgraded. --no-wait starts the ' +
+    'install and prints its progress id. The output is text only: --json prints nothing.\n\n' +
+    'The CI/CD API needs the sn_cicd.sys_ci_automation role.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --scope x_my_custom_app --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --scope x_my_custom_app',
       description: 'Install application by scope (latest version)',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --scope x_my_app --version 2.1.0 --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --scope x_my_app --version 2.1.0',
       description: 'Install specific version of an application',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --scope x_my_app --no-wait --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --scope x_my_app --no-wait',
       description: 'Install without waiting for completion',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -s x_my_app -a dev-instance --timeout 3600000',
+      command: '<%= config.bin %> <%= command.id %> -s x_my_app --timeout 3600000',
       description: 'Install with custom timeout (1 hour)',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -s x_my_app -a dev-instance --log-level debug',
+      command: '<%= config.bin %> <%= command.id %> -s x_my_app --log-level debug',
       description: 'Install with debug logging',
     },
   ]
-static flags = {
+  static flags = {
     'no-wait': Flags.boolean({
       char: 'w',
       default: false,
-      description: 'Do not wait for installation to complete',
+      description: 'Start the install and print its progress id without waiting',
       required: false
     }),
     'poll-interval': Flags.integer({
@@ -90,10 +78,26 @@ static flags = {
     }),
     version: Flags.string({
       char: 'v',
-      description: 'Specific version to install (defaults to latest)',
+      description: 'Version to install (the latest in the repository by default). Needed to upgrade or reinstall an installed application.',
       required: false
     }),
   }
+static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['company applications', 'app repo', 'internal application', 'custom application', 'sn_cicd'],
+    seeAlso: ['app repo-list', 'store install', 'app install'],
+    useFor: [
+      'installing an application your company published to its own repository',
+      'upgrading such an application to a named version',
+    ],
+    useInstead: [
+      {command: 'app repo-list', for: 'seeing what the company repository offers, and in which versions'},
+      {command: 'store install', for: 'an application from the ServiceNow Store, by sys_id and version'},
+      {command: 'app install', for: 'several applications at once from a batch file'},
+      {command: 'store repair', for: 'reinstalling the version that is already installed'},
+    ],
+  }
+static summary = 'Install an application from the company repository, by scope, and wait for it.'
 
   async run(): Promise<void> {
     const {args, flags} = await this.parse(RepoInstall);

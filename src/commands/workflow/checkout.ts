@@ -3,28 +3,57 @@ import { Args, Flags } from '@oclif/core'
 import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { WorkflowDisplayService } from '../../services/workflow-display.service.js'
 
 export class Checkout extends AuthenticatedCommand<typeof Checkout> {
 
   static args = {
-    workflow: Args.string({ description: 'Workflow name or sys_id', required: true }),
+    workflow: Args.string({ description: 'Workflow name, wf_workflow sys_id, or the sys_id of one of its versions', required: true }),
   }
-static description = 'Check out a legacy workflow for editing. Like the Workflow Editor, this creates a draft version — ' +
-    'a full copy of the published one — checked out to you. If you already have a draft, it is reused.'
-static examples = [
+  static description = 'Creates a draft version of a legacy Workflow Editor workflow, checked out to you, and returns its sys_id.\n\n' +
+    'The draft is a full copy of the published version, as in the Workflow Editor. If you already have a draft it ' +
+    'is returned as it is ("alreadyCheckedOut": true). A workflow checked out by someone else is refused unless ' +
+    '--force, which takes the checkout over. A workflow with no published version and no draft cannot be checked ' +
+    'out. The argument is a workflow name, a wf_workflow sys_id or the sys_id of one of its versions; a name that ' +
+    'several workflows have is refused with their sys_ids.\n\n' +
+    'The nex workflow activity, condition and transition commands edit this draft, nex workflow publish makes it ' +
+    'the published version, and nex workflow discard throws it away. These are Workflow Editor workflows ' +
+    '(wf_workflow), not Flow Designer flows.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> "Laptop Request" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> "Laptop Request"',
       description: 'Check out a workflow',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> "Laptop Request" --force --auth dev',
+      command: '<%= config.bin %> <%= command.id %> "Laptop Request" --force',
       description: 'Take over a checkout held by another user',
+    },
+    {
+      command: '<%= config.bin %> <%= command.id %> 0123456789abcdef0123456789abcdef --json',
+      description: 'Check out by sys_id and read the draft version sys_id from the JSON',
     },
   ]
 static flags = {
-    'force': Flags.boolean({ default: false, description: 'Take over a checkout held by another user' }),
+    'force': Flags.boolean({ default: false, description: 'Take over a checkout held by another user; without it such a workflow is refused' }),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['wf_workflow', 'workflow editor', 'legacy workflow', 'draft', 'check out', 'edit workflow', 'take over checkout'],
+    output: '{workflowSysId, versionSysId, alreadyCheckedOut}',
+    seeAlso: ['workflow publish', 'workflow discard', 'workflow activity add', 'workflow show'],
+    useFor: [
+      'starting to edit an existing legacy workflow',
+      'getting the sys_id of your draft version',
+      'taking over a checkout that another user holds (--force)',
+    ],
+    useInstead: [
+      {command: 'workflow new', for: 'a workflow that does not exist yet; it is created already checked out to you'},
+      {command: 'workflow list', for: 'seeing which workflows are checked out, and by whom'},
+      {command: 'flow definition', for: 'a Flow Designer flow; this works on Workflow Editor workflows (wf_workflow) only'},
+    ],
+  }
+  static summary = 'Check out a legacy workflow for editing: create your draft copy of the published version.'
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(Checkout)

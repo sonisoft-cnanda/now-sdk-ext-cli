@@ -31,6 +31,23 @@ describe('behavior commands', () => {
     expect(JSON.parse(stdout)).toEqual(empty)
     expect(discover).toHaveBeenCalledWith('incident', expect.objectContaining({ categories: ['business_rules'], details: ['scripts', 'dependencies'], dependencyDepth: 1, includeInherited: false, includeInactive: true }))
   })
+  it('names the commands for the rest of the table on stderr, and leaves stdout one JSON document', async () => {
+    const { stdout, stderr, error } = await captureOutput(async () => Behavior.run(['--table', 'incident', '--json']))
+    expect(error).toBeUndefined()
+    expect(JSON.parse(stdout)).toEqual(empty)
+    expect(stderr).toMatch(/^hint: rules and policies only\./)
+    expect(stderr).toContain('nex table incident')
+    expect(stdout).not.toContain('hint:')
+  })
+  it('prints no hint when NEX_HINTS=0', async () => {
+    process.env.NEX_HINTS = '0'
+    try {
+      const { stderr } = await captureOutput(async () => Behavior.run(['--table', 'incident', '--json']))
+      expect(stderr).toBe('')
+    } finally {
+      delete process.env.NEX_HINTS
+    }
+  })
   it('retrieves known references without discovery', async () => {
     const { stdout, error } = await captureOutput(async () => BehaviorDetails.run(['--reference', `flows:sys_hub_flow:${'a'.repeat(32)}`, '--reference', `business_rules:sys_script:${'b'.repeat(32)}`, '--details', 'definitions', '--json'], process.cwd()))
     expect(error).toBeUndefined()

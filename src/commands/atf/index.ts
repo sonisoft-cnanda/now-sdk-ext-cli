@@ -6,6 +6,7 @@ import {Args, Command, Flags} from '@oclif/core'
 import {  ATFTestExecutor, Logger, NowStringUtil, ReferenceLink, TestResult } from '@sonisoft/now-sdk-ext-core';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { isNilOrEmpty } from '../../common/utils.js';
 import {
   AtfResultFormatterService,
@@ -26,44 +27,43 @@ export class Atf extends AuthenticatedCommand<typeof Atf> {
 
   static args = {
   }
-static description = 'Execute ATF (Automated Test Framework) tests or test suites on a ServiceNow instance.\n\n' +
-    'This command allows you to run automated tests and test suites remotely, making it perfect for CI/CD pipelines ' +
-    'and automated testing workflows. You can execute individual tests, entire test suites, and configure execution ' +
-    'parameters such as browser type, OS, and performance mode.\n\n' +
-    'Features:\n' +
-    '  • Execute individual tests or complete test suites\n' +
-    '  • Real-time progress monitoring\n' +
-    '  • JSON output for CI/CD integration\n' +
-    '  • Detailed test results and summaries\n' +
-    '  • Browser and environment configuration\n' +
-    '  • Performance testing mode support';
-static examples = [
+  static description = 'Runs one test (--test-id) or one suite (--suite-id or --suite-name) and waits for it to finish; exactly ' +
+    'one of the three is required. A single test returns its sys_atf_test_result record: status, run time and ' +
+    'output. A suite returns its sys_atf_test_suite_result record, with counts of tests that passed, failed, ' +
+    'were skipped or had errors, and not the result of each test.\n\n' +
+    'The exit code is 1 when a suite has failures or errors, and when a single test did not succeed in text ' +
+    'mode; with --json a failed single test still exits 0, so read status. There is no timeout: the command ' +
+    'waits until the instance reports the run complete, polling a suite every --poll-interval (5000 ms by ' +
+    'default). The browser, OS, --performance and --cloud flags apply to suites only.\n\n' +
+    'Tests run for real on the instance and can create and change records. A run needs write permission, and ' +
+    'a single test also execute, so --read-only refuses it.'
+  static examples = [
     {
       description: 'Execute a single ATF test by sys_id',
-      command: '<%= config.bin %> <%= command.id %> --test-id f717a8c783103210621e78c6feaad396 --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --test-id f717a8c783103210621e78c6feaad396',
     },
     {
       description: 'Execute a test suite by sys_id and wait for completion',
-      command: '<%= config.bin %> <%= command.id %> --suite-id e077e00b83103210621e78c6feaad383 --auth dev-instance --wait',
+      command: '<%= config.bin %> <%= command.id %> --suite-id e077e00b83103210621e78c6feaad383 --wait',
     },
     {
       description: 'Execute a test suite by name',
-      command: '<%= config.bin %> <%= command.id %> --suite-name "Smoke Tests" --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --suite-name "Smoke Tests"',
     },
     {
       description: 'Execute with specific browser configuration',
-      command: '<%= config.bin %> <%= command.id %> --suite-id e077e00b83103210621e78c6feaad383 --browser chrome --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --suite-id e077e00b83103210621e78c6feaad383 --browser chrome',
     },
     {
       description: 'Execute as performance test with JSON output for CI/CD',
-      command: '<%= config.bin %> <%= command.id %> --suite-id e077e00b83103210621e78c6feaad383 --performance --json --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --suite-id e077e00b83103210621e78c6feaad383 --performance --json',
     },
     {
       description: 'Execute with custom poll interval (10 seconds)',
-      command: '<%= config.bin %> <%= command.id %> --suite-id e077e00b83103210621e78c6feaad383 --poll-interval 10000 --auth dev-instance',
+      command: '<%= config.bin %> <%= command.id %> --suite-id e077e00b83103210621e78c6feaad383 --poll-interval 10000',
     },
   ]
-static flags = {
+  static flags = {
     'test-id': Flags.string({
       char: 't',
       description: 'Test sys_id to execute',
@@ -84,40 +84,40 @@ static flags = {
     }),
     'wait': Flags.boolean({
       char: 'w',
-      description: 'Wait for test suite execution to complete and return results',
+      description: 'Wait for the suite to complete and return its results (default: true; there is no flag to turn it off)',
       required: false,
       default: true
     }),
     'poll-interval': Flags.integer({
       char: 'p',
-      description: 'Polling interval in milliseconds when waiting for completion',
+      description: 'Polling interval in milliseconds while waiting for a suite',
       required: false,
       default: 5000
     }),
     'browser': Flags.string({
       char: 'b',
-      description: 'Browser name for test execution (e.g., chrome, firefox)',
+      description: 'Browser name for a suite run (e.g., chrome, firefox)',
       required: false
     }),
     'browser-version': Flags.string({
-      description: 'Browser version for test execution',
+      description: 'Browser version for a suite run',
       required: false
     }),
     'os-name': Flags.string({
-      description: 'Operating system name for test execution',
+      description: 'Operating system name for a suite run',
       required: false
     }),
     'os-version': Flags.string({
-      description: 'Operating system version for test execution',
+      description: 'Operating system version for a suite run',
       required: false
     }),
     'performance': Flags.boolean({
-      description: 'Run as performance test',
+      description: 'Run the suite as a performance run',
       required: false,
       default: false
     }),
     'cloud': Flags.boolean({
-      description: 'Run in cloud',
+      description: 'Run the suite in the cloud',
       required: false,
       default: false
     }),
@@ -128,6 +128,23 @@ static flags = {
       default: false
     })
   }
+static guide: CommandGuide = {
+    effect: 'execute',
+    keywords: ['automated test framework', 'tests', 'test suite', 'regression', 'ci'],
+    output: 'test: the sys_atf_test_result record {sys_id, test_name, status, run_time, output, test, ...}; suite: the sys_atf_test_suite_result record {sys_id, status, success, success_count, failure_count, skip_count, error_count, run_time, start_time, end_time, test_suite, ...}',
+    seeAlso: ['flow test', 'query', 'exec'],
+    useFor: [
+      'running one ATF test and getting pass or fail',
+      'running a test suite after a change, for example in CI',
+      'checking that a change did not break existing tests',
+    ],
+    useInstead: [
+      {command: 'flow test', for: 'testing a Flow Designer flow'},
+      {command: 'query', for: 'finding the sys_id of a test or suite (sys_atf_test, sys_atf_test_suite), or the result of each test in a suite (sys_atf_test_result)'},
+      {command: 'exec', for: 'running a script of your own rather than an ATF test'},
+    ],
+  }
+static summary = 'Run an ATF test or test suite on the instance, wait for it, and report the result.'
 
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Atf);

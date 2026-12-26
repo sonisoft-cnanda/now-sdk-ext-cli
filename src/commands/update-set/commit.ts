@@ -1,6 +1,8 @@
-import {Errors, Flags} from '@oclif/core'
+import {Flags} from '@oclif/core'
 import {type RetrievedContents, type RetrievedUpdateSet, RetrievedUpdateSetManager} from '@sonisoft/now-sdk-ext-core'
 
+import {type CommandGuide} from '../../common/command-guide.js'
+import {usageError} from '../../common/exit-codes.js'
 import {contentLines, problemLine, PromotionCommand, setArg, setLine} from '../../common/promotion-command.js'
 import {yesFlag} from '../../common/record-command.js'
 import {timeoutFlag} from '../../common/script-run.js'
@@ -22,13 +24,28 @@ jobs included, and overwrites what the instance has. Refused while a preview pro
     timeout: timeoutFlag('Seconds to wait. The commit carries on by itself after that.', 600, 3600),
     yes: yesFlag('Commit.'),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['deploy', 'promote', 'apply an update set', 'go live'],
+    output: 'without --yes [{set, summary[], skipped, truncated}]; with it [{sysId, name, state, application, localUpdateSet}]',
+    seeAlso: ['update-set preview', 'update-set problems', 'update-set compare'],
+    useFor: [
+      'the last step of a promotion: applying a loaded or retrieved set',
+      'committing several sets in order (--ordered)',
+    ],
+    useInstead: [
+      {command: 'update-set complete', for: 'closing a set on the instance where it was made, which has to happen before it can be moved'},
+      {command: 'update-set preview', for: 'a set in the state loaded; it cannot be committed before'},
+    ],
+  }
   static strict = false
+  static summary = 'Commit a previewed update set on this instance; preview without --yes.'
 
   public async run(): Promise<RetrievedContents[] | RetrievedUpdateSet[]> {
     const {ordered, timeout, yes} = this.flags
     // `strict = false` allows several sets; the parser separates them from the flags.
     const wanted = (await this.parse(UpdateSetCommit)).argv as string[]
-    if (wanted.length > 1 && !ordered) throw new Errors.CLIError('Several sets need --ordered, which commits them in the given order. Nothing was started.', {exit: 2})
+    if (wanted.length > 1 && !ordered) throw usageError('Several sets need --ordered, which commits them in the given order. Nothing was started.')
     const manager = new RetrievedUpdateSetManager(this.instance)
     const sets = await Promise.all(wanted.map(name => manager.get(name)))
     const url = (this.instance.credential as undefined | {instanceUrl?: string})?.instanceUrl

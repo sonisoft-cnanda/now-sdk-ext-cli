@@ -4,6 +4,7 @@ import type {PayloadRecordChange, RecordVersion} from '@sonisoft/now-sdk-ext-cor
 import {Errors, Flags} from '@oclif/core'
 
 import {AuthenticatedCommand} from './authenticated-command.js'
+import {usageError} from './exit-codes.js'
 import {isRollbackUnknown, isScriptStopped, stoppedError} from './script-run.js'
 
 export const SYS_ID = /^[0-9a-f]{32}$/
@@ -21,6 +22,9 @@ export const sinceFlag = Flags.string({description: 'Only since then: 30m, 2h, 7
 
 /** Base of the `nex record` commands: text output unless --json, and errors that keep core's advice. */
 export abstract class RecordCommand<T extends typeof Command> extends AuthenticatedCommand<T> {
+  // Keep the inherited flags in oclif's manifest for commands derived through AccessCommand.
+  static enableJsonFlag = true
+
   /** Run a change; an outcome that is not known never looks like a plain failure. */
   protected async change<R>(operation: () => Promise<R>): Promise<R> {
     try {
@@ -49,7 +53,15 @@ export abstract class RecordCommand<T extends typeof Command> extends Authentica
 
   /** Refused before the first request. */
   protected requireSysId(value: string): void {
-    if (!SYS_ID.test(value)) throw new Errors.CLIError('--sys-id must be a 32-character sys_id. Nothing was sent.', {exit: 2})
+    if (!SYS_ID.test(value)) {
+      const {table} = this.flags as {table?: string}
+      // A number is what people have: say how to get from it to the sys_id.
+      const number = /^[A-Z]{2,}\d+$/i.test(value) ? value.toUpperCase() : '<number>'
+      throw usageError('--sys-id must be a 32-character sys_id. Nothing was sent.', [
+        `From a number: nex query ${table ?? '<table>'} --query "number=${number}" --fields sys_id,number`,
+        `A deleted record is no longer in its table: nex record deleted --table ${table ?? '<table>'} lists its sys_id.`,
+      ])
+    }
   }
 }
 

@@ -5,35 +5,58 @@ import { BatchOperations } from '@sonisoft/now-sdk-ext-core'
 import { readFileSync } from 'node:fs'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { formatBatchUpdateResult } from '../../services/batch-display.service.js'
 
 export class Update extends AuthenticatedCommand<typeof Update> {
 
   static args = {
   }
-static description = 'Batch update records on a ServiceNow instance from a JSON file.'
+static description = 'Reads a JSON file that holds an array of updates, or an object with an updates array. Each update is ' +
+    '{"table": "...", "sysId": "...", "data": {...}} and is sent as one update, in file order. Records are named ' +
+    'by sys_id; to change every record that matches a query, use nex bulk update.\n\n' +
+    'By default a failed update is recorded and the rest continue, which is the opposite of nex batch create. ' +
+    '--stop-on-error stops at the first failure and leaves the earlier updates in place. Either way the command ' +
+    'exits 0 and lists failures in errors[], so check success. There is no dry run.\n\n' +
+    '--json returns {success, updatedCount, errors[], executionTimeMs}.'
 static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --file ./updates.json --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --file ./updates.json',
       description: 'Update records from a JSON file',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --file ./updates.json --stop-on-error --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --file ./updates.json --stop-on-error',
       description: 'Update records and stop on first error',
     },
   ]
 static flags = {
     file: Flags.string({
       char: 'f',
-      description: 'Path to JSON file with update operations',
+      description: 'Path to a JSON file: an array of {table, sysId, data} updates, or {"updates": [...]}',
       required: true,
     }),
     'stop-on-error': Flags.boolean({
       default: false,
-      description: 'Stop processing on first error',
+      description: 'Stop processing on first error. Off by default: later updates still run',
       required: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['update records', 'modify', 'by sys_id', 'json file', 'several tables'],
+    output: '{success, updatedCount, errors[{updateIndex, table, sysId, error}], executionTimeMs}',
+    seeAlso: ['batch create', 'bulk update'],
+    useFor: [
+      'applying different changes to several known records in one run',
+      'updating records in several tables from one file',
+    ],
+    useInstead: [
+      {command: 'bulk update', for: 'the same change to every record that matches a query; it has a dry run and this does not'},
+      {command: 'batch create', for: 'creating records'},
+      {command: 'metadata update', for: 'application files (script includes, business rules): it verifies scope and update set capture, which this does not'},
+    ],
+  }
+static summary = 'Update records listed by sys_id, from a JSON file of {table, sysId, data} updates.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Update)

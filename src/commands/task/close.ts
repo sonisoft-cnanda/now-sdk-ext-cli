@@ -3,6 +3,7 @@ import { Flags } from '@oclif/core'
 import { TaskOperations } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { isNilOrEmpty } from '../../common/utils.js'
 import { TaskDisplayService } from '../../services/task-display.service.js'
 
@@ -10,30 +11,31 @@ export class Close extends AuthenticatedCommand<typeof Close> {
 
   static args = {
   }
-static description = 'Close a ServiceNow incident.\n\n' +
-    'This command closes an incident identified by its number, setting the close notes ' +
-    'and optionally a close code. The incident must be in a state that allows closure.\n\n' +
-    'Features:\n' +
-    '  - Close incidents with close notes\n' +
-    '  - Optionally specify a close code\n' +
-    '  - Auto-resolves incident number to sys_id'
+static description = 'Looks the incident up by --number, then sets state to 7 (Closed), close_notes to --notes and, when given, ' +
+    'close_code to --close-code. Incidents only: the table is always incident. It fails when no incident has that ' +
+    'number.\n\n' +
+    'The current state is not checked first: an incident that was never resolved is closed directly if the ' +
+    'instance accepts it. If the instance requires a close code, pass --close-code with one of its choice values. ' +
+    'To set Resolved (6) and not Closed, use nex task resolve.\n\n' +
+    '--json returns the updated record with stored values, not labels; text output shows its number, sys_id and ' +
+    'state.'
 static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --number INC0010001 --notes "Issue confirmed resolved by user" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --number INC0010001 --notes "Issue confirmed resolved by user"',
       description: 'Close an incident with close notes',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -n INC0010001 --notes "Closed" --close-code "Solved (Permanently)" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> -n INC0010001 --notes "Closed" --close-code "Solved (Permanently)"',
       description: 'Close with a specific close code',
     },
   ]
 static flags = {
     'close-code': Flags.string({
-      description: 'Close code for the closure',
+      description: 'Value for close_code, sent as given',
       required: false,
     }),
     'notes': Flags.string({
-      description: 'Close notes',
+      description: 'Close notes, written to close_notes',
       required: true,
     }),
     'number': Flags.string({
@@ -42,6 +44,22 @@ static flags = {
       required: true,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['close', 'incident', 'closed', 'close notes', 'close code'],
+    output: 'the updated record as the Table API returns it: {sys_id, number, state, ...}',
+    seeAlso: ['task resolve', 'task comment', 'task find'],
+    useFor: [
+      'closing an incident with close notes',
+      'setting the close code and the close notes of an incident in one step',
+    ],
+    useInstead: [
+      {command: 'task resolve', for: 'the Resolved state (6), the step before Closed'},
+      {command: 'task comment', for: 'adding a note without changing the state'},
+      {command: 'bulk update', for: 'tasks that are not incidents, or many incidents at once'},
+    ],
+  }
+static summary = 'Close an incident by number: set state Closed (7) with close notes.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Close)

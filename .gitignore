@@ -51,3 +51,6 @@ test/tmp
 
 tsconfig.tsbuildinfo
 *.tgz
+
+# Agent probe output (scripts/agent-eval)
+.agent-eval

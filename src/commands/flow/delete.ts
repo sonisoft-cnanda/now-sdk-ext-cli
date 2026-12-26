@@ -1,6 +1,7 @@
 import {Flags} from '@oclif/core'
 import {type DeleteFlowResult, type FlowOwnedCounts, FlowRemover} from '@sonisoft/now-sdk-ext-core'
 
+import {type CommandGuide} from '../../common/command-guide.js'
 import {assertConfirmed, FlowAuthoringCommand, flowFlag, SYS_ID, updateSetFlag} from '../../common/flow-authoring-command.js'
 import {FlowAuthoringDisplayService} from '../../services/flow-authoring-display.service.js'
 
@@ -11,17 +12,19 @@ export interface FlowDeletePreview {
 }
 
 export default class FlowDelete extends FlowAuthoringCommand<typeof FlowDelete> {
-  static description = `Delete a flow or subflow, with the rows it owned counted before and after.
-
-Without --confirm, prints what would be deleted and writes nothing. With --confirm equal to the flow's sys_id,
-it deletes the flow, reads it back as gone, removes the snapshot rows the platform leaves behind (unless
---keep-snapshots) and counts what remains. An active flow is refused unless --allow-active. A flow another
-user has open in Flow Designer is refused; your own edit session is released first. The platform records the
-delete in your current update set as a DELETE row.`
+  static description = 'Without --confirm nothing changes: the command counts the versions, triggers, steps, stages, variables ' +
+    'and snapshots the flow owns. To delete, pass --confirm with the sys_id of the flow, also when --flow is ' +
+    'a name.\n\n' +
+    'It deletes the flow, reads back that it is gone, removes the snapshot rows that the platform leaves ' +
+    'behind (unless --keep-snapshots) and counts what remains. An active flow is refused unless ' +
+    '--allow-active, and so is a flow that another user has open in Flow Designer; an edit lock of your own ' +
+    'is released first.\n\n' +
+    'The platform records the delete in your current update set; that is not verified. nex has no undo for ' +
+    'it, so export the flow first (nex flow export). Whether other flows call a subflow is not checked.'
   static examples = [
-    '<%= config.bin %> <%= command.id %> --flow "P1 incident note" --auth dev',
-    '<%= config.bin %> <%= command.id %> -f 0123456789abcdef0123456789abcdef --confirm 0123456789abcdef0123456789abcdef --auth dev',
-    '<%= config.bin %> <%= command.id %> -f 0123456789abcdef0123456789abcdef --confirm 0123456789abcdef0123456789abcdef --allow-active --json --auth dev',
+    '<%= config.bin %> <%= command.id %> --flow "P1 incident note"',
+    '<%= config.bin %> <%= command.id %> --flow 0123456789abcdef0123456789abcdef --confirm 0123456789abcdef0123456789abcdef',
+    '<%= config.bin %> <%= command.id %> --flow 0123456789abcdef0123456789abcdef --confirm 0123456789abcdef0123456789abcdef --allow-active --json',
   ]
   static flags = {
     'allow-active': Flags.boolean({description: 'Delete the flow even when it is active.'}),
@@ -30,12 +33,32 @@ delete in your current update set as a DELETE row.`
     'keep-snapshots': Flags.boolean({description: 'Leave the sys_hub_flow_snapshot rows the platform does not delete.'}),
     'update-set': updateSetFlag,
   }
+  static guide: CommandGuide = {
+    effect: 'mixed',
+    keywords: ['remove flow', 'drop flow', 'delete subflow', 'clean up', 'sys_hub_flow'],
+    output: 'without --confirm: {flow{name, sysId}, owned{versions, triggerInstances, actionInstances, logicInstances, stages, variables, snapshots}, preview}; with it: {success, flow, owned, remaining, orphaned, snapshots, releasedOwnEditSession, updateSetSysId, warnings[]}',
+    seeAlso: ['flow export', 'flow runs', 'update-set current'],
+    useFor: [
+      'removing a scratch copy or a draft',
+      'seeing what a flow owns before deleting it',
+    ],
+    useInstead: [
+      {command: 'flow cancel', for: 'stopping one run; this deletes the flow itself'},
+      {command: 'flow action-type delete', for: 'a custom action'},
+      {command: 'workflow discard', for: 'dropping a draft of a legacy workflow'},
+    ],
+  }
+  static summary = 'Delete a flow or subflow; without --confirm only shows what would be deleted.'
+
+  protected checkInput(): void {
+    super.checkInput()
+    const {confirm, flow} = this.flags
+    if (SYS_ID.test(flow) && confirm !== undefined) assertConfirmed(confirm, flow, 'flow')
+  }
 
   public async run(): Promise<DeleteFlowResult | FlowDeletePreview> {
     const {flags} = this
     const display = new FlowAuthoringDisplayService()
-    // A sys_id with a wrong --confirm is refused before anything is sent.
-    if (SYS_ID.test(flags.flow) && flags.confirm !== undefined) assertConfirmed(flags.confirm, flags.flow, 'flow')
     const target = await this.resolveFlowTarget(flags.flow)
     const remover = new FlowRemover(this.instance)
     if (flags.confirm === undefined) {

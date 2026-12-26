@@ -13,6 +13,7 @@ import FlowDebugRun from '../../../src/commands/flow/debug/run.js'
 import FlowDebugStart from '../../../src/commands/flow/debug/start.js'
 import FlowDebugStep from '../../../src/commands/flow/debug/step.js'
 import {AuthenticatedCommand} from '../../../src/common/authenticated-command.js'
+import {exitCodeFor} from '../../../src/common/exit-codes.js'
 import {interruptGuard, mergeBreakpoints, parseInputs, parseSteps} from '../../../src/common/flow-debug-command.js'
 import {FlowDebugRepl, parseReplCommand, replPrompt, runRepl} from '../../../src/common/flow-debug-repl.js'
 import {EventEmitter} from 'node:events'
@@ -28,8 +29,14 @@ const bp = (n: number) => ({flowElementId: `u${n}`, line: n * 2, step: {kind: 'a
 type Cmd = {run(): Promise<unknown>}
 function command<T extends Cmd>(Class: new (...args: never[]) => T, flags: object, json = true): T & {lines: string[]} {
   const lines: string[] = []
-  return Object.assign(Object.create(Class.prototype), {flags: {timeout: 60, ...flags}, instance: new ServiceNowInstance({alias: 'unit-test'}),
-    jsonEnabled: () => json, lines, log: (line: string) => lines.push(line)})
+  const target = Object.create(Class.prototype) as T & {checkInput?(): void}
+  return Object.assign(target, {flags: {timeout: 60, ...flags}, instance: new ServiceNowInstance({alias: 'unit-test'}),
+    jsonEnabled: () => json, lines, log: (line: string) => lines.push(line),
+    // As the real init() does: the command line is checked before run().
+    async run() {
+      target.checkInput?.()
+      return Class.prototype.run.call(target)
+    }}) as unknown as T & {lines: string[]}
 }
 
 let dir: string
@@ -56,6 +63,13 @@ describe('input parsing', () => {
 
   it('refuses a missing file and a malformed pair', async () => {
     await expect(parseInputs(`@${join(dir, 'nope.json')}`, undefined)).rejects.toThrow(/Cannot read/)
+    // Each of these is a command line that cannot work: a usage error (exit 2), where it used to be exit 1.
+    for (const attempt of [parseInputs('{not json', undefined), parseInputs('[1]', undefined), parseInputs(undefined, ['novalue']),
+      parseInputs(`@${join(dir, 'nope.json')}`, undefined)]) {
+      await expect(attempt).rejects.toMatchObject({nexUsage: true, oclif: {exit: 2}})
+    }
+
+    expect(() => parseSteps('1,x')).toThrow(expect.objectContaining({nexUsage: true}))
     await expect(parseInputs(undefined, ['=x'])).rejects.toThrow(/name=value/)
     await expect(parseInputs(undefined, ['novalue'])).rejects.toThrow(/name=value/)
   })
@@ -157,16 +171,74 @@ describe('subcommands', () => {
     expect((parent as jest.Mock).mock.calls[1][0]).toBe(other)
   })
 
-  it('the interactive command refuses to run without a terminal', async () => {
-    const stdin = process.stdin.isTTY
-    Object.defineProperty(process.stdin, 'isTTY', {configurable: true, value: false})
-    try {
-      const start = jest.spyOn(FlowDebugger.prototype, 'start')
-      await expect(command(FlowDebug, {flow: FLOW}).run()).rejects.toThrow(/needs a terminal/)
-      expect(start).not.toHaveBeenCalled()
-    } finally {
+  // The interactive command checks its command line in checkInput(), before a credential is looked for: exit 2.
+  describe('the interactive command, when its command line cannot work', () => {
+    const tty = (stdin: boolean, stdout = stdin) => {
+      const saved = [process.stdin.isTTY, process.stdout.isTTY]
       Object.defineProperty(process.stdin, 'isTTY', {configurable: true, value: stdin})
+      Object.defineProperty(process.stdout, 'isTTY', {configurable: true, value: stdout})
+      return () => {
+        Object.defineProperty(process.stdin, 'isTTY', {configurable: true, value: saved[0]})
+        Object.defineProperty(process.stdout, 'isTTY', {configurable: true, value: saved[1]})
+      }
     }
+
+    const check = (flags: object): unknown => {
+      try {
+        (command(FlowDebug, flags) as unknown as {checkInput(): void}).checkInput()
+      } catch (error) {
+        return error
+      }
+    }
+
+    it('refuses to run without a terminal, and says what to use', () => {
+      const restore = tty(false)
+      try {
+        const error = check({flow: FLOW}) as Error & {suggestions: string[]}
+        expect(error.message).toBe('nex flow debug needs a terminal.')
+        expect(exitCodeFor(error)).toBe(2)
+        expect(error.suggestions[0]).toContain('nex flow debug run --flow <flow>')
+      } finally {
+        restore()
+      }
+    })
+
+    it('refuses a terminal on one side only', () => {
+      const restore = tty(true, false)
+      try {
+        expect(exitCodeFor(check({flow: FLOW}))).toBe(2)
+      } finally {
+        restore()
+      }
+    })
+
+    it('with a terminal: needs --flow or --context, and steps that parse', () => {
+      const restore = tty(true)
+      try {
+        const none = check({}) as Error
+        expect(none.message).toBe('Pass --flow to start a run, or --context to continue one.')
+        expect(exitCodeFor(none)).toBe(2)
+        const steps = check({break: 'two', flow: FLOW}) as Error
+        expect(steps.message).toMatch(/whole numbers/)
+        expect(exitCodeFor(steps)).toBe(2)
+        expect(check({break: '2,3', flow: FLOW})).toBeUndefined()
+        expect(check({context: CTX})).toBeUndefined()
+      } finally {
+        restore()
+      }
+    })
+
+    it.each([[{inputs: 'not json'}, /not valid JSON/], [{inputs: '[1]'}, /must be a JSON object/], [{input: ['novalue']}, /name=value/],
+      [{inputs: '@/no/such/inputs.json'}, /Cannot read the --inputs file/]])('%j is a usage error, and no run is started', async (flags, message) => {
+      // The interactive command asks for a terminal first: this is one that has it.
+      const restore = tty(true)
+      const start = jest.spyOn(FlowDebugger.prototype, 'start')
+      const error = await command(FlowDebug, {flow: FLOW, ...flags}).run().catch(error_ => error_) as Error
+      restore()
+      expect(error.message).toMatch(message)
+      expect(exitCodeFor(error)).toBe(2)
+      expect(start).not.toHaveBeenCalled()
+    })
   })
 })
 

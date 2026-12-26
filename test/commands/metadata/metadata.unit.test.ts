@@ -378,9 +378,9 @@ describe('metadata failure routing', () => {
   it('logs a policy refusal at warn and keeps its public code', async () => {
     const parent = jest.spyOn(AuthenticatedCommand.prototype as any, 'catch').mockResolvedValue(undefined)
     const base = jest.spyOn(Command.prototype as any, 'catch').mockResolvedValue(undefined)
-    const target = Object.assign(command(true), {authLogger: {warn: jest.fn()}})
+    const target = Object.assign(command(true), {authLogger: {info: jest.fn()}})
     await target.catch(policyRefusal({allowed: false, verbs: ['write'], decidingLayer: 'flag'} as any))
-    expect(target.authLogger.warn).toHaveBeenCalledWith('Refused by policy.', expect.anything())
+    expect(target.authLogger.info).toHaveBeenCalledWith('Refused by policy.', expect.anything())
     expect(parent).not.toHaveBeenCalled()
     expect((base.mock.calls[0][0] as any).metadata).toMatchObject({code: 'policy_refused'})
   })

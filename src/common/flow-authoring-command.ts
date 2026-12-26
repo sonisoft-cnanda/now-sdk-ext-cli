@@ -1,9 +1,12 @@
 import {Command, Errors, Flags} from '@oclif/core'
 import {FlowCaptureVerifier, FlowUpdater, type FlowUpdateTarget, flushLogs, REDACTED} from '@sonisoft/now-sdk-ext-core'
+import {readFileSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 
 import {FlowAuthoringDisplayService, isFlowAuthoringError, projectFlowAuthoringError} from '../services/flow-authoring-display.service.js'
 import {AuthenticatedCommand} from './authenticated-command.js'
+import {usageError} from './exit-codes.js'
+import {firstExample, usageLine, type UsageSource} from './usage-errors.js'
 
 /** A ServiceNow sys_id: 32 lowercase hex characters. */
 export const SYS_ID = /^[0-9a-f]{32}$/
@@ -41,18 +44,37 @@ export async function readJsonObject(path: string, label = '--file'): Promise<Re
   try {
     text = path === '-' ? await readStdin() : await readFile(path, 'utf8')
   } catch {
-    throw new Errors.CLIError(`Cannot read the ${label} input ${path}.`)
+    throw cannotRead(path, label)
   }
 
+  return parseJsonObject(text, label)
+}
+
+/** The same for a file, without waiting: for a check of the command line, which comes before the credential. */
+function readJsonFile(path: string, label = '--file'): Record<string, unknown> {
+  let text: string
+  try {
+    text = readFileSync(path, 'utf8')
+  } catch {
+    throw cannotRead(path, label)
+  }
+
+  return parseJsonObject(text, label)
+}
+
+const cannotRead = (path: string, label: string): Errors.CLIError =>
+  usageError(`Cannot read the ${label} input ${path}.`, ['Pass the path of a JSON file, or - to read stdin.'])
+
+function parseJsonObject(text: string, label: string): Record<string, unknown> {
   let value: unknown
   try {
     value = JSON.parse(text.replace(/^\uFEFF/, ''))
   } catch {
-    throw new Errors.CLIError(`The ${label} input is not valid JSON.`, {suggestions: ['Pass a JSON object. YAML is not read.']})
+    throw usageError(`The ${label} input is not valid JSON.`, ['Pass a JSON object. YAML is not read.'])
   }
 
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Errors.CLIError(`The ${label} input must be a JSON object.`)
+    throw usageError(`The ${label} input must be a JSON object.`)
   }
 
   return value as Record<string, unknown>
@@ -71,9 +93,8 @@ export function assertNoPlaceholders(document: unknown, label = '--file'): void 
   while (pending.length > 0) {
     const {path, value} = pending.pop()!
     if (value === REDACTED || (typeof value === 'string' && MASKED_FIELD.test(value))) {
-      throw new Errors.CLIError(`The ${label} document still has the placeholder ${REDACTED} at ${path.slice(1)}; nothing was sent.`, {
-        code: 'redacted_placeholder', exit: 1, suggestions: ['Put the real value there, or remove the entry (an update keeps what the manifest leaves out).'],
-      })
+      throw Object.assign(usageError(`The ${label} document still has the placeholder ${REDACTED} at ${path.slice(1)}; nothing was sent.`,
+        ['Put the real value there, or remove the entry (an update keeps what the manifest leaves out).']), {code: 'redacted_placeholder'})
     }
 
     if (value !== null && typeof value === 'object') {
@@ -83,13 +104,22 @@ export function assertNoPlaceholders(document: unknown, label = '--file'): void 
 }
 
 /**
- * oclif's parse errors quote argv and, with --json, serialize the parse input. When --inputs was given, a
- * CLIError of the same exit status that holds none of it.
+ * Whether a command line may hold test inputs, so that a parse error could quote them: --inputs in any spelling
+ * (`--input` is a likely typing error, and its value then comes back as an unexpected argument), or a bare JSON object.
  */
-export function parseErrorHidingInputs(error: unknown, message = 'The flags could not be parsed. Details are not shown because they would include the --inputs value.',
-  help = 'nex flow test-record --help'): Errors.CLIError {
-  const exit = (error as {oclif?: {exit?: number}}).oclif?.exit ?? 2
-  return new Errors.CLIError(message, {exit, suggestions: [`See ${help}.`]})
+export function mayHoldInputs(argv: string[]): boolean {
+  return argv.some(token => token.startsWith('--in') || token.includes('{'))
+}
+
+/**
+ * oclif's parse errors quote argv and, with --json, serialize the parse input. When inputs may have been given, a
+ * usage error that holds none of it. The usage line and the example come from the command's own metadata. The error
+ * is not one of oclif's, so explainUsageError, which quotes unknown flags and stray arguments, leaves it alone.
+ */
+export function parseErrorHidingInputs(command: UsageSource, message = 'The command line could not be parsed. Details are not shown because they would include the --inputs value.'): Errors.CLIError {
+  const example = firstExample('nex', command)
+  return usageError(message, [`Usage: ${usageLine('nex', command)}`, ...(example ? [`Example: ${example}`] : []),
+    `All flags: nex ${(command.id ?? '').replaceAll(':', ' ')} --help`])
 }
 
 async function readStdin(): Promise<string> {
@@ -113,7 +143,7 @@ export function parseRecordRef(value: string): {record: string; table: string} {
   const table = value.slice(0, at)
   const record = value.slice(at + 1)
   if (at < 1 || !record || !/^[a-z][a-z0-9_]*$/.test(table)) {
-    throw new Errors.CLIError(`--record ${value}: expected <table>:<sys_id|number>, for example incident:INC0010001.`)
+    throw usageError(`--record ${value}: expected <table>:<sys_id|number>, for example incident:INC0010001.`)
   }
 
   return {record, table}
@@ -122,9 +152,8 @@ export function parseRecordRef(value: string): {record: string; table: string} {
 /** Refuse a destructive call unless --confirm repeats the resolved sys_id exactly. */
 export function assertConfirmed(confirm: string | undefined, sysId: string, what: string): void {
   if (confirm !== sysId) {
-    throw new Errors.CLIError(`--confirm must equal the ${what} sys_id ${sysId}; nothing was changed.`, {
-      code: 'confirmation_mismatch', exit: 1, suggestions: [`Re-run with --confirm ${sysId} once you are sure.`],
-    })
+    throw Object.assign(usageError(`--confirm must equal the ${what} sys_id ${sysId}; nothing was changed.`,
+      [`Re-run with --confirm ${sysId} once you are sure.`]), {code: 'confirmation_mismatch'})
   }
 }
 
@@ -150,6 +179,14 @@ export function slim<T>(result: T, full: boolean): T {
   return copy as T
 }
 
+/** Refuse a flag value that must be a sys_id. */
+export function requireSysIdFlag(name: string, value: string | undefined, hint?: string): void {
+  if (value !== undefined && !SYS_ID.test(value)) throw usageError(`--${name} must be a 32-character sys_id: ${value}. Nothing was sent.`, hint ? [hint] : undefined)
+}
+
+/** The flags these commands share, as far as checkInput looks at them. */
+type SharedFlags = {'context-id'?: string; file?: string; scope?: string; 'sys-id'?: string; 'target-scope'?: string; 'update-set'?: string}
+
 /**
  * Shared base of the flow authoring and lifecycle commands: a typed core flow error becomes the CLI's
  * own error with its code, detail and remediation; everything else (policy refusals, usage errors,
@@ -167,13 +204,40 @@ export abstract class FlowAuthoringCommand<T extends typeof Command> extends Aut
     return super.catch(safe)
   }
 
+  /** What is wrong with the --file document. Called before the credential for a file, and after it for stdin. */
+  protected checkDocument(document: Record<string, unknown>): void {
+    assertNoPlaceholders(document)
+  }
+
+  /** The values these commands share. A subclass with checks of its own calls this first. */
+  protected checkInput(): void {
+    const flags = this.flags as SharedFlags
+    requireSysIdFlag('sys-id', flags['sys-id'], 'Custom actions with their sys_ids: nex query --table sys_hub_action_type_definition --fields sys_id,name')
+    requireSysIdFlag('context-id', flags['context-id'], 'nex flow runs lists runs with their context ids.')
+    requireSysIdFlag('update-set', flags['update-set'], 'nex update-set lists update sets with their sys_ids.')
+    for (const name of ['scope', 'target-scope'] as const) {
+      const value = flags[name]
+      if (value !== undefined && value !== 'global' && !SYS_ID.test(value)) {
+        throw usageError(`--${name} takes global or the sys_id of an application, not its name: ${value}. Nothing was sent.`, ['nex scope --list shows applications with their sys_ids.'])
+      }
+    }
+
+    if (flags.file === '-' && process.stdin.isTTY) throw usageError('--file - reads stdin, and nothing is piped to it.', ['Pass the path of a JSON file.'])
+    if (flags.file !== undefined && flags.file !== '-') this.checkDocument(readJsonFile(flags.file))
+  }
+
+  /** The connection flags to repeat in a suggested command. */
+  protected connection(): string {
+    const flags = this.flags as {auth?: string; 'cred-store'?: boolean}
+    return [flags.auth ? ` --auth ${flags.auth}` : '', flags['cred-store'] ? ' --cred-store' : ''].join('')
+  }
+
   /**
    * Refuse before any write unless the expected update set is the caller's current one, both as stored and
    * as the session resolves it. Reads only; never switches the update set.
    */
   protected async expectUpdateSet(expected: string | undefined): Promise<void> {
     if (expected === undefined) return
-    if (!SYS_ID.test(expected)) throw new Errors.CLIError('--update-set must be a 32-character sys_id.')
     const context = await new FlowCaptureVerifier(this.instance).resolveContext()
     if (context.intended.sysId !== expected || context.effective.sysId !== expected) {
       throw new Errors.CLIError(`Your current update set is ${context.intended.name} (${context.intended.sysId}), not ${expected}; nothing was written.`, {
@@ -186,6 +250,13 @@ export abstract class FlowAuthoringCommand<T extends typeof Command> extends Aut
   /** Print lines unless --json is on. */
   protected print(lines: string[]): void {
     if (!this.jsonEnabled()) for (const line of lines) this.log(line)
+  }
+
+  /** The --file document, read and checked. */
+  protected async readDocument(): Promise<Record<string, unknown>> {
+    const document = await readJsonObject((this.flags as {file: string}).file)
+    this.checkDocument(document)
+    return document
   }
 
   /** A flow's sys_id: given as one, or resolved from an exact name (read-only). */

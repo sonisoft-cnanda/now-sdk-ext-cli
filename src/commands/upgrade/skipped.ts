@@ -1,6 +1,7 @@
 import {Args, Flags} from '@oclif/core'
 import {type SkippedFinding, type SkippedReview, SkippedUpdateReview} from '@sonisoft/now-sdk-ext-core'
 
+import {type CommandGuide} from '../../common/command-guide.js'
 import {findingLine, PromotionCommand} from '../../common/promotion-command.js'
 import {changeLines, clean, limitFlag, versionLine} from '../../common/record-command.js'
 
@@ -20,11 +21,28 @@ nex upgrade retain, or go back with nex upgrade revert.`
     'include-unchanged': Flags.boolean({description: 'Also files whose skipped version equals what the instance has.'}),
     limit: limitFlag(500),
   }
+  static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['skipped updates', 'sys_upgrade_history_log', 'after an upgrade', 'out of the box'],
+    output: '{findings[{sysId, dispositionLabel, type, name, updateName, upgrade}], hasMore}; with a finding {finding, revert{from, to, changes[], drift[]}, problem}',
+    seeAlso: ['upgrade retain', 'upgrade revert', 'upgrade customizations'],
+    useFor: [
+      'the review after an upgrade: what was not updated because it was customized',
+      'what going back to the installed version of one file would change',
+    ],
+    useInstead: [
+      {command: 'upgrade customizations', for: 'every customized file, whether an upgrade skipped it or not'},
+    ],
+  }
+  static summary = 'List customized files that upgrades skipped and nobody reviewed, or review one.'
+
+  protected checkInput(): void {
+    if (this.args.finding) this.requireId(this.args.finding, 'The finding')
+  }
 
   public async run(): Promise<SkippedReview | {findings: SkippedFinding[]; hasMore: boolean}> {
     const upgrades = new SkippedUpdateReview(this.instance)
     if (this.args.finding) {
-      this.requireId(this.args.finding, 'The finding')
       const review = await upgrades.review(this.args.finding)
       this.print(...reviewLines(review), ...driftLines(review))
       return review

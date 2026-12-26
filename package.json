@@ -17,7 +17,7 @@
     "@servicenow/sdk-cli": "4.15.0",
     "@servicenow/sdk-cli-core": "3.0.3",
     "@servicenow/sdk-core": "4.15.0",
-    "@sonisoft/now-sdk-ext-core": "^6.38.0",
+    "@sonisoft/now-sdk-ext-core": "^6.41.0",
     "@sonisoft/sn-credstore": "^1.7.0",
     "@ts-morph/common": "^0.29.0",
     "chalk": "^4.1.2",
@@ -115,7 +115,8 @@
         "description": "Run aggregate statistics (COUNT, AVG, MIN, MAX, SUM) on ServiceNow tables with optional grouping."
       },
       "app": {
-        "description": "Operations on ServiceNow Applications."
+        "description": "Operations on ServiceNow Applications.",
+        "hidden": true
       },
       "atf": {
         "description": "Execute ATF (Automated Test Framework) tests and test suites on a ServiceNow instance."
@@ -130,15 +131,10 @@
         "description": "Bulk update or delete ServiceNow records matching an encoded query (dry-run by default)."
       },
       "exec": {
-        "description": "Execute scripts remotely on a ServiceNow instance. Immitates using Scripts - Background from within ServiceNow."
+        "description": "Execute scripts remotely on a ServiceNow instance, as Scripts - Background does."
       },
       "flow": {
-        "description": "Execute, author, publish and manage Flow Designer flows, subflows, and actions on a ServiceNow instance.",
-        "subtopics": {
-          "action-type": {
-            "description": "Author custom Flow Designer actions: list step types, show, create, update, test and delete."
-          }
-        }
+        "description": "Execute, author, publish and manage Flow Designer flows, subflows, and actions on a ServiceNow instance."
       },
       "health": {
         "description": "Run consolidated health checks and diagnostics on a ServiceNow instance."
@@ -153,22 +149,27 @@
         "description": "Restore deleted records, find what refers to a record, and see or revert its changes."
       },
       "query": {
-        "description": "Query ServiceNow tables, search applications, list columns, and read syslog records."
+        "description": "Query ServiceNow tables, search applications, list columns, and read syslog records.",
+        "hidden": true
       },
       "behavior": {
-        "description": "Discover table behavior, requirements and automation definitions."
+        "description": "Discover table behavior, requirements and automation definitions.",
+        "hidden": true
       },
       "schema": {
-        "description": "Discover and inspect ServiceNow table schemas and field definitions."
+        "description": "Discover and inspect ServiceNow table schemas and field definitions.",
+        "hidden": true
       },
       "scope": {
-        "description": "Manage ServiceNow application scopes."
+        "description": "Manage ServiceNow application scopes.",
+        "hidden": true
       },
       "script-sync": {
         "description": "Synchronize scripts between local files and ServiceNow instances."
       },
       "search": {
-        "description": "Search platform code across ServiceNow instances."
+        "description": "Search platform code across ServiceNow instances.",
+        "hidden": true
       },
       "store": {
         "description": "Search, install, and update applications from the ServiceNow Store."
@@ -180,7 +181,8 @@
         "description": "List active transactions across all cluster nodes and terminate a selected transaction."
       },
       "update-set": {
-        "description": "Manage ServiceNow update sets."
+        "description": "Manage ServiceNow update sets.",
+        "hidden": true
       },
       "workflow": {
         "description": "Create and manage ServiceNow workflows."
@@ -190,8 +192,53 @@
       },
       "xml": {
         "description": "Export and import ServiceNow records as XML."
+      },
+      "acl": {
+        "description": "List, inspect and change access controls (ACLs) and their roles."
+      },
+      "auth": {
+        "description": "Add, list, select and diagnose stored credentials for ServiceNow instances."
+      },
+      "metadata:choice": {
+        "description": "Read and change a column's choice list."
+      },
+      "metadata:column": {
+        "description": "Add or remove a table column."
+      },
+      "metadata:layout": {
+        "description": "Read and replace a form section's layout."
+      },
+      "metadata:list-layout": {
+        "description": "Read and replace the columns of a list view."
+      },
+      "flow:action-type": {
+        "description": "Author custom Flow Designer actions: list step types, show, create, update, test and delete."
+      },
+      "flow:debug": {
+        "description": "Step through a flow or subflow as Workflow Studio's debugger does.",
+        "hidden": true
+      },
+      "workflow:activity": {
+        "description": "Add, change or remove activities on a checked-out legacy workflow draft."
+      },
+      "workflow:condition": {
+        "description": "Add, change or remove an activity's exits (conditions) on a draft."
+      },
+      "workflow:transition": {
+        "description": "Add or remove transitions between activities on a draft."
+      },
+      "plugins": {
+        "description": "List, install and remove nex plugins.",
+        "hidden": true
       }
-    }
+    },
+    "additionalHelpFlags": [
+      "-h"
+    ],
+    "hooks": {
+      "command_not_found": "./dist/hooks/not-found"
+    },
+    "helpClass": "./dist/help/index.js"
   },
   "repository": {
     "type": "git",

@@ -213,7 +213,8 @@ describe('nex OAuth grants in a headless process', () => {
 
   function expectQuery(result: Awaited<ReturnType<typeof nex>>) {
     equal(result.exitCode, 0, result.stdout + result.stderr)
-    expect(JSON.parse(result.stdout)).toEqual({table: 'incident', count: 1, records: [row]})
+    // The page fields (offset, limit, total, more, next) depend on the fixture's total; the records are the point here.
+    expect(JSON.parse(result.stdout)).toMatchObject({table: 'incident', count: 1, records: [row]})
   }
 
   it('requires an explicit instance even when the password is piped to stdin', async () => {
@@ -300,7 +301,7 @@ describe('nex OAuth grants in a headless process', () => {
     const storedEnvelope = JSON.stringify({version: 1, ciphertext: 'synthetic-envelope'})
     if (envelope) await writeFile(store, storedEnvelope, {mode: 0o600})
     const result = await nex([...query, '--auth', alias], {...sdk, PATH: directory, SN_CRED_STORE: backend})
-    expect(result.exitCode).toBe(1)
+    expect(result.exitCode).toBe(3) // no usable credential
     const {error} = JSON.parse(result.stdout)
     expect(error.code).toBe(code)
     expect(error.message).toContain('Nex now uses the bundled store by default')
@@ -364,7 +365,8 @@ describe('nex OAuth grants in a headless process', () => {
     await writeFile(store, original, {mode: 0o600})
     instance!.rejectRefresh()
     const result = await nex([...query, '--auth', alias], sdk)
-    expect(result.exitCode).toBe(1)
+    // 3: no usable credential, the same in text and --json mode (src/common/exit-codes.ts).
+    expect(result.exitCode).toBe(3)
     expect(instance!.requests).toEqual([...userExchange, 'POST /oauth_token.do'])
     expect(JSON.parse(result.stdout)).toMatchObject({error: {
       code: 'NEX_AUTH_REAUTH_REQUIRED', message: expect.stringContaining('nex auth add'),
@@ -386,7 +388,7 @@ describe('nex OAuth grants in a headless process', () => {
       SN_CRED_STORE_INSTANCE_URL: origin,
     }
     const noAlias = await nex(query, env)
-    expect(noAlias.exitCode).toBe(1)
+    expect(noAlias.exitCode).toBe(3)
     expect(instance!.requests).toEqual([])
 
     expectQuery(await nex([...query, '--auth', machineAlias], env))

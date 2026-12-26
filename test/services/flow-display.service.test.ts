@@ -466,9 +466,9 @@ describe('FlowDisplayService', () => {
       success: true,
       contextId: 'ctx-logs-001',
       entries: [
-        { sysId: 'log-001', level: '2', message: 'Record created', action: 'action.create_record', createdOn: '2025-01-01 12:00:00' },
-        { sysId: 'log-002', level: '-1', message: 'Failed to send email', action: 'action.send_notification', createdOn: '2025-01-01 12:00:01' },
-        { sysId: 'log-003', level: '3', message: 'Debug info', action: 'action.debug_step', createdOn: '2025-01-01 12:00:02' },
+        { sysId: 'log-001', level: '0', message: 'Record created', action: 'action.create_record', createdOn: '2025-01-01 12:00:00' },
+        { sysId: 'log-002', level: '2', message: 'Failed to send email', action: 'action.send_notification', createdOn: '2025-01-01 12:00:01' },
+        { sysId: 'log-003', level: '-1', message: 'Debug info', action: 'action.debug_step', createdOn: '2025-01-01 12:00:02' },
       ],
     }
 
@@ -492,9 +492,11 @@ describe('FlowDisplayService', () => {
 
       it('should map log levels correctly', () => {
         const output = service.formatLogsResult(successResult, false).join('\n')
-        expect(output).toContain('INFO ')
-        expect(output).toContain('ERROR')
-        expect(output).toContain('DEBUG')
+        // The choices of sys_flow_log.level on an instance. An error printed as information went unnoticed because
+        // this only looked for the words, not for which entry had which.
+        expect(output).toMatch(/INFO  \| action\.create_record.*Record created/)
+        expect(output).toMatch(/ERROR \| action\.send_notification.*Failed to send email/)
+        expect(output).toMatch(/DEBUG \| action\.debug_step.*Debug info/)
       })
 
       it('should map WARN level correctly', () => {

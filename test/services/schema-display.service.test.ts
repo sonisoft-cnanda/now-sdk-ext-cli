@@ -307,4 +307,67 @@ describe('SchemaDisplayService', () => {
       })
     })
   })
+
+  describe('effective columns', () => {
+    const schema = {
+      fields: [
+        {definedOn: 'incident', inherited: false, internalType: 'reference', label: 'Caller', mandatory: true, maxLength: 32, name: 'caller_id', readOnly: false},
+        {definedOn: 'task', inherited: true, internalType: 'integer', label: 'State', mandatory: false, maxLength: 40, name: 'state', readOnly: false},
+        {definedOn: 'task', inherited: true, internalType: 'string', label: 'Number', mandatory: false, maxLength: 40, name: 'number', readOnly: true},
+      ],
+      label: 'Incident', superClass: 'task', table: 'incident', warnings: [],
+    }
+
+    it('says how many columns the table defines and how many it inherits, from where', () => {
+      expect(service.formatTableSchema(schema, false).join('\n')).toContain('Fields (3): 1 defined on incident, 2 inherited from task')
+    })
+
+    it('shows the defining table of each column', () => {
+      const lines = service.formatTableSchema(schema, false)
+      expect(lines.find(line => line.includes('Defined on'))).toBeDefined()
+      expect(lines.find(line => line.trimStart().startsWith('state'))).toMatch(/task$/)
+      expect(lines.find(line => line.trimStart().startsWith('caller_id'))).toMatch(/incident$/)
+    })
+
+    it('says when the list is incomplete', () => {
+      const partial = {...schema, warnings: [{code: 'permission_denied', message: 'Reading sys_choice failed (HTTP 403).'}]}
+      expect(service.formatTableSchema(partial, false).join('\n')).toContain('Incomplete: Reading sys_choice failed (HTTP 403).')
+    })
+
+    it('keeps the older table for a schema without defining tables', () => {
+      const old = {fields: [{internalType: 'string', label: 'Number', mandatory: false, maxLength: 40, name: 'number', readOnly: true}], label: 'Task', table: 'task'}
+      const output = service.formatTableSchema(old, false).join('\n')
+      expect(output).toContain('Fields (1)')
+      expect(output).not.toContain('Defined on')
+    })
+  })
+
+  describe('a search', () => {
+    const found = {
+      fields: [{definedOn: 'task', inherited: true, internalType: 'integer', label: 'State', mandatory: false, maxLength: 40, name: 'state', readOnly: false}],
+      label: 'Incident', search: 'stat', superClass: 'task', table: 'incident', totalFields: 88, warnings: [],
+    }
+
+    it('says what was searched for and how many of the table\'s columns matched', () => {
+      const output = service.formatTableSchema(found, false).join('\n')
+      expect(output).toContain('Search:       "stat" (1 of 88 columns)')
+      expect(output).toContain('Fields (1): 1 inherited from task')
+    })
+
+    it('says that nothing matched, and not that the table has no fields', () => {
+      const output = service.formatTableSchema({...found, fields: []}, false).join('\n')
+      expect(output).toContain('No column of incident has "stat" in its name or label.')
+      expect(output).not.toContain('No fields found')
+    })
+  })
+
+  describe('one column', () => {
+    it('names the defining table of an inherited column, the reference, and whose choice list applies', () => {
+      const field = {choices: [{label: 'New', value: '1'}], choicesFrom: 'incident', definedOn: 'task', field: 'state', inherited: true, label: 'State', mandatory: false, maxLength: 40, readOnly: false, referenceTable: undefined, table: 'incident', type: 'integer'}
+      const output = service.formatFieldExplanation(field, false).join('\n')
+      expect(output).toContain('Defined on:   task (inherited)')
+      expect(output).toContain("Choices (1), incident's own list:")
+      expect(service.formatFieldExplanation({...field, definedOn: 'incident', referenceTable: 'sys_user'}, false).join('\n')).toContain('References:   sys_user')
+    })
+  })
 })

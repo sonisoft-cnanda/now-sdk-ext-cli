@@ -124,3 +124,76 @@ npm run test:unit
 
 Integration tests need a real instance and are not run in CI. Do not run them
 casually — see rule 1.
+
+---
+
+## Help text is the interface for agents
+
+An agent that has never seen `nex` learns it from `--help`, from error messages and
+from output, and nothing else: no skill or `AGENTS.md` is installed by default. Help
+text is therefore held to a standard, and `test/common/help-contract.unit.test.ts`
+enforces what it can.
+
+Every command declares `static summary` and `static guide` (see
+`src/common/command-guide.ts`):
+
+- **`summary`** — one line, at most 90 characters, starting with a verb. Say what it
+  returns or changes, in the words a user would use ("columns", not only "fields";
+  "business rules", not only "behavior"). No adjectives about quality.
+- **`guide.effect`** — `read`, `write`, `execute`, `mixed` or `local`. Documentation
+  only; enforcement stays in core's policy gate.
+- **`guide.useFor`** — two to four tasks this is the right command for, as short
+  phrases in the user's words.
+- **`guide.useInstead`** — the tasks people bring here by mistake, each with the
+  command to use. Required on the generic commands (`query`, `exec`) and wherever two
+  commands could be confused. Say what the other route misses, not only that it exists.
+- **`guide.seeAlso`**, **`guide.keywords`**, **`guide.output`** — related commands,
+  words not in the command's name, and the shape of the `--json` document.
+
+The **description** does not repeat the summary. It says what the command returns or
+changes, then anything surprising: defaults, limits, ordering, what the text output
+leaves out, what is not included. No "Features:" list.
+
+**Flags** state their default, maximum and valid values. A short letter means one
+thing; do not reuse a letter a base flag has (`-a` is `--auth`).
+
+**Examples** — two to four, copy-pasteable, long flags. No `--auth dev` unless the
+example is about choosing an instance. Every example must parse; the test checks.
+
+Never name a command, flag or behaviour in help that does not exist. Agents treat
+anything help mentions as callable.
+
+After editing a command's statics run `npx eslint <file> --fix`: the lint rules order
+class members.
+
+### Hints after a result
+
+A command that answers one part of a larger question ends with a `hint:` line on
+stderr naming the commands for the rest (`writeHints([...])`, `src/common/hints.ts`).
+`nex schema incident` says that rules, policies and access controls exist and which
+command lists them; `nex query` on a system table names the command built for it.
+An agent that never opens the help still sees these.
+
+- stderr only, in text and `--json` mode. Never add a hint to stdout.
+- A hint names a real command with the real identifier filled in, or it is not printed.
+- Never suggest the command that was just run.
+- `NEX_HINTS=0` turns them off; do not add a second switch.
+
+### A table as the first argument
+
+Commands that read a table take it as `--table` and as the first argument
+(`nex schema incident`). Declare the argument with `tableArg` and
+`static positionalFlags = {table: true}`; `NexCommand.positionalsToFlags` turns the
+argument into the flag before the parse, so the flag stays required and typed.
+
+A command that reads one column takes it the same way, as the second argument: `nex schema field incident
+state`, `nex metadata choice get incident state` (`fieldArg`, `columnArg`). The arguments are in command-line
+order, table first, so `static args` there carries `eslint-disable-next-line perfectionist/sort-objects`. The
+column flag answers to both spellings: `--field` and `--column`.
+
+### Checks of the command line come before the credential
+
+Override `checkInput()` for what the parser cannot check: flags that exclude each other, a value from a list.
+Throw `usageError(...)` there. It runs after parsing and before a credential is resolved, so a caller with a
+typo and no credential is told about the typo (exit 2, not 3). `test/common/input-e2e.test.ts` runs the binary
+against an empty credential store: exit 3 means the command line was accepted.

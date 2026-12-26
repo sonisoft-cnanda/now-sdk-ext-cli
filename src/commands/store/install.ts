@@ -4,31 +4,37 @@ import { Flags } from '@oclif/core'
 import { ApplicationManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { formatInstallResult } from '../../services/store-app-display.service.js'
 
 export class Install extends AuthenticatedCommand<typeof Install> {
 
   static args = {
   }
-static description = 'Install an application from the ServiceNow Store.'
-static examples = [
+  static description = 'Starts the install of one Store application through the Application Manager and waits for it, polling ' +
+    'every --poll-interval (5000 ms by default) for up to --timeout (1800000 ms, 30 minutes). --app-id is the ' +
+    'sys_id of the application in the Store listing and --version the version to install; nex store search ' +
+    '--json returns both. --demo-data loads the demo data of the application as well.\n\n' +
+    'The result has success, the final status and any error. A failed or timed-out install is reported there ' +
+    'with success false, and the command still exits 0: check success. --no-wait returns as soon as the ' +
+    'install is started, with the tracker details the instance returned and no success field.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --app-id abc123 --version 1.0.0 --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --app-id abc123 --version 1.0.0',
       description: 'Install a store application and wait for completion',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --app-id abc123 --version 1.0.0 --no-wait --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --app-id abc123 --version 1.0.0 --no-wait',
       description: 'Install without waiting for completion',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -a abc123 -v 1.0.0 --demo-data --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --app-id abc123 -v 1.0.0 --demo-data',
       description: 'Install with demo data',
     },
   ]
-static flags = {
+  static flags = {
     'app-id': Flags.string({
-      char: 'a',
-      description: 'Store application sys_id',
+      description: 'sys_id of the Store application, as nex store search --json returns it',
       required: true,
     }),
     'demo-data': Flags.boolean({
@@ -38,7 +44,7 @@ static flags = {
     }),
     'no-wait': Flags.boolean({
       default: false,
-      description: 'Do not wait for installation to complete',
+      description: 'Start the install and return its tracker details without waiting',
       required: false,
     }),
     'poll-interval': Flags.integer({
@@ -48,7 +54,7 @@ static flags = {
     }),
     timeout: Flags.integer({
       default: 1_800_000,
-      description: 'Installation timeout in milliseconds',
+      description: 'How long to wait for the install, in milliseconds (the default is 30 minutes)',
       required: false,
     }),
     version: Flags.string({
@@ -57,6 +63,24 @@ static flags = {
       required: true,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['servicenow store', 'application manager', 'demo data', 'new application'],
+    output: 'waited: {success, status, status_label, status_message, percent_complete, error}; --no-wait: {trackerId, status, message, links}',
+    seeAlso: ['store search', 'store update', 'store repair'],
+    useFor: [
+      'installing an application from the ServiceNow Store',
+      'installing a Store application together with its demo data',
+    ],
+    useInstead: [
+      {command: 'store search', for: 'finding the sys_id and version of the application first'},
+      {command: 'store update', for: 'moving an installed Store application to a newer version'},
+      {command: 'store repair', for: 'reinstalling the version that is already installed, when it is broken'},
+      {command: 'app repo-install', for: 'an application from your company repository, by scope'},
+      {command: 'app install', for: 'several applications at once from a batch definition file'},
+    ],
+  }
+static summary = 'Install a ServiceNow Store application by its sys_id and version, and wait for it.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Install)

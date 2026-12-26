@@ -3,6 +3,7 @@ import { Flags } from '@oclif/core'
 import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../../common/authenticated-command.js'
+import { type CommandGuide } from '../../../common/command-guide.js'
 import { resolveActivity, resolveDraftVersion } from '../../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../../services/workflow-display.service.js'
 
@@ -10,25 +11,50 @@ export class TransitionRemove extends AuthenticatedCommand<typeof TransitionRemo
 
   static args = {
   }
-static description = 'Remove a transition from your checked-out draft of a legacy workflow, by sys_id or by its ends.'
-static examples = [
+  static description = 'Deletes one line between two activities on your checked-out draft; both activities and the exit stay.\n\n' +
+    'Name the line with --transition <sys_id>, which nex workflow show prints, or with --from and --to (activity ' +
+    'names or sys_ids) together with --workflow or --version. When several lines join the two activities, --exit ' +
+    'chooses the one that leaves by that exit. With --transition the draft is found from the transition, and ' +
+    '--workflow and --version are not used. The target activity may be left unreachable. The draft must be ' +
+    'checked out to you. This edits a legacy Workflow Editor workflow, not a Flow Designer flow.'
+  static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> -w "Laptop Request" --from "Manager approval" --to End --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --workflow "Laptop Request" --from "Manager approval" --to End',
       description: 'Remove the transition between two activities',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -w "Laptop Request" --transition <transition_sys_id> --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --transition 0123456789abcdef0123456789abcdef',
       description: 'Remove a transition by sys_id',
+    },
+    {
+      command: '<%= config.bin %> <%= command.id %> --workflow "Laptop Request" --from "Manager approval" --to End --exit Rejected --json',
+      description: 'Remove the line that leaves by one exit, when several join the two activities',
     },
   ]
 static flags = {
     'exit': Flags.string({ description: 'With --from/--to: the exit, when several lines join the two activities' }),
     'from': Flags.string({ description: 'Source activity (name or sys_id)', exclusive: ['transition'] }),
     'to': Flags.string({ description: 'Target activity (name or sys_id)', exclusive: ['transition'] }),
-    'transition': Flags.string({ description: 'Transition sys_id' }),
-    'version': Flags.string({ char: 'v', description: 'Draft version sys_id' }),
+    'transition': Flags.string({ description: 'Transition sys_id, in place of --from and --to' }),
+    'version': Flags.string({ char: 'v', description: 'sys_id of your draft version, in place of --workflow (with --from and --to)' }),
     'workflow': Flags.string({ char: 'w', description: 'Workflow name or sys_id (uses your checked-out draft)' }),
   }
+  static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['wf_workflow', 'workflow editor', 'legacy workflow', 'wf_transition', 'disconnect', 'delete line', 'arrow', 'edge'],
+    output: '{message, transition, success}',
+    seeAlso: ['workflow transition add', 'workflow show', 'workflow condition remove', 'workflow activity remove'],
+    useFor: [
+      'disconnecting two activities',
+      'removing a line before drawing it to a different activity',
+    ],
+    useInstead: [
+      {command: 'workflow condition remove', for: 'removing an exit together with every line that leaves by it'},
+      {command: 'workflow activity remove', for: 'removing an activity with all its lines (--reconnect keeps the path joined)'},
+      {command: 'workflow transition add', for: 'adding a line'},
+    ],
+  }
+  static summary = 'Remove a transition from your checked-out legacy workflow draft, by sys_id or by its ends.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(TransitionRemove)

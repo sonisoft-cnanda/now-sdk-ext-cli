@@ -2,39 +2,50 @@
 /* eslint-disable perfectionist/sort-objects */
  
 import {Args, Command, Flags} from '@oclif/core'
-import { Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
+import { EffectiveSchema, Logger, NowStringUtil, SchemaDiscovery, ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
+import { toSchemaDocument } from '../../common/effective-schema.js'
+import { tableHints, writeHints } from '../../common/hints.js'
+import { tableArg } from '../../common/table-arg.js'
 import { SchemaDisplayService } from '../../services/schema-display.service.js'
 
 export class Schema extends AuthenticatedCommand<typeof Schema> {
 
-  static args = {
-  }
-static description = 'Discover and inspect a ServiceNow table schema including fields, types, and relationships.\n\n' +
-    'This command retrieves the full schema definition for a ServiceNow table, including all fields, ' +
-    'their types, constraints, and optionally choices, relationships, UI policies, and business rules.\n\n' +
-    'Features:\n' +
-    '  \u2022 List all fields with types, lengths, and constraints\n' +
-    '  \u2022 Optionally include field choices\n' +
-    '  \u2022 Optionally include table relationships\n' +
-    '  \u2022 Optionally include UI policies\n' +
-    '  \u2022 Optionally include business rules\n' +
-    '  \u2022 JSON output for CI/CD integration';
+  static args = {table: tableArg}
+static description = 'Lists every column a record of the table has: the ones the table defines and the ones it inherits from the ' +
+    'tables it extends, each with the table that defines it. An incident lists its own columns and then number, ' +
+    'state, priority and short_description from task. --own leaves the inherited ones out.\n\n' +
+    'A dictionary override on a child table is applied to mandatory, read-only and the default. The text table shows ' +
+    'name, label, type, length, mandatory, read-only and the defining table; --json adds the reference table, the ' +
+    'default, and each column\'s choices (the values when there are twelve or fewer, a count otherwise).\n\n' +
+    'The optional sections appear in --json output only, and cover the named table only:\n' +
+    '  --include-choices         choice values of each choice column\n' +
+    '  --include-relationships   reference columns and the tables they point to\n' +
+    '  --include-ui-policies     UI policies on the table (name and active)\n' +
+    '  --include-business-rules  business rules on the table (name, when, active)\n\n' +
+    '--search keeps the columns whose name or label contains the text, ignoring case: nex schema incident --search ' +
+    'state finds state and incident_state.\n\n' +
+    'For rules, policies, access controls and the form as well, in one call, use nex table.';
 static examples = [
     {
+      description: 'Find a column by part of its name or label, inherited ones included',
+      command: '<%= config.bin %> <%= command.id %> incident --search state',
+    },
+    {
       description: 'Discover incident table schema',
-      command: '<%= config.bin %> <%= command.id %> --table incident --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident',
     },
     {
       description: 'Include choices and relationships',
-      command: '<%= config.bin %> <%= command.id %> --table incident --include-choices --include-relationships --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --table incident --include-choices --include-relationships',
     },
   ]
 static flags = {
     'table': Flags.string({
       char: 't',
-      description: 'ServiceNow table name to discover schema for',
+      description: 'Table name. Also accepted as the first argument: nex schema incident',
       required: true,
     }),
     'include-choices': Flags.boolean({
@@ -57,6 +68,16 @@ static flags = {
       required: false,
       default: false,
     }),
+    'own': Flags.boolean({
+      description: 'Only the columns the table itself defines, leaving out the ones it inherits',
+      required: false,
+      default: false,
+    }),
+    'search': Flags.string({
+      char: 's',
+      description: 'Only the columns whose name or label contains this text, ignoring case',
+      required: false,
+    }),
     'json': Flags.boolean({
       char: 'j',
       description: 'Output results as JSON',
@@ -64,6 +85,27 @@ static flags = {
       default: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'read',
+    keywords: ['columns', 'fields', 'dictionary', 'describe', 'structure', 'data types'],
+    output: '{table, label, superClass, fields[{name, label, internalType, maxLength, mandatory, readOnly, definedOn, inherited, referenceTable, defaultValue, default, overriddenOn, choices{count, table, values[]}}], counts, status, warnings[]}',
+    seeAlso: ['table', 'schema field', 'metadata column add'],
+    useFor: [
+      'what columns (fields) a table has, and their data types',
+      'checking a column name or type before writing a query or a script',
+      'finding a column by part of its name or label (--search)',
+      'what table a reference column points to',
+    ],
+    useInstead: [
+      {command: 'table', for: 'everything about a table in one call: inherited columns too, and its rules, policies, access controls and form'},
+      {command: 'schema field', for: 'one column in depth, with its choice values'},
+      {command: 'behavior', for: 'business rules, client scripts, policies and flows on the table'},
+      {command: 'query', for: 'the records in the table'},
+      {command: 'query', for: 'finding a table by its label: --table sys_db_object --query "labelLIKE<text>" --fields name,label,super_class.name'},
+    ],
+  }
+  static positionalFlags = {table: true}
+static summary = 'List the columns (fields) of a table, inherited ones included, and where each is defined.'
 
   async run(): Promise<void> {
     const {args, flags} = await this.parse(Schema);
@@ -75,23 +117,35 @@ static flags = {
       this.log(`Discovering schema for table: ${flags.table}`);
 
       const options = {
-        includeChoices: flags['include-choices'],
+        // Core's option names. These two were passed as includeChoices and includeUiPolicies, which core does not
+        // read, so --include-choices and --include-ui-policies did nothing.
+        includeChoiceTables: flags['include-choices'],
         includeRelationships: flags['include-relationships'],
-        includeUiPolicies: flags['include-ui-policies'],
+        includeUIPolicies: flags['include-ui-policies'],
         includeBusinessRules: flags['include-business-rules'],
       };
 
-      const schema = await schemaDiscovery.discoverTableSchema(flags.table, options);
-
-      if (!schema) {
-        this.error(`Failed to discover schema for table: ${flags.table}`);
-        return;
+      // The columns a record of the table has: its own and the ones it inherits, each with the table that defines
+      // it. The older reader returned only the table's own, which for incident left out state, priority and number.
+      const effective = await new EffectiveSchema(this.instance).read(flags.table, {ownOnly: flags.own});
+      const document = toSchemaDocument(effective);
+      const wanted = flags.search?.trim().toLowerCase();
+      // --search keeps the columns whose name or label contains the text. It is what nex query columns was for.
+      const schema: Record<string, unknown> = wanted
+        ? {...document, fields: document.fields.filter(field => field.name.toLowerCase().includes(wanted) || field.label.toLowerCase().includes(wanted)), search: flags.search, totalFields: document.fields.length}
+        : {...document};
+      // The optional sections still come from the older reader, for the table itself.
+      if (Object.values(options).some(Boolean)) {
+        const extra = await schemaDiscovery.discoverTableSchema(flags.table, options) as unknown as Record<string, unknown>;
+        for (const key of ['choiceTables', 'relationships', 'uiPolicies', 'businessRules']) if (extra?.[key] !== undefined) schema[key] = extra[key];
       }
 
       const lines = displayService.formatTableSchema(schema, (flags.json ?? false) ?? false);
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
+
+      writeHints([...tableHints('columns', flags.table)]);
 
     } catch (error) {
       this._logger.error("Error occurred when discovering table schema.", error as Error);

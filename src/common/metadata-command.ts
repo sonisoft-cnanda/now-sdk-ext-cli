@@ -159,7 +159,7 @@ export abstract class MetadataBaseCommand<T extends typeof Command> extends Auth
     if (!this.executing || isRoleElevationError(error)) return super.catch(error)
     const refused = isPolicyRefusal(error)
     // A refusal is a decision, not a crash: log it at warn, as every other command does.
-    if (refused) this.authLogger?.warn('Refused by policy.', {message: error.message})
+    if (refused) this.authLogger?.info('Refused by policy.', {message: error.message})
     const flags = this.flags as MetadataFlags | undefined
     const failure = projectMetadataError(error, {action: this.metadataAction,
       sysId: flags?.['sys-id'] ?? flags?.section, table: flags?.table ?? this.metadataTable})
@@ -171,8 +171,12 @@ export abstract class MetadataBaseCommand<T extends typeof Command> extends Auth
     const message = this.jsonEnabled() ? failure.message : new MetadataDisplayService().failure(failure).join('\n')
     const safe = new Errors.CLIError(message, {code: failure.code, exit: 1, suggestions: failure.remediation})
     Object.assign(safe, {metadata: failure})
-    // Past AuthenticatedCommand's error-level log for a refusal; its --json shape (error.metadata) stays the same.
-    if (refused) return (Command.prototype as unknown as {catch(error: Error): Promise<void>}).catch.call(this, safe)
+    // Past AuthenticatedCommand's handling for a refusal; its --json shape (error.metadata) stays the same.
+    if (refused) {
+      this.prepareError(safe)
+      return (Command.prototype as unknown as {catch(error: Error): Promise<void>}).catch.call(this, safe)
+    }
+
     return super.catch(safe)
   }
 

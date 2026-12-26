@@ -12,9 +12,9 @@ const code = (error: unknown): unknown => (error as null | undefined | {code?: u
 export const isScriptStopped = (error: unknown): error is ScriptStoppedError => code(error) === SCRIPT_STOPPED_CODE
 export const isRollbackUnknown = (error: unknown): error is Error => code(error) === ROLLBACK_UNKNOWN_CODE
 
-/** `--timeout` in whole seconds; out of range fails when the flags are parsed, before any request. */
+/** `--timeout` in whole seconds, its range said in the help; out of range fails when the flags are parsed, before any request. */
 export const timeoutFlag = (description: string, defaultSeconds?: number, max = 14_400) =>
-  Flags.integer({description, max, min: 1, ...(defaultSeconds === undefined ? {} : {default: defaultSeconds})})
+  Flags.integer({description: `${description} 1 to ${max}.`, max, min: 1, ...(defaultSeconds === undefined ? {} : {default: defaultSeconds})})
 
 /**
  * The result of a script that completed although it was stopped: the cancel came too late. It ran, so it is reported as

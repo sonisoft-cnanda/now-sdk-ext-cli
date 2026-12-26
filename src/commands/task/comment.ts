@@ -3,6 +3,7 @@ import { Flags } from '@oclif/core'
 import { TaskOperations } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
+import { type CommandGuide } from '../../common/command-guide.js'
 import { isNilOrEmpty } from '../../common/utils.js'
 import { TaskDisplayService } from '../../services/task-display.service.js'
 
@@ -10,26 +11,22 @@ export class Comment extends AuthenticatedCommand<typeof Comment> {
 
   static args = {
   }
-static description = 'Add a comment or work note to a ServiceNow task.\n\n' +
-    'This command adds a comment or work note to a task record identified by its number. ' +
-    'By default, comments are added as customer-visible comments. Use the --work-note flag ' +
-    'to add an internal work note instead.\n\n' +
-    'Features:\n' +
-    '  - Add customer-visible comments to any task\n' +
-    '  - Add internal work notes visible only to fulfiller teams\n' +
-    '  - Supports any task-based table (incident, change_request, etc.)\n' +
-    '  - Auto-resolves task number to sys_id'
+static description = 'Looks the task up by --number, then writes --comment to its comments field, which the customer can see, or ' +
+    'to work_notes with --work-note. The lookup runs on the task table unless --table names another, so the ' +
+    'default works for any type of task. It fails when no task has that number.\n\n' +
+    'Nothing else on the task is changed. --json returns the updated record with stored values, not labels; text ' +
+    'output shows its number, sys_id, state and assignment.'
 static examples = [
     {
-      command: '<%= config.bin %> <%= command.id %> --number INC0010001 --comment "Investigating the issue" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --number INC0010001 --comment "Investigating the issue"',
       description: 'Add a comment to an incident',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> -n INC0010001 -c "Internal update" --work-note --auth dev',
+      command: '<%= config.bin %> <%= command.id %> -n INC0010001 -c "Internal update" --work-note',
       description: 'Add a work note to an incident',
     },
     {
-      command: '<%= config.bin %> <%= command.id %> --number CHG0010001 --table change_request --comment "Approved" --auth dev',
+      command: '<%= config.bin %> <%= command.id %> --number CHG0010001 --table change_request --comment "Approved"',
       description: 'Add a comment to a change request',
     },
   ]
@@ -46,15 +43,31 @@ static flags = {
     }),
     'table': Flags.string({
       default: 'task',
-      description: 'ServiceNow table name',
+      description: 'Table to look the number up in. The default, task, covers every type of task',
       required: false,
     }),
     'work-note': Flags.boolean({
       default: false,
-      description: 'Add as work note instead of comment',
+      description: 'Add as work note (work_notes, internal) instead of comment (comments, customer-visible)',
       required: false,
     }),
   }
+static guide: CommandGuide = {
+    effect: 'write',
+    keywords: ['comment', 'work note', 'journal', 'add a note', 'update a ticket', 'incident'],
+    output: 'the updated record as the Table API returns it: {sys_id, number, state, ...}',
+    seeAlso: ['task find', 'task assign', 'task resolve'],
+    useFor: [
+      'adding a customer-visible comment to an incident or other task',
+      'adding an internal work note to a task',
+    ],
+    useInstead: [
+      {command: 'task resolve', for: 'resolving an incident with resolution notes; a comment does not change the state'},
+      {command: 'task approve', for: 'approving a change request; it takes its own --comments'},
+      {command: 'task find', for: 'reading the task; this command writes'},
+    ],
+  }
+static summary = 'Add a comment or a work note to a task, found by its number.'
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Comment)

@@ -1,5 +1,8 @@
  
 
+/** Pads to a column width, and keeps one space when the value is as wide as the column or wider. */
+const fit = (value: string, width: number): string => (value.length >= width ? `${value} ` : value.padEnd(width))
+
 export class QueryDisplayService {
   /**
    * Format app search results for display.
@@ -85,9 +88,9 @@ export class QueryDisplayService {
     for (const field of fields) {
       lines.push(
         "  " +
-          (field.name || "").padEnd(25) +
-          (field.label || "").padEnd(25) +
-          (field.internalType || field.type || "").padEnd(15) +
+          fit(field.name || "", 25) +
+          fit(field.label || "", 25) +
+          fit(field.internalType || field.type || "", 15) +
           String(field.maxLength ?? "").padEnd(12) +
           String(field.mandatory ?? false).padEnd(12) +
           String(field.readOnly ?? false)
@@ -151,7 +154,7 @@ export class QueryDisplayService {
    * Format generic table query results for display.
    * Returns lines for console output, or JSON string if jsonOutput is true.
    */
-  formatTableResults(records: any[], tableName: string, jsonOutput: boolean): string[] {
+  formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {fields?: string; limit?: number} = {}): string[] {
     if (jsonOutput) {
       return [JSON.stringify({ count: records.length, records, table: tableName }, null, 2)];
     }
@@ -166,17 +169,31 @@ export class QueryDisplayService {
     lines.push(`\nQuery Results: ${tableName} (${records.length} record${records.length === 1 ? '' : 's'})`);
     lines.push("  " + "\u2500".repeat(90));
 
-    // Determine columns from first record
-    const columns = Object.keys(records[0]).filter(k => k !== 'sys_id');
-    const displayColumns = columns.slice(0, 6); // Cap at 6 columns for readability
+    // The columns the caller named with --fields are shown as named: all of them, in that order, sys_id included.
+    // Without --fields the table shows the first six and leaves sys_id out, and says so below. It used to drop
+    // sys_id even when it was asked for, and drop the seventh column on without a word.
+    const named = (options.fields ?? '').split(',').map(field => field.trim()).filter(Boolean);
+    const available = Object.keys(records[0]);
+    const columns = named.length > 0 ? named.filter(field => available.includes(field)) : available.filter(k => k !== 'sys_id');
+    const displayColumns = named.length > 0 ? columns : columns.slice(0, 6);
+    const hidden = named.length > 0 ? [] : available.filter(column => !displayColumns.includes(column));
+    // A reference arrives as {link, value} (or {display_value, value}): print what it holds, not "[object Object]".
+    const cell = (value: unknown): string => {
+      if (value === null || value === undefined) return '';
+      if (typeof value !== 'object') return String(value);
+      const reference = value as {display_value?: unknown; value?: unknown};
+      if (typeof reference.display_value === 'string' && reference.display_value) return reference.display_value;
+      if (typeof reference.value === 'string') return reference.value;
+      return JSON.stringify(value);
+    };
 
-    // Calculate column widths (min 10, max 30)
+    // Calculate column widths (min 10, max 34: a sys_id is 32 characters and must never be cut)
     const colWidths = displayColumns.map(col => {
       const maxDataLen = Math.max(
         col.length,
-        ...records.map(r => String(r[col] ?? '').length)
+        ...records.map(r => cell(r[col]).length)
       );
-      return Math.min(Math.max(maxDataLen + 2, 10), 30);
+      return Math.min(Math.max(maxDataLen + 2, 10), 34);
     });
 
     // Header row
@@ -186,18 +203,33 @@ export class QueryDisplayService {
     lines.push("  " + "\u2500".repeat(90));
 
     // Data rows
+    let cut = false;
     for (const record of records) {
       lines.push(
         "  " + displayColumns.map((col, i) => {
-          const val = String(record[col] ?? '');
-          return val.length > colWidths[i] - 2
-            ? val.slice(0, Math.max(0, colWidths[i] - 5)) + '...'
-            : val;
+          const val = cell(record[col]).replaceAll(/\s+/g, ' ');
+          if (val.length <= colWidths[i] - 2) return val;
+          cut = true;
+          return val.slice(0, Math.max(0, colWidths[i] - 5)) + '...';
         }).map((val, i) => val.padEnd(colWidths[i])).join('')
       );
     }
 
     lines.push("  " + "\u2500".repeat(90));
+
+    // Whatever this table left out, it says: a result that looks complete and is not costs more than a longer one.
+    const notes: string[] = [];
+    if (hidden.length > 0) {
+      const shown = hidden.slice(0, 12).join(', ');
+      notes.push(`${hidden.length} more column${hidden.length === 1 ? '' : 's'} not shown: ${shown}${hidden.length > 12 ? ', ...' : ''}. Name the ones you want with --fields, or use --json.`);
+    }
+
+    if (cut) notes.push('Values ending in ... are cut to fit. --json returns them whole.');
+    if (options.limit !== undefined && records.length >= options.limit) {
+      notes.push(`Stopped at --limit ${options.limit}; more records may match. Raise --limit, or count them with nex aggregate count.`);
+    }
+
+    for (const note of notes) lines.push(`  ${note}`);
 
     return lines;
   }

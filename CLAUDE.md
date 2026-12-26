@@ -122,3 +122,12 @@ removing that secret leaves releases working while publishing silently stops.
 `publish.yml` also accepts `workflow_dispatch` for backfill, dry runs, or
 republishing a ref. It skips when the version already exists on npm, so re-running
 is a no-op rather than an error.
+
+## Exit codes
+
+One table, the same in text and `--json` mode (`src/common/exit-codes.ts`):
+`0` done, `1` ran and failed, `2` the command line was wrong, `3` no usable
+credential, `4` refused by policy. The code comes from what kind of failure it is,
+not from how the error was thrown: a plain `this.error(message)` exits `1`. For a
+command line that cannot work, throw `usageError(message, suggestions)`. Every
+command extends `NexCommand` (`src/common/nex-command.ts`), which applies this.
