@@ -34,7 +34,8 @@ static description = 'Returns one page of records from one table: --limit record
     'Whether more records match is said, never left to guess. The instance reports how many records the query ' +
     'matches in all, and when more exist than this page holds, the text ends with how many more and the exact ' +
     'command for the next page, --offset filled in; --json carries more, total and next {command, offset}. Read ' +
-    'until more is false. A page shorter than --limit is not the end: the instance leaves out records this user ' +
+    'until more is false. Without a total, more is null (unknown) and --all fails. ' +
+    'A page shorter than --limit is not the end: the instance leaves out records this user ' +
     'may not read after counting them, so go by more, not by the number of rows. A single page takes any --limit; with --all or --output it is at most 10000.\n\n' +
     '--all reads every page, 1000 records at a time unless --limit says otherwise, until nothing more matches. ' +
     '--output writes the records to a file instead of the output, a page at a time: JSON Lines (.jsonl, the ' +
@@ -159,7 +160,7 @@ static flags = {
 static guide: CommandGuide = {
     effect: 'read',
     keywords: ['records', 'rows', 'table api', 'select', 'list', 'get', 'find', 'sys_id', 'one record', 'page', 'paging', 'offset', 'next page', 'all records', 'export', 'file', 'csv', 'jsonl', 'save'],
-    output: '{table, count, records[], offset, limit, total, more, next{command, offset}}: next only while more is true. With --output: {file, format, written, total, pages, more, next{command}, preview[3]}. With --sys-id, records holds the one record',
+    output: '{table, count, records[], offset, limit, total, more, next{command, offset}}: more is null without a total; next gives a page to try. With --output: {file, format, written, total, pages, more, next{command}, preview[3]}. With --sys-id, records holds the one record',
     seeAlso: ['aggregate count', 'task find', 'query syslog'],
     useFor: [
       'reading data records from any table by name: incidents, users, CIs',

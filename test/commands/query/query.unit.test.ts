@@ -611,8 +611,8 @@ describe('a response without a list of records is a failure, not "no records" (N
     expect(exit).toBe(1)
   })
 
-  it('an empty list is still no records', async () => {
-    respond({ bodyObject: { result: [] }, data: { result: [] }, status: 200 })
+  it('an empty list with a zero total is still no records', async () => {
+    respond({ bodyObject: { result: [] }, data: { result: [] }, headers: { 'x-total-count': '0' }, status: 200 })
     const { error, text } = await run(Query, ['incident'])
     expect(error).toBeUndefined()
     expect(text).toContain('No records found in table "incident".')
@@ -729,6 +729,36 @@ describe('--all and --output: every page, to a file a page at a time', () => {
     serve()
   })
   afterEach(() => fs.rmSync(dir, { force: true, recursive: true }))
+
+  it.each([0, 1, 2])('without a total, %i rows do not prove the end on screen or in a file', async count => {
+    get.mockResolvedValue({bodyObject: {result: all.slice(0, count)}, headers: {}, status: 200} as never)
+    for (const output of [false, true]) {
+      const argv = ['incident', '--limit', '2', '--offset', '2']
+      const file = path.join(dir, 'page.jsonl')
+      const {text} = await run(Query, [...argv, ...(output ? ['--output', file] : [])])
+      expect(text).toContain('The instance returned no total. More records may match')
+      expect(text).not.toMatch(/last page|Every matching record|No records found/)
+      const result = await run(Query, [...argv, '--json', ...(output ? ['--output', `${file}.jsonl`] : [])])
+      const document = JSON.parse(result.text)
+      expect(document.more).toBeNull()
+      expect(document[output ? 'written' : 'count']).toBe(count)
+      if (count === 2) expect(document.next.command).toContain('--offset 4')
+    }
+  })
+
+  it('--all propagates a missing total from core instead of reporting a complete export', async () => {
+    const file = path.join(dir, 'missing.jsonl')
+    const read = jest.spyOn(realCore.RecordPages.prototype, 'read').mockRejectedValueOnce(new Error('Missing X-Total-Count'))
+    try {
+      const {error, exit, text} = await run(Query, ['incident', '--all', '--output', file])
+      expect(exit).toBe(1)
+      expect(error?.message).toContain('Missing X-Total-Count')
+      expect(text).not.toContain('Wrote')
+      expect(fs.existsSync(file)).toBe(false)
+    } finally {
+      read.mockRestore()
+    }
+  })
 
   it('--all reads every page until the total says nothing follows, and prints them as one result', async () => {
     const { text } = await run(Query, ['incident', '--all', '--limit', '20', '--json'])
