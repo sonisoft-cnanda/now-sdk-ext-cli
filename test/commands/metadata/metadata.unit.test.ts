@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, jest} from '@jest/globals'
 import {Command} from '@oclif/core'
-import {ChoiceWriter, ColumnWriter, FormLayoutWriter, ListLayoutWriter, MetadataFormWriter, MetadataScopeError, policyRefusal} from '@sonisoft/now-sdk-ext-core'
+import {ChoiceWriter, ColumnWriter, FieldBehavior, FormLayoutWriter, ListLayoutWriter, MetadataFormWriter, MetadataScopeError, policyRefusal} from '@sonisoft/now-sdk-ext-core'
 import {mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -112,16 +112,41 @@ describe('metadata writer dispatch', () => {
     const result = {table: flags.table, sysId: ID, action, scope: {scope: 'x_test', sysId: ID}, messages: [],
       capture: {action: 'INSERT_OR_UPDATE', updateSetSysId: ID, updateSetName: 'Test', updateSetScope: ID,
         recordScope: ID, preferencesUnchanged: false, preferenceRowsReplaced: [], currentUpdateSet: {before: '', after: ID, switched: true}}}
+    const check = jest.spyOn(FieldBehavior.prototype, 'checkFields').mockResolvedValue({table: flags.table, unknown: [], displayConditions: []})
     const methods = Object.fromEntries(['insert', 'update', 'delete'].map(name =>
       [name, jest.spyOn(MetadataFormWriter.prototype, name as 'insert').mockResolvedValue(result)]))
     const command = Object.create(Command.prototype)
     Object.assign(command, {metadataAction: action, flags: {...flags, 'confirm-table': flags.table, 'confirm-sys-id': ID}, instance: {}})
     command.jsonEnabled = () => true
     await expect(command.run()).resolves.toEqual(result)
+    expect(check).toHaveBeenCalledTimes(action === 'delete' ? 0 : 1)
     expect(methods[action]).toHaveBeenCalledTimes(1)
     for (const other of ['insert', 'update', 'delete'].filter(name => name !== action)) expect(methods[other]).not.toHaveBeenCalled()
     const options = methods[action].mock.calls[0].at(-1)
     expect(options).not.toHaveProperty('allowMixedScopeCapture')
+  })
+})
+
+describe('metadata dictionary checks', () => {
+  it.each([[MetadataInsert, 'insert'], [MetadataUpdate, 'update']] as const)('refuses unknown-only and display conditions before %s, warning for partial matches', async (Class, action) => {
+    const warning = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const writer = jest.spyOn(MetadataFormWriter.prototype, action).mockRejectedValue(new Error('writer reached'))
+    const command = Object.assign(Object.create(Class.prototype), {metadataAction: action, flags: {...flags, fields: '{"activ":"private value"}'}, instance: {}, jsonEnabled: () => true})
+    const unknown = {table: flags.table, unknown: [{name: 'activ', suggestions: ['active']}], displayConditions: []}
+    const check = jest.spyOn(FieldBehavior.prototype, 'checkFields').mockResolvedValue(unknown)
+    await expect(command.run()).rejects.toThrow('None of the supplied fields')
+    expect(check).toHaveBeenCalledWith(flags.table, {activ: 'private value'})
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('did you mean active'))
+    command.flags.fields = '{"conditions":"Active = true"}'
+    check.mockResolvedValueOnce({table: flags.table, unknown: [], displayConditions: ['conditions']})
+    await expect(command.run()).rejects.toThrow('encoded query')
+    expect(writer).not.toHaveBeenCalled()
+    command.flags.fields = '{"activ":"private value","active":true}'
+    await expect(command.run()).rejects.toThrow('writer reached')
+    check.mockRejectedValueOnce(new Error('private value'))
+    await expect(command.run()).rejects.toThrow('writer reached')
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('without validation'))
+    expect(JSON.stringify(warning.mock.calls)).not.toContain('private value')
   })
 })
 

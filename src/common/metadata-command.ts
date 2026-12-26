@@ -1,8 +1,9 @@
 import {Command, Errors, Flags} from '@oclif/core'
-import {flushLogs, isPolicyRefusal, type MetadataDeleteOptions, MetadataFormWriter, type MetadataScopeRef, type MetadataWriteOptions,
+import {FieldBehavior, type FieldNameCheck, flushLogs, isPolicyRefusal, type MetadataDeleteOptions, MetadataFormWriter, type MetadataScopeRef, type MetadataWriteOptions,
   type MetadataWriteResult, redactMessage} from '@sonisoft/now-sdk-ext-core'
 import {readFile} from 'node:fs/promises'
 
+import {fieldWarnings} from '../services/access-display.service.js'
 import {ID, MetadataDisplayService, MetadataInputError, NAME, projectMetadataError} from '../services/metadata-display.service.js'
 import {AuthenticatedCommand, isRoleElevationError} from './authenticated-command.js'
 
@@ -187,8 +188,12 @@ export abstract class MetadataCommand<T extends typeof Command> extends Metadata
   public async run(): Promise<MetadataWriteResult> {
     const flags = this.flags as MetadataFlags
     const options = await metadataOptions(flags, this.metadataAction)
-    const writer = new MetadataFormWriter(this.instance)
     const table = flags.table as string
+    if ('fields' in options && options.fields && Object.keys(options.fields).length > 0) {
+      await this.checkFields(table, options.fields)
+    }
+
+    const writer = new MetadataFormWriter(this.instance)
     const sysId = flags['sys-id'] as string
     const result = this.metadataAction === 'insert' ? await writer.insert(table, options) :
       this.metadataAction === 'update' ? await writer.update(table, sysId, options) :
@@ -197,5 +202,21 @@ export abstract class MetadataCommand<T extends typeof Command> extends Metadata
     const safe = display.result(result)
     if (!this.jsonEnabled()) for (const line of display.success(safe)) this.log(line)
     return safe
+  }
+
+  private async checkFields(table: string, fields: NonNullable<MetadataWriteOptions['fields']>): Promise<void> {
+    let result: FieldNameCheck
+    try {
+      result = await new FieldBehavior(this.instance).checkFields(table, fields)
+    } catch (error) {
+      if (isPolicyRefusal(error) || isRoleElevationError(error)) throw error
+      // Dictionary access is not required for a form write. Never echo remote errors or input values.
+      console.error('Warning: could not verify metadata fields against the dictionary. Continuing without validation.')
+      return
+    }
+
+    for (const warning of fieldWarnings(result)) console.error(`Warning: ${warning}`)
+    if (result.displayConditions.length > 0) reject('Use an encoded query instead of condition display text.')
+    if (result.unknown.length === Object.keys(fields).length) reject('None of the supplied fields exist on this table.')
   }
 }

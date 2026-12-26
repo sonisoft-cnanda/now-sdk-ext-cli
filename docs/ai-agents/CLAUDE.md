@@ -224,6 +224,14 @@ Every command at a glance:
 | `nex update-set recapture` | Capture a record anew, in full, into the current set |
 | `nex upgrade skipped` / `retain` / `revert` | Customized files that upgrades skipped, and the decision about each |
 | `nex upgrade customizations` | Every customized file of an instance |
+| **Access** | |
+| `nex access check` | What a user may do with a table, record or field, and which rules stop them |
+| `nex access read-as` | Read records exactly as another user gets them |
+| `nex access rules` | Every access control rule that could guard a field, and which ones are used |
+| `nex access roles` / `holders` / `sign-in` | How a user comes by each role / who has a role / what blocks a sign-in |
+| `nex access sees` | Whether a user sees a catalog item, article or knowledge base |
+| `nex access grant` / `revoke` / `unlock` | Change roles of users, groups or other roles / unlock a user |
+| `nex behavior field` / `check-fields` | Why a field is mandatory, read-only or hidden on a record / names a write would drop |
 | **Workflow** (legacy Workflow Editor workflows) | |
 | `nex workflow list` / `show` | Find workflows; show a version's activities, exits, variables and transitions |
 | `nex workflow definitions` | Activity types as the instance defines them (`--script`, `--usage`) |
@@ -1678,6 +1686,23 @@ nex upgrade revert <finding> --yes --auth dev              # overwrite it; captu
 ```
 
 The decision is the user's. `revert` can be undone with the `nex exec rollback` command it prints.
+
+### Access
+
+```bash
+nex access check abel.tuter incident -s <sys_id> --auth dev            # which rules have to pass, and a real read as the user
+nex access check abel.tuter incident -s <sys_id> --with-role itil --auth dev
+nex access read-as abel.tuter incident -q active=true --auth dev       # read-only; the session is ended afterwards
+nex access rules incident state --used --auth dev
+nex access roles abel.tuter --role itil --auth dev                     # every way the user comes by it
+nex access sees abel.tuter --item "Standard Laptop" --auth dev
+nex access grant itil --group "Service Desk" --auth dev                # the plan; add --yes to grant
+nex behavior field hold_reason --table incident -s <sys_id> --auth dev
+```
+
+Always name a record for a definite answer: without one the answer is at best "depends on the record". Granting and revoking
+roles is the user's decision: show the plan, with how many users it reaches, before adding `--yes`. `check` needs the Access
+Analyzer application on the instance.
 
 ### Workflow
 
