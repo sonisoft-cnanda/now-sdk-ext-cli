@@ -34,7 +34,7 @@ export interface MapSection {
   title: string
 }
 
-export const INTRO = 'work with ServiceNow: inspect tables, change records, diagnose access, run scripts and manage update sets.'
+export const INTRO = 'work with a ServiceNow instance: inspect tables, change records, diagnose access and run scripts.'
 
 export const NOTES = [
   'Commands that talk to an instance take --auth <alias>; the default alias is used when it is left out.',
