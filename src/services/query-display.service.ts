@@ -3,6 +3,19 @@
 /** Pads to a column width, and keeps one space when the value is as wide as the column or wider. */
 const fit = (value: string, width: number): string => (value.length >= width ? `${value} ` : value.padEnd(width))
 
+/** A reference arrives as {link, value} (or {display_value, value}): print what it holds, not "[object Object]". */
+const cell = (value: unknown): string => {
+  if (value === null || value === undefined) return '';
+  if (typeof value !== 'object') return String(value);
+  const reference = value as {display_value?: unknown; value?: unknown};
+  if (typeof reference.display_value === 'string' && reference.display_value) return reference.display_value;
+  if (typeof reference.value === 'string') return reference.value;
+  return JSON.stringify(value);
+};
+
+/** The longest value printed for one column of a single record; longer ones are cut and marked. */
+const RECORD_VALUE_WIDTH = 100
+
 export class QueryDisplayService {
   /**
    * Format app search results for display.
@@ -103,12 +116,54 @@ export class QueryDisplayService {
   }
 
   /**
+   * Format one record, read by its sys_id, for display.
+   *
+   * The JSON document is the one a query returns, with the record as the only entry of `records`, so a caller reads
+   * both the same way. The text is a line for each column, since a table row has room for six.
+   */
+  formatRecord(record: Record<string, unknown>, tableName: string, jsonOutput: boolean, options: {fields?: string; sysId?: string} = {}): string[] {
+    if (jsonOutput) return this.formatTableResults([record], tableName, true);
+
+    // As in the table: the columns named with --fields, in that order; without it every column, by name.
+    const named = (options.fields ?? '').split(',').map(field => field.trim()).filter(Boolean);
+    const available = Object.keys(record);
+    const columns = named.length > 0 ? named.filter(field => available.includes(field)) : available.sort((a, b) => a.localeCompare(b));
+    const width = Math.max(0, ...columns.map(column => column.length)) + 2;
+
+    const lines: string[] = [];
+    // The sys_id is in the heading whether or not it is among the columns asked for.
+    lines.push(`\nRecord: ${tableName} ${options.sysId ?? cell(record.sys_id)} (${columns.length} column${columns.length === 1 ? '' : 's'})`);
+    lines.push("  " + "\u2500".repeat(90));
+
+    let cut = false;
+    for (const column of columns) {
+      const value = cell(record[column]).replaceAll(/\s+/g, ' ');
+      if (value.length > RECORD_VALUE_WIDTH) cut = true;
+      const shown = value.length > RECORD_VALUE_WIDTH ? value.slice(0, RECORD_VALUE_WIDTH - 3) + '...' : value;
+      lines.push(("  " + column.padEnd(width) + shown).trimEnd());
+    }
+
+    lines.push("  " + "\u2500".repeat(90));
+    if (cut) lines.push('  Values ending in ... are cut to fit. --json returns them whole.');
+
+    return lines;
+  }
+
+  /**
    * Format syslog query results for display.
    * Returns lines for console output, or JSON string if jsonOutput is true.
    */
-  formatSyslogResults(records: any[], jsonOutput: boolean): string[] {
+  formatSyslogResults(records: any[], jsonOutput: boolean, options: {limit?: number; query?: string} = {}): string[] {
+    // A read that returned as many entries as it was allowed may have left some behind. Nothing tells the two
+    // cases apart except this, so it is said in both outputs.
+    const limitReached = options.limit !== undefined && records.length >= options.limit;
     if (jsonOutput) {
-      return [JSON.stringify({ count: records.length, records }, null, 2)];
+      return [JSON.stringify({
+        count: records.length,
+        ...(options.limit === undefined ? {} : { limit: options.limit, limitReached }),
+        ...(options.query === undefined ? {} : { query: options.query }),
+        records,
+      }, null, 2)];
     }
 
     const lines: string[] = [];
@@ -146,6 +201,9 @@ export class QueryDisplayService {
     }
 
     lines.push("  " + "\u2500".repeat(100));
+    if (limitReached) {
+      lines.push(`  Stopped at --limit ${options.limit}; more entries may match. Raise --limit, or narrow the read with --since, --level or --query.`);
+    }
 
     return lines;
   }
@@ -177,16 +235,6 @@ export class QueryDisplayService {
     const columns = named.length > 0 ? named.filter(field => available.includes(field)) : available.filter(k => k !== 'sys_id');
     const displayColumns = named.length > 0 ? columns : columns.slice(0, 6);
     const hidden = named.length > 0 ? [] : available.filter(column => !displayColumns.includes(column));
-    // A reference arrives as {link, value} (or {display_value, value}): print what it holds, not "[object Object]".
-    const cell = (value: unknown): string => {
-      if (value === null || value === undefined) return '';
-      if (typeof value !== 'object') return String(value);
-      const reference = value as {display_value?: unknown; value?: unknown};
-      if (typeof reference.display_value === 'string' && reference.display_value) return reference.display_value;
-      if (typeof reference.value === 'string') return reference.value;
-      return JSON.stringify(value);
-    };
-
     // Calculate column widths (min 10, max 34: a sys_id is 32 characters and must never be cut)
     const colWidths = displayColumns.map(col => {
       const maxDataLen = Math.max(

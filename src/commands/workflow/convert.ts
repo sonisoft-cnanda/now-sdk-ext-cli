@@ -5,7 +5,8 @@ import { dirname, join, resolve } from 'node:path'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
-import { loadWorkflowExport } from '../../common/workflow-args.js'
+import { usageError } from '../../common/exit-codes.js'
+import { loadWorkflowExport, requireExportSource } from '../../common/workflow-args.js'
 
 export class Convert extends AuthenticatedCommand<typeof Convert> {
 
@@ -69,6 +70,14 @@ static flags = {
   }
   static summary = 'Plan the move of a legacy workflow to Flow Designer and write a Fluent flow skeleton.'
 
+  protected checkInput(): void {
+    const { flags } = this
+    requireExportSource(this.args.workflow, flags.file)
+    if (flags.plan && flags.file && resolve(flags.plan) === resolve(flags.file)) {
+      throw usageError('--plan would overwrite the export given with --file.', ['Give --plan another file name.'])
+    }
+  }
+
   protected needsInstance(): boolean {
     return !this.flags.file && Boolean(this.args.workflow)
   }
@@ -96,7 +105,6 @@ static flags = {
       }
 
       if (flags.plan) {
-        if (flags.file && resolve(flags.plan) === resolve(flags.file)) throw new Error('--plan would overwrite the export given with --file.')
         writeFileSync(flags.plan, JSON.stringify(plan, null, 2) + '\n', 'utf8')
         notes.push(`Saved the plan to ${flags.plan}.`)
       }

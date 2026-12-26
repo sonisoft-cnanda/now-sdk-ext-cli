@@ -4,7 +4,7 @@ import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../../common/authenticated-command.js'
 import { type CommandGuide } from '../../../common/command-guide.js'
-import { resolveActivity, resolveDraftVersion, resolveExit } from '../../../common/workflow-args.js'
+import { requireDraftRef, resolveActivity, resolveDraftVersion, resolveExit } from '../../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../../services/workflow-display.service.js'
 
 export class ConditionRemove extends AuthenticatedCommand<typeof ConditionRemove> {
@@ -49,6 +49,10 @@ static flags = {
     ],
   }
   static summary = 'Remove an exit (condition) from an activity on your checked-out legacy workflow draft.'
+
+  protected checkInput(): void {
+    requireDraftRef(this.flags.workflow, this.flags.version)
+  }
 
   async run(): Promise<void> {
     const { flags } = await this.parse(ConditionRemove)

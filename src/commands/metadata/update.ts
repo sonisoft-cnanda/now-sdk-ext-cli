@@ -1,7 +1,8 @@
 import {Flags} from '@oclif/core'
 
 import {type CommandGuide} from '../../common/command-guide.js'
-import {MetadataCommand, metadataFlags, metadataWriteFlags} from '../../common/metadata-command.js'
+import {identifier, MetadataCommand, metadataFlags, type MetadataFlags, metadataWriteFlags, scopeOptions, validateInitialQuery} from '../../common/metadata-command.js'
+import {ID, inputAsUsage, MetadataInputError, NAME} from '../../services/metadata-display.service.js'
 
 export default class MetadataUpdate extends MetadataCommand<typeof MetadataUpdate> {
   static description = `Changes fields of one existing record of a table that extends sys_metadata (a script include, a business rule, a UI action and so on), named by --table and --sys-id, by submitting its form. It then reads the record back and verifies its application scope and its update set capture. The record must belong to the application given: a file of another application is refused.
@@ -32,4 +33,23 @@ The tables that nex metadata insert refuses are refused here too; ACLs change wi
   }
   static summary = 'Change fields of an application file (script include, business rule) and verify capture.'
   protected metadataAction = 'update' as const
+
+  /**
+   * What can be checked without opening a file, before a credential is looked for: the names, the application,
+   * the initial query, and that there is something to write. The JSON of --fields and --variables is checked in run().
+   */
+  protected checkInput(): void {
+    const flags = this.flags as MetadataFlags
+    inputAsUsage(this, () => {
+      identifier(flags, 'table', NAME, true)
+      identifier(flags, 'sys-id', ID, true)
+      scopeOptions(flags)
+      validateInitialQuery(flags['initial-query'])
+      const variables = flags.variables !== undefined || flags['variables-file'] !== undefined
+      if (identifier(flags, 'variable-field', NAME) && !variables) throw new MetadataInputError('--variable-field requires variables.')
+      if (flags.fields === undefined && flags['fields-file'] === undefined && !variables && !flags['initial-query']) {
+        throw new MetadataInputError('Supply fields, variables, or an initial query for the write.')
+      }
+    })
+  }
 }

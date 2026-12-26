@@ -4,7 +4,7 @@ import {FieldBehavior, type FieldNameCheck, flushLogs, isPolicyRefusal, type Met
 import {readFile} from 'node:fs/promises'
 
 import {fieldWarnings} from '../services/access-display.service.js'
-import {ID, MetadataDisplayService, MetadataInputError, NAME, projectMetadataError} from '../services/metadata-display.service.js'
+import {ID, isUsageFailure, MetadataDisplayService, MetadataInputError, NAME, projectMetadataError} from '../services/metadata-display.service.js'
 import {AuthenticatedCommand, isRoleElevationError} from './authenticated-command.js'
 
 export const scopeFlags = {
@@ -169,8 +169,11 @@ export abstract class MetadataBaseCommand<T extends typeof Command> extends Auth
     // Only the projected error can reach the shared catch handler and its error-level logger.
     await flushLogs()
     const message = this.jsonEnabled() ? failure.message : new MetadataDisplayService().failure(failure).join('\n')
-    const safe = new Errors.CLIError(message, {code: failure.code, exit: 1, suggestions: failure.remediation})
-    Object.assign(safe, {metadata: failure})
+    // A code core raises only for a command line that cannot work is a usage error (exit 2). The mark is what
+    // counts: the exit code is worked out again, from the error, when it is printed.
+    const usage = isUsageFailure(failure)
+    const safe = new Errors.CLIError(message, {code: failure.code, exit: usage ? 2 : 1, suggestions: failure.remediation})
+    Object.assign(safe, {metadata: failure}, usage ? {nexUsage: true} : {})
     // Past AuthenticatedCommand's handling for a refusal; its --json shape (error.metadata) stays the same.
     if (refused) {
       this.prepareError(safe)

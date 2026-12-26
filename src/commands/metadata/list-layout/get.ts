@@ -3,7 +3,7 @@ import {type ListLayout, ListLayoutWriter} from '@sonisoft/now-sdk-ext-core'
 
 import {type CommandGuide} from '../../../common/command-guide.js'
 import {identifier, MetadataBaseCommand, type MetadataFlags} from '../../../common/metadata-command.js'
-import {MetadataDisplayService, NAME} from '../../../services/metadata-display.service.js'
+import {inputAsUsage, MetadataDisplayService, NAME} from '../../../services/metadata-display.service.js'
 
 export default class MetadataListLayoutGet extends MetadataBaseCommand<typeof MetadataListLayoutGet> {
   static description = `Returns the columns of the table's list for one view, in order, as nex metadata list-layout set takes them, with the
@@ -41,6 +41,11 @@ then creates one. "scope" is the application to pass to it: a sys_id for --scope
   static summary = 'Read the columns a table\'s list shows for one view, in order.'
 protected metadataAction = 'list-layout get'
   protected metadataTable = 'sys_ui_list'
+
+  protected checkInput(): void {
+    const flags = this.flags as MetadataFlags
+    inputAsUsage(this, () => [identifier(flags, 'table', NAME, true), identifier(flags, 'view', NAME)])
+  }
 
   public async run(): Promise<ListLayout> {
     const flags = this.flags as MetadataFlags

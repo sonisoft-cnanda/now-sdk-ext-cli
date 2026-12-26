@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@jest/globals'
-import { AggregateDisplayService } from '../../src/services/aggregate-display.service.js'
+import { AggregateDisplayService, statRows } from '../../src/services/aggregate-display.service.js'
 
 describe('AggregateDisplayService', () => {
   const service = new AggregateDisplayService()
@@ -248,6 +248,48 @@ describe('AggregateDisplayService', () => {
         expect(output).toContain('avg.reassignment_count')
         expect(output).toContain('3.2')
       })
+    })
+  })
+
+  // The Stats API nests each function: {"stats": {"count": "42", "avg": {"reassignment_count": "2.35"}, ...}}.
+  // Core returns result.stats as it arrives (AggregateStats: {count?: string; [key: string]: unknown}).
+  describe('statistics as the Stats API returns them, nested by function', () => {
+    const nested = {
+      count: '42',
+      avg: { reassignment_count: '2.35', priority: '3.1' },
+      sum: { reassignment_count: '99' },
+      min: { reassignment_count: '0' },
+      max: { reassignment_count: '8' },
+    }
+
+    it('prints one row per function and field, never [object Object]', () => {
+      const lines = service.formatAggregateResult(nested, 'incident', false)
+      const output = lines.join('\n')
+      expect(output).not.toContain('[object Object]')
+      expect(output).toContain('Count:  42')
+      expect(lines).toContain('  ' + 'avg.reassignment_count'.padEnd(35) + '2.35')
+      expect(lines).toContain('  ' + 'avg.priority'.padEnd(35) + '3.1')
+      expect(lines).toContain('  ' + 'sum.reassignment_count'.padEnd(35) + '99')
+      expect(lines).toContain('  ' + 'min.reassignment_count'.padEnd(35) + '0')
+      expect(lines).toContain('  ' + 'max.reassignment_count'.padEnd(35) + '8')
+    })
+
+    it('prints them for each group', () => {
+      const groups = [{ groupby_fields: [{ field: 'priority', value: '1' }], stats: { count: '5', avg: { reassignment_count: '3.2' } } }]
+      const lines = service.formatGroupedResult(groups, 'incident', false)
+      expect(lines.join('\n')).not.toContain('[object Object]')
+      expect(lines).toContain('    Count:  5')
+      expect(lines).toContain('    avg.reassignment_count:  3.2')
+    })
+
+    it('leaves the JSON document as the instance returned it', () => {
+      expect(JSON.parse(service.formatAggregateResult(nested, 'incident', true)[0])).toEqual({ stats: nested, table: 'incident' })
+    })
+
+    it('prints a value that is itself an object as its display value, or as JSON', () => {
+      expect(statRows({ avg: { cost: { display_value: '$1.50', value: '1.5' } }, max: { cost: { currency: 'USD' } } }))
+        .toEqual([['avg.cost', '$1.50'], ['max.cost', '{"currency":"USD"}']])
+      expect(statRows({ count: '3', 'avg.priority': '2.5', sum: null })).toEqual([['avg.priority', '2.5'], ['sum', '']])
     })
   })
 })

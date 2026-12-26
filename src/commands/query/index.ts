@@ -5,18 +5,33 @@ import { TableAPIRequest } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { usageError } from '../../common/exit-codes.js'
 import { queryHint, writeHints } from '../../common/hints.js'
+import { referenceText } from '../../common/reference-value.js'
 import { tableArg } from '../../common/table-arg.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
+
+/**
+ * What --sys-id accepts. A sys_id is 32 hexadecimal characters on nearly every record, but a few platform records
+ * have other ids ("global", "sysverb_query"), so this is the set of characters such an id is made of. It leaves out
+ * everything that means something in an encoded query (^, =, a space), so the value cannot add a condition.
+ */
+const SYS_ID = /^\w{1,32}$/
 
 export class Query extends AuthenticatedCommand<typeof Query> {
 
   static args = {table: tableArg}
 static description = 'Returns up to --limit records (20 by default) from one table. Without --fields every column is returned. ' +
-    'A result that reaches --limit says so, since more records may match: raise --limit, or count with nex aggregate count.\n\n' +
+    'A result that reaches --limit says so, since more records may match: raise --limit, or count with nex aggregate count. ' +
+    '--limit has no maximum, and the records come in one request. No sort order is applied: without ^ORDERBY in ' +
+    'the query, the records arrive in the order the instance returns them.\n\n' +
+    'With --sys-id it reads one record: the one with that sys_id. When the table has no such record, or this user ' +
+    'cannot read it, the command fails with exit code 1. --sys-id cannot be combined with --query, and --limit does ' +
+    'not apply.\n\n' +
     'Text output is a table. With --fields it shows the columns named, in that order. Without --fields it shows the ' +
     'first six and leaves sys_id out, and a line under the table names the columns it did not show. Long values ' +
-    'are cut and marked with ...; --json returns every value whole.\n\n' +
+    'are cut and marked with ...; --json returns every value whole. With --sys-id the text is one line for each ' +
+    'column: every column in alphabetical order, or the ones named with --fields.\n\n' +
     'Encoded query: field=value, joined with ^ (AND) or ^OR. Operators include !=, >, <, LIKE, STARTSWITH, IN and ' +
     'ISEMPTY. Sort with ^ORDERBYfield or ^ORDERBYDESCfield. --fields accepts dot-walked references such as ' +
     'caller_id.email. --display-value returns labels ("New") in place of stored values ("1").';
@@ -34,8 +49,8 @@ static examples = [
       command: '<%= config.bin %> <%= command.id %> --table sys_db_object --query "labelLIKEConfiguration Item" --fields name,label,super_class.name',
     },
     {
-      description: 'Query as JSON output',
-      command: '<%= config.bin %> <%= command.id %> --table sys_user --query "active=true" --limit 5 --json',
+      description: 'Read one record by its sys_id, as JSON',
+      command: '<%= config.bin %> <%= command.id %> incident --sys-id 9c573169c611228700193229fff72400 --json',
     },
   ]
 static flags = {
@@ -46,9 +61,15 @@ static flags = {
     }),
     'query': Flags.string({
       char: 'q',
-      description: 'ServiceNow encoded query string',
+      description: 'ServiceNow encoded query string. Not with --sys-id',
       required: false,
       default: '',
+    }),
+    'sys-id': Flags.string({
+      description: 'Read the one record with this sys_id, and fail with exit code 1 when there is none. Normally ' +
+        '32 hexadecimal characters; a few platform records have other ids, so letters, digits and _ are accepted, ' +
+        '32 characters at most. Not with --query',
+      required: false,
     }),
     'fields': Flags.string({
       char: 'f',
@@ -63,7 +84,7 @@ static flags = {
     }),
     'limit': Flags.integer({
       char: 'l',
-      description: 'Maximum number of records to return',
+      description: 'Maximum number of records to return. Default 20; there is no maximum. Does not apply with --sys-id',
       required: false,
       default: 20,
     }),
@@ -76,12 +97,13 @@ static flags = {
   }
 static guide: CommandGuide = {
     effect: 'read',
-    keywords: ['records', 'rows', 'table api', 'select', 'list', 'get', 'find'],
-    output: '{table, count, records[]}',
+    keywords: ['records', 'rows', 'table api', 'select', 'list', 'get', 'find', 'sys_id', 'one record'],
+    output: '{table, count, records[]}. With --sys-id, records holds the one record and count is 1',
     seeAlso: ['aggregate count', 'task find', 'query syslog'],
     useFor: [
       'reading data records from any table by name: incidents, users, CIs',
       'finding records by field values with an encoded query',
+      'reading one record whose sys_id is known',
     ],
     useInstead: [
       {command: 'table', for: 'what a table is made of and what acts on it: columns, rules, policies, access controls, form'},
@@ -97,39 +119,105 @@ static guide: CommandGuide = {
   static positionalFlags = {table: true}
 static summary = 'Read records from any table, filtered by an encoded query. The general-purpose reader.'
 
+  /** --sys-id names one record, so it cannot come with a query, and it has to be a value a sys_id can have. */
+  protected checkInput(): void {
+    const sysId = this.flags['sys-id']
+    if (sysId === undefined) return
+    const {bin} = this.config
+    const table = this.flags.table ?? '<table>'
+    if (this.flags.query) {
+      throw usageError('--sys-id reads one record by its sys_id, so it cannot be combined with --query.', [
+        `One record: ${bin} query ${table} --sys-id <sys_id>`,
+        `The records that match a condition: ${bin} query ${table} --query "<encoded query>"`,
+      ])
+    }
+
+    if (!SYS_ID.test(sysId)) {
+      throw usageError(`"${sysId}" is not a sys_id.`, [
+        'A sys_id is normally 32 hexadecimal characters, such as 9c573169c611228700193229fff72400. Letters, digits and _ are accepted, 32 characters at most.',
+        `To find a record by another column: ${bin} query ${table} --query "<column>=<value>"`,
+      ])
+    }
+  }
+
   async run(): Promise<void> {
     const { flags } = await this.parse(Query);
-    const displayService = new QueryDisplayService();
-
-    try {
-      const tableAPI = new TableAPIRequest(this.instance);
-
-      this.log(`Querying table: ${flags.table}`);
-
-      const queryParams: Record<string, any> = {
-        sysparm_query: flags.query || '',
-        sysparm_limit: flags.limit,
-        sysparm_display_value: flags['display-value'] ? 'true' : 'false',
-      };
-
-      if (flags.fields) {
-        queryParams.sysparm_fields = flags.fields;
-      }
-
-      const response = await tableAPI.get<{ result: any[] }>(flags.table, queryParams);
-      const records = response?.data?.result ?? response?.bodyObject?.result ?? [];
-
-      const lines = displayService.formatTableResults(records, flags.table, flags.json ?? false, {fields: flags.fields, limit: flags.limit});
+    const sysId = flags['sys-id'];
+    const print = (lines: string[]): void => {
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
+    };
+
+    let found = true;
+
+    try {
+      if (sysId === undefined) {
+        this.log(`Querying table: ${flags.table}`);
+
+        const queryParams: Record<string, any> = {
+          sysparm_query: flags.query || '',
+          sysparm_limit: flags.limit,
+          sysparm_display_value: flags['display-value'] ? 'true' : 'false',
+        };
+
+        if (flags.fields) {
+          queryParams.sysparm_fields = flags.fields;
+        }
+
+        const records = await this.read(flags.table, queryParams);
+        print(new QueryDisplayService().formatTableResults(records, flags.table, flags.json ?? false, {fields: flags.fields, limit: flags.limit}));
+      } else {
+        this.log(`Reading ${flags.table} record ${sysId}`);
+        const lines = await this.readRecord(flags.table, sysId, {displayValue: flags['display-value'], fields: flags.fields, json: flags.json ?? false});
+        found = lines !== undefined;
+        print(lines ?? []);
+      }
 
       // The result stands; this names the command built for what was just read.
-      writeHints([queryHint(flags.table, flags.query)]);
+      if (found) writeHints([queryHint(flags.table, flags.query)]);
 
     } catch (error) {
       this._logger.error("Error occurred when querying table.", error as Error);
       this.error(error as Error);
     }
+
+    // Outside the try: this is the answer to the read, not a failure of the request.
+    if (!found) {
+      this.error(`No record with sys_id ${sysId} in table ${flags.table}.`, {
+        code: 'not_found',
+        suggestions: [
+          'The record does not exist, or this user is not allowed to read it.',
+          `To find a record by another column: ${this.config.bin} query ${flags.table} --query "<column>=<value>"`,
+        ],
+      });
+    }
+  }
+
+  private async read(table: string, queryParams: Record<string, any>): Promise<any[]> {
+    const response = await new TableAPIRequest(this.instance).get<{ result: any[] }>(table, queryParams);
+    return response?.data?.result ?? response?.bodyObject?.result ?? [];
+  }
+
+  /** The lines for the one record with this sys_id, or undefined when the table returned no such record. */
+  private async readRecord(table: string, sysId: string, options: {displayValue: boolean; fields?: string; json: boolean}): Promise<string[] | undefined> {
+    const named = (options.fields ?? '').split(',').map(field => field.trim()).filter(Boolean);
+    const asked = named.length === 0 || named.includes('sys_id');
+    const records = await this.read(table, {
+      sysparm_query: `sys_id=${sysId}`,
+      sysparm_limit: 1,
+      sysparm_display_value: options.displayValue ? 'true' : 'false',
+      // The record that comes back is checked by its sys_id, so the sys_id is asked for whatever --fields names.
+      ...(named.length > 0 ? {sysparm_fields: asked ? options.fields : [...named, 'sys_id'].join(',')} : {}),
+    });
+
+    // The Table API ignores a condition it cannot read and returns the rows the rest of the query matches. A row is
+    // the record asked for only when it carries that sys_id.
+    const match = records.find(record => referenceText(record?.sys_id).toLowerCase() === sysId.toLowerCase());
+    if (match === undefined) return undefined;
+
+    // Only what --fields named is printed: the sys_id was added to the request for the check above.
+    const record = asked ? match : Object.fromEntries(Object.entries(match).filter(([column]) => column !== 'sys_id'));
+    return new QueryDisplayService().formatRecord(record, table, options.json, {fields: options.fields, sysId: referenceText(match.sys_id)});
   }
 }

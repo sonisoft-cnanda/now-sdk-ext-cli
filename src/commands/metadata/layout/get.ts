@@ -4,7 +4,7 @@ import {type FormLayout, FormLayoutWriter, isTableReadError, TableForm, type Tab
 import {type CommandGuide} from '../../../common/command-guide.js'
 import {usageError} from '../../../common/exit-codes.js'
 import {identifier, MetadataBaseCommand, type MetadataFlags} from '../../../common/metadata-command.js'
-import {ID, MetadataDisplayService} from '../../../services/metadata-display.service.js'
+import {ID, inputAsUsage, MetadataDisplayService} from '../../../services/metadata-display.service.js'
 
 export default class MetadataLayoutGet extends MetadataBaseCommand<typeof MetadataLayoutGet> {
   static description = `Returns the section's table, view, caption and application (scope), and its elements in form order: field names,
@@ -65,6 +65,8 @@ protected metadataAction = 'layout get'
         `${this.config.bin} metadata layout get --section ${flags.section}`,
       ])
     }
+
+    if (flags.section !== undefined) inputAsUsage(this, () => identifier(flags, 'section', ID, true))
   }
 
   public async run(): Promise<FormLayout | TableFormResult> {

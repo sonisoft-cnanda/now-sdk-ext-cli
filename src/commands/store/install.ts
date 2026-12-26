@@ -6,6 +6,7 @@ import { ApplicationManager } from '@sonisoft/now-sdk-ext-core'
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
 import { formatInstallResult } from '../../services/store-app-display.service.js'
+import { StoreAppRepairDisplayService, trackerOf } from '../../services/store-app-repair-display.service.js'
 
 export class Install extends AuthenticatedCommand<typeof Install> {
 
@@ -109,7 +110,7 @@ static summary = 'Install a ServiceNow Store application by its sys_id and versi
           loadDemoData: demoData,
           version,
         })
-        this.log('Installation initiated. Use progress ID to monitor status.')
+        this.log('Installation started; it runs on the instance.')
       } else {
         this.log(`Waiting for installation to complete (poll: ${pollInterval}ms, timeout: ${timeout}ms)...`)
         result = await appMgr.installStoreApplicationAndWait(
@@ -123,6 +124,11 @@ static summary = 'Install a ServiceNow Store application by its sys_id and versi
       for (const line of lines) {
         jsonOutput ? console.log(line) : this.log(line)
       }
+
+      // A started run is followed through its execution tracker; the command to read it, with the id filled in.
+      // Text mode only: under --json the tracker id is in the document. Nothing when the result has no usable id.
+      const tracker = noWait ? trackerOf(result) : undefined
+      if (tracker && !jsonOutput) this.log(new StoreAppRepairDisplayService().follow(tracker, {auth: flags.auth, credStore: flags['cred-store']}))
 
       // Only a waited install has an outcome: StoreAppFinalResult.success is false when it failed or timed out.
       failed = !noWait && !result?.success

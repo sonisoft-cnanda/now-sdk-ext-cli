@@ -3,7 +3,7 @@ import {AclManager, type AclWriteResult, type AclWriteTarget, flushLogs, isPolic
 import {readFile} from 'node:fs/promises'
 
 import {AclDisplayService, type AclWriteSummary, projectAclError} from '../services/acl-display.service.js'
-import {ID, MetadataInputError} from '../services/metadata-display.service.js'
+import {ID, isUsageFailure, MetadataInputError} from '../services/metadata-display.service.js'
 import {AuthenticatedCommand, isRoleElevationError} from './authenticated-command.js'
 import {type MetadataFlags,  scopeOptions} from './metadata-command.js'
 
@@ -63,8 +63,10 @@ export abstract class AclBaseCommand<T extends typeof Command> extends Authentic
       message: redactMessage(String(error?.message ?? '')), name: error?.name})
     await flushLogs()
     const message = this.jsonEnabled() ? failure.message : new AclDisplayService().failure(failure).join('\n')
-    const safe = new Errors.CLIError(message, {code: failure.code, exit: 1, suggestions: failure.remediation})
-    Object.assign(safe, {acl: failure})
+    // As for the metadata commands: a code core raises only for a command line that cannot work exits 2.
+    const usage = isUsageFailure(failure)
+    const safe = new Errors.CLIError(message, {code: failure.code, exit: usage ? 2 : 1, suggestions: failure.remediation})
+    Object.assign(safe, {acl: failure}, usage ? {nexUsage: true} : {})
     if (refused) {
       this.prepareError(safe)
       return (Command.prototype as unknown as {catch(error: Error): Promise<void>}).catch.call(this, safe)

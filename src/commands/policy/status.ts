@@ -26,7 +26,8 @@ export default class PolicyStatus extends NexCommand {
     '--read-only, --deny-write and --deny-execute, then the default.\n\n' +
     'NEX_POLICY_DENY outranks every flag and is the only layer an agent driving this CLI cannot reach; no flag ' +
     'grants anything. Pass the same deny flags here to see what a command would be allowed with them. Reads ' +
-    'are never gated. A command that policy refuses exits 4. --json leaves out the list of layers.'
+    'are never gated. A command that policy refuses exits 4. --json carries the same as the text: the layers in ' +
+    'order (layers[]) and any warning about a value in the environment that was not recognised (warnings[]).'
   static enableJsonFlag = true
   static examples = [
     '<%= config.bin %> <%= command.id %>',
@@ -41,7 +42,7 @@ export default class PolicyStatus extends NexCommand {
   static guide: CommandGuide = {
     effect: 'local',
     keywords: ['read-only', 'permissions', 'NEX_POLICY_DENY', 'refused', 'lockdown', 'deny-write', 'deny-execute', 'exit code 4'],
-    output: '{permitted{write{allowed, decidedBy}, execute{allowed, decidedBy}}, source}',
+    output: '{permitted{write{allowed, decidedBy}, execute{allowed, decidedBy}}, source, layers[], warnings[]}',
     seeAlso: ['auth doctor', 'elevation'],
     useFor: [
       'why a command was refused by policy (exit code 4), and by which layer',
@@ -56,7 +57,7 @@ export default class PolicyStatus extends NexCommand {
   }
   static summary = 'Show whether this invocation may write or execute on the instance, and what decided.'
 
-  public async run(): Promise<{permitted: Record<string, unknown>; source: string}> {
+  public async run(): Promise<{layers: string[]; permitted: Record<string, unknown>; source: string; warnings: string[]}> {
     const {flags} = await this.parse(PolicyStatus)
 
     const warnings: string[] = []
@@ -70,7 +71,10 @@ export default class PolicyStatus extends NexCommand {
     }
 
     const envSet = Boolean(process.env[DENY_ENV])
-    const result = {permitted, source: envSet ? `${DENY_ENV} is set` : 'no environment lockdown'}
+    // Ordered, because the order IS the behaviour. The JSON document used to leave the layers and the warnings
+    // out: a caller reading it could not tell that a mistyped NEX_POLICY_DENY was why everything was denied.
+    const layers = currentLayers().map(layer => layer.name)
+    const result = {layers, permitted, source: envSet ? `${DENY_ENV} is set` : 'no environment lockdown', warnings}
 
     if (!this.jsonEnabled()) {
       this.log('Instance changes')
@@ -89,10 +93,9 @@ export default class PolicyStatus extends NexCommand {
             `environment to deny changes in a way a command-line flag cannot undo.`,
       )
 
-      // Ordered, because the order IS the behaviour.
       this.log('')
       this.log('Layers, highest priority first:')
-      for (const layer of currentLayers()) this.log(`  ${layer.name}`)
+      for (const name of layers) this.log(`  ${name}`)
 
       for (const warning of warnings) this.warn(warning)
     }

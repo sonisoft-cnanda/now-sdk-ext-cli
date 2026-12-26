@@ -105,4 +105,40 @@ maybe('nex auth delete', () => {
     expect(result.stderr).toContain('No such alias "nosuch"')
     expect(stored()).toEqual(['dev', 'qa'])
   })
+
+  // --json: stdout is one JSON document, with no password in it, and the exit codes are those of the text run.
+  it('--json prints the alias that was removed as one document', async () => {
+    const result = await nex(['auth', 'delete', 'qa', '--json'])
+    expect(result.code).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual({alias: 'qa', all: false})
+    expect(result.stdout).not.toContain('not-a-real-password')
+    // The file store warns on stderr that it is not encrypted; nothing else belongs there.
+    expect(result.stderr.split('\n').filter(line => line.trim() && !line.startsWith('[sn-credstore]'))).toEqual([])
+    expect(stored()).toEqual(['dev'])
+  })
+
+  it('--json with --all --confirm says that every credential was removed', async () => {
+    const result = await nex(['auth', 'delete', '--all', '--confirm', '--json'])
+    expect(result.code).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual({all: true})
+    expect((await nex(['auth', 'list'])).stdout).not.toContain('example.invalid')
+  })
+
+  it('--json keeps the refusals: exit 2 as an error document, and nothing removed', async () => {
+    for (const args of [['dev', '--all'], ['dev', '--all', '--confirm'], ['--all'], ['dev', '--confirm'], []]) {
+      const result = await nex(['auth', 'delete', ...args, '--json'])
+      expect({args, code: result.code}).toEqual({args, code: 2})
+      expect(JSON.parse(result.stdout).error.oclif.exit).toBe(2)
+      expect(result.stdout).not.toContain('not-a-real-password')
+    }
+
+    expect(stored()).toEqual(['dev', 'qa'])
+  })
+
+  it('--json fails with exit 1 and an error document for an alias that is not stored', async () => {
+    const result = await nex(['auth', 'delete', 'nosuch', '--json'])
+    expect(result.code).toBe(1)
+    expect(JSON.parse(result.stdout).error).toMatchObject({message: 'No such alias "nosuch".', oclif: {exit: 1}})
+    expect(stored()).toEqual(['dev', 'qa'])
+  })
 })

@@ -18,6 +18,7 @@ jest.unstable_mockModule('@servicenow/sdk-cli/dist/auth/index.js', () => ({
   getCredentials: jest.fn<any>().mockResolvedValue({instanceUrl: 'https://test.service-now.com', password: 'test-password', type: 'basic', username: 'test-user'}),
 }))
 
+const {getCredentials} = await import('@servicenow/sdk-cli/dist/auth/index.js') as unknown as {getCredentials: jest.Mock<any>}
 const {default: TransactionList} = await import('../../src/commands/transaction/list.js')
 const {default: TransactionKill} = await import('../../src/commands/transaction/kill.js')
 
@@ -186,5 +187,47 @@ describe('transaction commands', () => {
       consoleLog.mockRestore()
       consoleError.mockRestore()
     }
+  })
+
+  // A command line that cannot work exits 2, in text and --json mode, before a credential is looked for.
+  describe('usage errors', () => {
+    const cases: Array<[string, {run(argv: string[]): Promise<unknown>}, string[], string]> = [
+      ['kill without --confirm', TransactionKill, ['--transaction-id', record.sys_id], 'Refusing to submit a transaction kill request without --confirm. Nothing was sent.'],
+      ['kill with a malformed id', TransactionKill, ['--transaction-id', 'zzz', '--confirm'], '--transaction-id must be exactly 32 hexadecimal characters.'],
+      ['list --limit 0', TransactionList, ['--limit', '0'], '--limit must be a positive integer; it was 0.'],
+      ['list --timeout-ms -1', TransactionList, ['--timeout-ms', '-1'], '--timeout-ms must be a non-negative integer; it was -1.'],
+      ['list --poll-interval-ms -1', TransactionList, ['--poll-interval-ms', '-1'], '--poll-interval-ms must be a non-negative integer; it was -1.'],
+    ]
+
+    it.each(cases)('%s exits 2 with how to write it', async (_name, command, argv, message) => {
+      const {error} = await capture(() => command.run(['--auth', 'test', ...argv]))
+      const usage = error as Error & {oclif?: {exit?: number}; suggestions?: string[]}
+      expect(usage.message).toBe(message)
+      expect(usage.oclif?.exit).toBe(2)
+      expect(usage.suggestions?.some(line => / transaction (kill|list) /.test(line))).toBe(true)
+      expect(getCredentials).not.toHaveBeenCalled()
+      expect(managerConstructor).not.toHaveBeenCalled()
+    })
+
+    it.each(cases)('%s exits 2 under --json, with one error document', async (_name, command, argv, message) => {
+      const output = jest.spyOn(console, 'log').mockImplementation(() => undefined)
+      try {
+        const {error} = await capture(() => command.run(['--auth', 'test', '--json', ...argv]))
+        expect(error).toBeUndefined()
+        expect(output).toHaveBeenCalledTimes(1)
+        expect(JSON.parse(output.mock.calls.flat().join('\n'))).toMatchObject({error: {message, oclif: {exit: 2}}})
+        expect(process.exitCode).toBe(2)
+        expect(getCredentials).not.toHaveBeenCalled()
+      } finally {
+        output.mockRestore()
+        process.exitCode = undefined
+      }
+    })
+
+    it('a kill the platform rejects still exits 1', async () => {
+      killTransaction.mockRejectedValueOnce(new Error('platform rejected request'))
+      const {error} = await capture(() => TransactionKill.run(['--auth', 'test', '--transaction-id', record.sys_id, '--confirm']))
+      expect((error as Error & {oclif?: {exit?: number}}).oclif?.exit).toBe(1)
+    })
   })
 })

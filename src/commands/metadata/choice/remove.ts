@@ -3,7 +3,7 @@ import {ChoiceWriter, type ChoiceWriteResult} from '@sonisoft/now-sdk-ext-core'
 
 import {type CommandGuide} from '../../../common/command-guide.js'
 import {choiceText, identifier, MetadataBaseCommand, type MetadataFlags, scopeFlags, scopeOptions} from '../../../common/metadata-command.js'
-import {LANGUAGE, MetadataDisplayService, NAME} from '../../../services/metadata-display.service.js'
+import {inputAsUsage, LANGUAGE, MetadataDisplayService, NAME} from '../../../services/metadata-display.service.js'
 
 export default class MetadataChoiceRemove extends MetadataBaseCommand<typeof MetadataChoiceRemove> {
   static description = `Deletes the choice whose stored value is --value from the list of --table and --column, in one language (--language,
@@ -45,25 +45,34 @@ choice. Removing the last choice keeps the list's choice set. A list of an insta
       {command: 'metadata choice set', for: 'hiding a choice from new selections while records still hold it: --inactive keeps its label'},
       {command: 'metadata choice get', for: 'reading the list, or finding which application (scope) it belongs to'},
       {command: 'aggregate group', for: 'how many records hold each value, before removing one'},
-      {command: 'metadata column remove', for: 'removing the whole column; its choices are left behind and listed in that result'},
+      {command: 'metadata column remove', for: 'removing the whole column; it is refused while the column has choices, so remove them here first'},
     ],
   }
   static summary = 'Remove a choice (dropdown value) from a column\'s choice list, captured in an update set.'
   protected metadataAction = 'choice remove'
   protected metadataTable = 'sys_choice'
 
+  protected checkInput(): void {
+    inputAsUsage(this, () => this.input())
+  }
+
   public async run(): Promise<ChoiceWriteResult> {
-    const flags = this.flags as MetadataFlags
-    const table = identifier(flags, 'table', NAME, true)!
-    const column = identifier(flags, 'column', NAME, true)!
-    const language = identifier(flags, 'language', LANGUAGE, true)!
-    const value = choiceText(flags, 'value', {max: 4000, query: true, required: true})!
-    const options = scopeOptions(flags)
+    const {column, flags, language, options, table, value} = this.input()
     const result = await new ChoiceWriter(this.instance).removeChoice(table, column, {...options, language, updateSet: options.updateSet!, value,
       ...(flags['confirm-in-use'] === true ? {confirmInUse: true} : {})})
     const display = new MetadataDisplayService()
     const safe = display.choiceResult(result)
     if (!this.jsonEnabled()) for (const line of display.choiceSuccess(safe)) this.log(line)
     return safe
+  }
+
+  /** The command line, checked: names, the value and the application. Nothing here reads the instance. */
+  private input() {
+    const flags = this.flags as MetadataFlags
+    const table = identifier(flags, 'table', NAME, true)!
+    const column = identifier(flags, 'column', NAME, true)!
+    const language = identifier(flags, 'language', LANGUAGE, true)!
+    const value = choiceText(flags, 'value', {max: 4000, query: true, required: true})!
+    return {column, flags, language, options: scopeOptions(flags), table, value}
   }
 }

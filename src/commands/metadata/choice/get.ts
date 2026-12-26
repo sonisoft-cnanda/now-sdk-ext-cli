@@ -4,7 +4,7 @@ import {type ChoiceList, ChoiceWriter} from '@sonisoft/now-sdk-ext-core'
 import {type CommandGuide} from '../../../common/command-guide.js'
 import {identifier, MetadataBaseCommand, type MetadataFlags} from '../../../common/metadata-command.js'
 import {columnArg, tableArg} from '../../../common/table-arg.js'
-import {LANGUAGE, MetadataDisplayService, NAME} from '../../../services/metadata-display.service.js'
+import {inputAsUsage, LANGUAGE, MetadataDisplayService, NAME} from '../../../services/metadata-display.service.js'
 
 export default class MetadataChoiceGet extends MetadataBaseCommand<typeof MetadataChoiceGet> {
   // The order is the order on the command line: the table, then the column.
@@ -48,6 +48,11 @@ that defines the column. Choices show on the form only when the column's Choice 
   static summary = 'Read a column\'s choice list (dropdown values) in one language, in list order.'
   protected metadataAction = 'choice get'
   protected metadataTable = 'sys_choice'
+
+  protected checkInput(): void {
+    const flags = this.flags as MetadataFlags
+    inputAsUsage(this, () => [identifier(flags, 'table', NAME, true), identifier(flags, 'column', NAME, true), identifier(flags, 'language', LANGUAGE, true)])
+  }
 
   public async run(): Promise<ChoiceList> {
     const flags = this.flags as MetadataFlags

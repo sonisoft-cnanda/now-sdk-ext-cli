@@ -5,7 +5,8 @@ import {
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
-import { loadWorkflowExport } from '../../common/workflow-args.js'
+import { usageError } from '../../common/exit-codes.js'
+import { loadWorkflowExport, requireExportSource } from '../../common/workflow-args.js'
 
 export class Outline extends AuthenticatedCommand<typeof Outline> {
 
@@ -75,6 +76,14 @@ static flags = {
   }
   static summary = 'Show a legacy workflow as a nested outline, a node list, an analysis or a Mermaid graph.'
 
+  protected checkInput(): void {
+    const { flags } = this
+    requireExportSource(this.args.workflow, flags.file)
+    if ((flags.analysis || flags.mermaid) && (flags['flow-hints'] || flags['all-values'] || flags['full-scripts'])) {
+      throw usageError('--flow-hints, --all-values and --full-scripts apply to the outline and --nodes.', ['Leave them out with --analysis and --mermaid.'])
+    }
+  }
+
   protected needsInstance(): boolean {
     return !this.flags.file && Boolean(this.args.workflow)
   }
@@ -82,10 +91,6 @@ static flags = {
   async run(): Promise<void> {
     const { args, flags } = await this.parse(Outline)
     try {
-      if ((flags.analysis || flags.mermaid) && (flags['flow-hints'] || flags['all-values'] || flags['full-scripts'])) {
-        throw new Error('--flow-hints, --all-values and --full-scripts apply to the outline and --nodes.')
-      }
-
       const data = await loadWorkflowExport(() => new WorkflowManager(this.instance), args.workflow, flags.file, flags.version)
       if (flags.json && flags.analysis) {
         console.log(JSON.stringify(analyzeWorkflow(data), null, 2))

@@ -4,6 +4,7 @@ import {type AclRecord} from '@sonisoft/now-sdk-ext-core'
 import {AclBaseCommand, sysIdArg} from '../../common/acl-command.js'
 import {type CommandGuide} from '../../common/command-guide.js'
 import {AclDisplayService} from '../../services/acl-display.service.js'
+import {inputAsUsage} from '../../services/metadata-display.service.js'
 
 export default class AclShow extends AclBaseCommand<typeof AclShow> {
   static args = {sys_id: Args.string({description: 'The ACL\'s sys_id.', required: true})}
@@ -25,6 +26,10 @@ export default class AclShow extends AclBaseCommand<typeof AclShow> {
   }
   static summary = 'Show one access control (ACL) by sys_id: roles, condition, script, application.'
   protected aclAction = 'acl show'
+
+  protected checkInput(): void {
+    inputAsUsage(this, () => sysIdArg(this.args.sys_id))
+  }
 
   public async run(): Promise<AclRecord> {
     const display = new AclDisplayService()

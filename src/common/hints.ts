@@ -84,7 +84,7 @@ export function queryHint(table: string, query: string | undefined, bin = 'nex')
     }
 
     case 'syslog': {
-      return `${bin} query syslog prints time, level, source and message, and its help has the queries for a time window and a level.`
+      return `${bin} query syslog prints time, level, source and message, newest first, and takes the time window and the level as flags: ${bin} query syslog --since 15m --level error`
     }
 
     case 'wf_workflow':

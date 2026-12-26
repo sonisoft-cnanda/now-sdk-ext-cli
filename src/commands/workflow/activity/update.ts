@@ -4,7 +4,8 @@ import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../../common/authenticated-command.js'
 import { type CommandGuide } from '../../../common/command-guide.js'
-import { parseInput, parseVariables, resolveActivity, resolveDraftVersion } from '../../../common/workflow-args.js'
+import { usageError } from '../../../common/exit-codes.js'
+import { parseInput, parseVariables, requireDraftRef, resolveActivity, resolveDraftVersion } from '../../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../../services/workflow-display.service.js'
 
 export class ActivityUpdate extends AuthenticatedCommand<typeof ActivityUpdate> {
@@ -20,8 +21,8 @@ export class ActivityUpdate extends AuthenticatedCommand<typeof ActivityUpdate> 
     'commands and its lines with the nex workflow transition commands.\n\n' +
     'Name the draft with --workflow (the workflow name or sys_id) or --version (the draft version sys_id); it ' +
     'must be checked out to you (nex workflow checkout). The activity is given by its name, which must be unique ' +
-    'on the draft, or by its sys_id. With no change given, nothing is written and the command still reports ' +
-    'success. Nothing is live until nex workflow publish.'
+    'on the draft, or by its sys_id. At least one change is required: a command line with none is refused and ' +
+    'nothing is written. Nothing is live until nex workflow publish.'
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --workflow "Laptop Request" --activity "Wait 1 day" --var duration=172800 --rename "Wait 2 days"',
@@ -62,6 +63,21 @@ static flags = {
     ],
   }
   static summary = 'Change an activity on your checked-out draft: variables, name, stage or position.'
+
+  /** The draft must be named and a change given. With no change the command used to report success and write nothing. */
+  protected checkInput(): void {
+    const { flags } = this
+    requireDraftRef(flags.workflow, flags.version)
+    const variables = parseVariables(flags.var, flags['vars-file'])
+    parseInput(flags.input)
+    const changed = [flags.rename, flags.stage, flags.input, flags.x, flags.y].some(value => value !== undefined) || Object.keys(variables ?? {}).length > 0
+    if (!changed) {
+      throw usageError('Nothing to change: pass at least one of --var, --vars-file, --rename, --stage, --input, --x and --y. Nothing was written.', [
+        `${this.config.bin} workflow activity update --workflow <workflow> --activity <activity> --rename "<new name>"`,
+        `The activity as it is now: ${this.config.bin} workflow show <workflow>`,
+      ])
+    }
+  }
 
   async run(): Promise<void> {
     const { flags } = await this.parse(ActivityUpdate)

@@ -4,6 +4,7 @@ import { TaskOperations } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { usageError } from '../../common/exit-codes.js'
 import { isNilOrEmpty } from '../../common/utils.js'
 import { TaskDisplayService } from '../../services/task-display.service.js'
 
@@ -11,11 +12,13 @@ export class Assign extends AuthenticatedCommand<typeof Assign> {
 
   static args = {
   }
-static description = 'Looks the task up by --number, then sets assigned_to to --user and, when --group is given, assignment_group ' +
-    'to it. --user is required, so a group alone cannot be set here. The lookup runs on the task table unless ' +
-    '--table names another. It fails when no task has that number.\n\n' +
-    '--user and --group are sent as given: nex does not look them up. A sys_id identifies the user or group ' +
-    'exactly; whether a name is accepted is decided by the instance, so check assigned_to in the result.\n\n' +
+static description = 'Looks the task up by --number, then sets assigned_to to --user, assignment_group to --group, or both. Give at ' +
+    'least one of the two. The lookup runs on the task table unless --table names another. It fails when no task ' +
+    'has that number.\n\n' +
+    '--user and --group are sent as given. A sys_id identifies the user or group exactly; a user_name, or a ' +
+    'group\'s name, is matched by the instance. The record that comes back is checked: when a field that was ' +
+    'asked for comes back empty, the instance did not find the user or group, and the command fails with exit ' +
+    'code 1.\n\n' +
     '--json returns the updated record with stored values, not labels; text output shows its number, sys_id, state ' +
     'and assignment.'
 static examples = [
@@ -28,6 +31,10 @@ static examples = [
       description: 'Assign an incident to a user and group',
     },
     {
+      command: '<%= config.bin %> <%= command.id %> --number INC0010001 --group "Service Desk"',
+      description: 'Assign an incident to a group, leaving the user as it is',
+    },
+    {
       command: '<%= config.bin %> <%= command.id %> --number CHG0010001 --table change_request --user admin',
       description: 'Assign a change request to a user',
     },
@@ -35,7 +42,7 @@ static examples = [
 static flags = {
     'group': Flags.string({
       char: 'g',
-      description: 'Value for assignment_group, sent as given; the sys_id of the group is exact',
+      description: 'Group for assignment_group: its sys_id, or its exact name. Alone, or with --user',
       required: false,
     }),
     'number': Flags.string({
@@ -50,8 +57,8 @@ static flags = {
     }),
     'user': Flags.string({
       char: 'u',
-      description: 'Value for assigned_to, sent as given; the sys_id of the user is exact',
-      required: true,
+      description: 'User for assigned_to: a sys_id, or a user_name. Alone, or with --group',
+      required: false,
     }),
   }
 static guide: CommandGuide = {
@@ -61,14 +68,26 @@ static guide: CommandGuide = {
     seeAlso: ['task find', 'task comment', 'query'],
     useFor: [
       'assigning an incident or other task to a user',
-      'setting the user and the assignment group of a task together',
+      'setting the assignment group of a task, alone or with the user',
     ],
     useInstead: [
-      {command: 'bulk update', for: 'assigning every task that matches a query, or setting only the group'},
+      {command: 'bulk update', for: 'assigning every task that matches a query'},
       {command: 'query', for: 'the sys_id of a user (sys_user) or of a group (sys_user_group)'},
     ],
   }
-static summary = 'Assign a task, found by its number, to a user and optionally to a group.'
+static summary = 'Assign a task, found by its number, to a user, to a group, or to both.'
+
+  /** Neither a user nor a group is a usage error, said before a credential is looked for. */
+  protected checkInput(): void {
+    const {group, user} = this.flags as {group?: string; user?: string}
+    if (!user?.trim() && !group?.trim()) {
+      const {bin} = this.config
+      throw usageError('Give --user, --group, or both: there is nothing to assign the task to.', [
+        `${bin} task assign --number <number> --user <user_name or sys_id>`,
+        `${bin} task assign --number <number> --group "<group name or sys_id>"`,
+      ])
+    }
+  }
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Assign)
@@ -78,7 +97,7 @@ static summary = 'Assign a task, found by its number, to a user and optionally t
       const taskOps = new TaskOperations(this.instance)
       const table = flags.table as string
       const number = flags.number as string
-      const user = flags.user as string
+      const {user} = flags
       const {group} = flags
 
       this.log(`Looking up task ${number} in table '${table}'...`)
@@ -89,7 +108,7 @@ static summary = 'Assign a task, found by its number, to a user and optionally t
         return
       }
 
-      this.log(`Assigning ${number} to user '${user}'${group ? ` in group '${group}'` : ''}...`)
+      this.log(`Assigning ${number} to ${[user ? `user '${user}'` : '', group ? `group '${group}'` : ''].filter(Boolean).join(' and ')}...`)
       const result = await taskOps.assignTask({
         assignedTo: user,
         assignmentGroup: group,

@@ -288,4 +288,18 @@ describe.each([
     expect(wait).not.toHaveBeenCalled()
     expect(JSON.parse(stdout)).toEqual(startedOperation)
   })
+
+  it('--no-wait says how to follow the run, with its tracker filled in, in text mode only', async () => {
+    const text = await run(command, [...argv, '--no-wait'])
+    expect(text.stdout.replaceAll('oclif ', 'nex ')).toContain(`Follow it: nex query -t sys_execution_tracker -q sys_id=${startedOperation.trackerId} -f state,message,percent_complete`)
+    expect(text.stdout).not.toContain('Use progress ID')
+    // The id comes from the progress link when the result has no trackerId.
+    written.length = 0
+    start.mockResolvedValueOnce({ links: startedOperation.links, status: '0' } as StoreAppOperationResult)
+    expect((await run(command, [...argv, '--no-wait'])).stdout).toContain(`sys_id=${C}`)
+    // Nothing to follow: no line.
+    written.length = 0
+    start.mockResolvedValueOnce({ status: '0' } as StoreAppOperationResult)
+    expect((await run(command, [...argv, '--no-wait'])).stdout).not.toContain('Follow it')
+  })
 })

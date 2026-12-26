@@ -39,11 +39,19 @@ const REMEDIATION: Record<string, string> = {
   working_set_not_applied: 'The preferences did not read back. Check nex update-set current before making any change.',
 }
 
+const SYS_ID = /^[a-f\d]{32}$/i
+
 export function projectWorkingSetError(error: WorkingSetError, action: string): WorkingSetFailure {
+  const remediation = [REMEDIATION[error.code] ?? 'Read the update set and preferences back before retrying.']
+  // Only nex update-set use can be told to take a Default: moving a capture into one, or completing one, cannot.
+  if (error.code === 'default_update_set' && action === 'use') {
+    const set = error.detail?.updateSet ?? ''
+    remediation.push(`To make this Default the working set anyway: nex update-set use ${SYS_ID.test(set) ? set : '<sys_id>'} --default-set`)
+  }
+
   // detail carries identifiers and counts only; core never puts names or payloads in it.
   return {action, code: error.code, ...(error.detail === undefined ? {} : {detail: error.detail}),
-    message: `Update set ${action} refused: ${error.code}.`, remediation: [REMEDIATION[error.code] ?? 'Read the update set and preferences back before retrying.'],
-    type: 'WorkingSetError'}
+    message: `Update set ${action} refused: ${error.code}.`, remediation, type: 'WorkingSetError'}
 }
 
 const clean = (text: string): string => text.replaceAll(/\p{Cc}/gu, ' ')
@@ -76,6 +84,16 @@ export class WorkingSetDisplayService {
   restored(result: RestoreWorkingSetResult): string[] {
     return [`Working set restored: ${pair(result.restored)}`,
       ...(result.fallback === 'application_default' ? ['The previous set had closed: the application\'s Default is current instead.'] : [])]
+  }
+
+  /**
+   * The notice for nex update-set current --set, one line for stderr. It names the command to run instead with
+   * the caller's own sys_id, and the one difference between the two: --set takes an application's Default set
+   * as it is, use takes one only with --default-set.
+   */
+  setDeprecated(set: string): string {
+    return `nex update-set current --set is deprecated: use nex update-set use ${SYS_ID.test(set) ? set : '<sys_id>'}`
+      + ' (add --default-set if the set is an application\'s Default).'
   }
 
   summary(set: UpdateSetSummary): UpdateSetSummary {

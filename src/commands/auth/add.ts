@@ -1,9 +1,11 @@
 import {Args, Errors, Flags} from '@oclif/core'
+import {type AliasInfo, listAliases} from '@sonisoft/sn-credstore'
 
 import {type CommandGuide} from '../../common/command-guide.js'
 import {credStoreFlag} from '../../common/cred-store-flag.js'
 import {CredentialStoreCommand} from '../../common/credential-store-cli.js'
 import {usageError} from '../../common/exit-codes.js'
+import {captureStoreCommand} from './backend.js'
 
 export default class AuthAdd extends CredentialStoreCommand {
   static args = {instance: Args.string({description: 'Instance name (dev12345 means https://dev12345.service-now.com) or an HTTPS origin with no path', ignoreStdin: true, required: true})}
@@ -14,10 +16,14 @@ export default class AuthAdd extends CredentialStoreCommand {
     'terminal, unless the instance asks for an MFA code.\n\n' +
     'Whatever is left out is asked for at a prompt: the type (oauth, or basic when --username or --password-stdin ' +
     'is given), the alias, the user name (admin) and the password. A password is never taken as an argument: ' +
-    'pipe it to --password-stdin. There is no --json output. Nothing is changed on the instance beyond signing in.'
+    'pipe it to --password-stdin. Nothing is changed on the instance beyond signing in.\n\n' +
+    '--json returns the saved alias as nex auth list shows it: its instance URL, type, and the user name or the ' +
+    'token expiry, never the password or a token. The prompts and the OAuth URL are written to stderr.'
+  static enableJsonFlag = true
   static examples = [
     {command: '<%= config.bin %> <%= command.id %> dev12345 --alias dev --type oauth', description: 'Sign in interactively with OAuth'},
     {command: '<%= config.bin %> <%= command.id %> dev12345 --alias dev --type basic --username admin --password-stdin < /run/secrets/sn-password', description: 'Read a basic-auth password from a protected file'},
+    {command: '<%= config.bin %> <%= command.id %> dev12345 --alias dev --type basic --username admin --password-stdin --json < /run/secrets/sn-password', description: 'The same, with the saved alias as one JSON document'},
   ]
   static flags = {
     ...credStoreFlag,
@@ -29,6 +35,7 @@ export default class AuthAdd extends CredentialStoreCommand {
   static guide: CommandGuide = {
     effect: 'read',
     keywords: ['login', 'sign in', 'credentials', 'oauth', 'basic auth', 'password', 'connect to an instance', 'alias'],
+    output: '{alias, isDefault, type, instanceUrl, username?, expiresAt?, expired?}: username for basic; expiresAt (UNIX seconds) and expired for oauth',
     seeAlso: ['auth list', 'auth use', 'auth doctor'],
     useFor: [
       'signing in to an instance for the first time',
@@ -43,7 +50,7 @@ export default class AuthAdd extends CredentialStoreCommand {
   }
   static summary = 'Sign in to an instance and save the credential under an alias, as the default.'
 
-  async run(): Promise<void> {
+  async run(): Promise<AliasInfo | undefined> {
     const usesPasswordStdin = this.argv.some(arg => arg === '--password-stdin' || arg.startsWith('--password-stdin='))
     const {args, flags} = await this.parse(AuthAdd).catch((error: unknown) => {
       if (!usesPasswordStdin) throw error
@@ -61,6 +68,20 @@ export default class AuthAdd extends CredentialStoreCommand {
     if (flags.username !== undefined) options.push(`--username=${flags.username}`)
     if (flags['password-stdin']) options.push('--password-stdin')
 
-    await this.runCredentialCommand('runAuthCli', options)
+    if (!this.jsonEnabled()) {
+      await this.runCredentialCommand('runAuthCli', options)
+      return
+    }
+
+    await captureStoreCommand(() => this.runCredentialCommand('runAuthCli', options))
+    // The document is read back from the store, where an alias carries no secret. An alias asked for at a
+    // prompt is not known here: the sign-in made it the default, and that is how it is found.
+    const {aliases} = await listAliases()
+    const saved = aliases.find(info => (flags.alias === undefined ? info.isDefault : info.alias === flags.alias))
+    if (!saved) {
+      this.error('The sign-in finished, but the store does not list the alias it saved.', {suggestions: ['Run "nex auth list" to see stored aliases.']})
+    }
+
+    return saved
   }
 }

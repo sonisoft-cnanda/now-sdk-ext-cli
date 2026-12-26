@@ -4,7 +4,8 @@ import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../../common/authenticated-command.js'
 import { type CommandGuide } from '../../../common/command-guide.js'
-import { resolveActivity, resolveDraftVersion } from '../../../common/workflow-args.js'
+import { usageError } from '../../../common/exit-codes.js'
+import { requireDraftRef, resolveActivity, resolveDraftVersion } from '../../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../../services/workflow-display.service.js'
 
 export class TransitionRemove extends AuthenticatedCommand<typeof TransitionRemove> {
@@ -56,6 +57,20 @@ static flags = {
   }
   static summary = 'Remove a transition from your checked-out legacy workflow draft, by sys_id or by its ends.'
 
+  /** A transition is named by its sys_id, or by its two ends on a named draft. */
+  protected checkInput(): void {
+    const { flags } = this
+    if (flags.transition) return
+    if (!flags.from || !flags.to) {
+      throw usageError('Name the transition: pass --transition <sys_id>, or both --from and --to.', [
+        `${this.config.bin} workflow transition remove --workflow <workflow> --from <activity> --to <activity>`,
+        `The transitions and their sys_ids: ${this.config.bin} workflow show <workflow>`,
+      ])
+    }
+
+    requireDraftRef(flags.workflow, flags.version)
+  }
+
   async run(): Promise<void> {
     const { flags } = await this.parse(TransitionRemove)
     const json = flags.json ?? false
@@ -76,7 +91,7 @@ static flags = {
     wm: WorkflowManager,
     flags: { exit?: string; from?: string; to?: string; version?: string; workflow?: string },
   ): Promise<string> {
-    if (!flags.from || !flags.to) throw new Error('Specify --transition, or both --from and --to.')
+    if (!flags.from || !flags.to) throw usageError('Name the transition: pass --transition <sys_id>, or both --from and --to.')
     const version = await resolveDraftVersion(wm, flags.workflow, flags.version)
     const from = await resolveActivity(wm, version, flags.from)
     const to = await resolveActivity(wm, version, flags.to)

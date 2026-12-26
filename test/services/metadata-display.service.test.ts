@@ -1,7 +1,7 @@
 import {describe, expect, it} from '@jest/globals'
 import {MetadataScopeError, MetadataVerificationError} from '@sonisoft/now-sdk-ext-core'
 
-import {MetadataDisplayService, projectMetadataError} from '../../src/services/metadata-display.service.js'
+import {isUsageFailure, MetadataDisplayService, MetadataInputError, projectMetadataError} from '../../src/services/metadata-display.service.js'
 
 const ID = 'a'.repeat(32)
 const context = {action: 'insert', table: 'sys_script_include'}
@@ -258,5 +258,85 @@ describe('metadata output for applications we do not own', () => {
     const failure = projectMetadataError(new MetadataScopeError(code, {table: 'task', field: 'approval', records: 3}), {action: 'choice set'})
     expect(failure.remediation[0]).toContain(text)
     expect(failure).toMatchObject({code, writeAttempted: false})
+  })
+
+  // Core counts sys_choice rows for the table and column: {table, field, records}.
+  it.each([[1, 'has 1 choice of its own'], [2, 'has 2 choices of its own']])('says how many choices a column has (%i), why they matter and the two ways on', (records, counted) => {
+    const failure = projectMetadataError(new MetadataScopeError('column_has_choices', {table: 'incident', field: 'u_root_cause', records}), {action: 'column remove'})
+    expect(failure).toMatchObject({code: 'column_has_choices', detail: {field: 'u_root_cause', records, table: 'incident'}, writeAttempted: false})
+    const [remedy] = failure.remediation
+    expect(remedy).toContain(counted)
+    expect(remedy).toContain('The platform leaves them behind when it deletes the column')
+    expect(remedy).toContain('once the column is gone they cannot be removed with nex')
+    expect(remedy).toContain('nex metadata choice get incident u_root_cause --language <language>')
+    expect(remedy).toContain('nex metadata choice remove --table incident --column u_root_cause --value <value>')
+    expect(remedy).toContain('--acknowledge-orphan-choices')
+    expect(remedy).not.toMatch(/\{(count|table|column)\}/)
+  })
+
+  it('matches the advice for what a removal left behind to what was left', () => {
+    const display = new MetadataDisplayService()
+    const left = (leftovers: object) => display.columnRemoveSuccess(display.columnRemoveResult({table: 'incident', column: 'u_root_cause', sysId: ID,
+      scope: {sysId: 'global', scope: 'global'}, records: 0, createdInThisSet: false, deleted: {labels: ['l'], clientScripts: [], uiPolicyActions: []},
+      captures: ['sys_dictionary_incident_u_root_cause'], leftovers: {choices: 0, formElements: [], listElements: [], ...leftovers}, capture, messages: []}))
+      .find(line => line.startsWith('Left behind by the platform'))!
+    // Seen on a real instance: one choice and its choice set, and nothing in a layout.
+    const choices = left({choices: 1, choiceSet: ID})
+    expect(choices).toContain(`1 choice(s) and choice set ${ID}.`)
+    expect(choices).toContain('can now only be removed in the platform\'s own UI')
+    expect(choices).not.toContain('layout')
+    const elements = left({formElements: [{sysId: ID, section: ID}]})
+    expect(elements).toContain('Take the form and list elements out of their layouts (nex metadata layout get|set, list-layout get|set')
+    expect(elements).not.toContain('own UI')
+    const both = left({choices: 2, listElements: [{sysId: ID, list: ID}]})
+    expect(both).toContain('out of their layouts')
+    expect(both).toContain('can now only be removed in the platform\'s own UI')
+  })
+
+  it('names no skill in the removal output: nex installs none', () => {
+    const display = new MetadataDisplayService()
+    const text = display.columnRemoveSuccess(display.columnRemoveResult({table: 'incident', column: 'u_root_cause', sysId: ID,
+      scope: {sysId: 'global', scope: 'global'}, records: 0, createdInThisSet: false, deleted: {labels: [], clientScripts: [], uiPolicyActions: []},
+      captures: [], leftovers: {choices: 0, formElements: [], listElements: []}, capture, messages: []})).join('\n')
+    expect(text).not.toMatch(/skill/i)
+    expect(text).toContain('keeping any DELETE of a label or dependent that shipped earlier (nex update-set move --target <Default sys_id> --records <capture sys_ids>)')
+  })
+
+  it('says column remove looks only at the table named; the choice commands look at the tables it extends too', () => {
+    const error = new MetadataScopeError('column_not_found', {table: 'incident', field: 'approval'})
+    const [removal] = projectMetadataError(error, {action: 'column remove'}).remediation
+    expect(removal).toContain('--table itself defines no column of that name')
+    expect(removal).toContain('A column the table inherits is defined on a table it extends: name that table')
+    expect(removal).not.toContain('the tables it extends have no column')
+    expect(projectMetadataError(error, {action: 'choice remove'}).remediation[0]).toContain('The table and the tables it extends have no column of that name')
+  })
+
+  it('says a section that does not exist was not found, not that it belongs to another application', () => {
+    // FormLayoutWriter.getFormLayout throws scope_mismatch, with no detail, when no sys_ui_section has the sys_id.
+    const failure = projectMetadataError(new MetadataScopeError('scope_mismatch'), {action: 'layout get', sysId: ID, table: 'sys_ui_section'})
+    expect(failure.message).toBe('Metadata read refused: scope_mismatch.')
+    expect(failure.remediation[0]).toContain('No form section (sys_ui_section) has that sys_id')
+    expect(failure.remediation[0]).toContain('nex metadata layout get --table <table>')
+    expect(failure.remediation[0]).not.toContain('another application')
+    expect(projectMetadataError(new MetadataScopeError('scope_mismatch'), {action: 'layout set'}).remediation[0]).toContain('belongs to another application')
+  })
+
+  it.each([
+    [new MetadataInputError('--confirm must name the table and column being removed, as <table>.<column>.'), true],
+    // Core raises invalid_input for a bad value and also after reading the instance (an update set that is not
+    // there, a view it does not have). The code does not say which, so from core it is a failed operation.
+    [new MetadataScopeError('invalid_input'), false],
+    [new MetadataScopeError('invalid_input', {field: 'label'}), false],
+    [new MetadataScopeError('confirmation_required', {table: 'incident', field: 'u_x'}), true],
+    [new MetadataScopeError('scope_required'), true],
+    // The update set exists: its state or its application on the instance refuses the write.
+    [new MetadataScopeError('invalid_input', {updateSetState: 'complete', updateSetApplication: 'global'}), false],
+    [new MetadataScopeError('column_has_choices', {records: 2}), false],
+    [new MetadataScopeError('column_not_found'), false],
+    [new MetadataScopeError('scope_mismatch'), false],
+    [new MetadataScopeError('store_scope'), false],
+    [new Error('socket hang up'), false],
+  ] as const)('tells a command line that cannot work from a refusal that depends on the instance (%#)', (error, usage) => {
+    expect(isUsageFailure(projectMetadataError(error, {action: 'column remove'}))).toBe(usage)
   })
 })

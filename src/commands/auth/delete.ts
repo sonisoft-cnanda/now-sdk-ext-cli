@@ -14,10 +14,12 @@ export class AuthDelete extends CredentialStoreCommand {
     'There is no prompt and no undo: sign in again with nex auth add to get an alias back. Removing every alias ' +
     'takes --all together with --confirm; --all with an alias is refused, because it is not clear which was meant. ' +
     'An alias that is not stored fails. The instance is not contacted, so the password or OAuth token the alias ' +
-    'held is not revoked there. There is no --json output.'
+    'held is not revoked there. --json says what was removed: the alias, or all of them.'
+  static enableJsonFlag = true
   static examples = [
     {command: '<%= config.bin %> <%= command.id %> dev', description: 'Remove one alias'},
     {command: '<%= config.bin %> <%= command.id %> --all --confirm', description: 'Remove every stored credential'},
+    {command: '<%= config.bin %> <%= command.id %> dev --json', description: 'Remove one alias and print what was removed as JSON'},
   ]
   static flags = {
     ...credStoreFlag,
@@ -27,6 +29,7 @@ export class AuthDelete extends CredentialStoreCommand {
   static guide: CommandGuide = {
     effect: 'local',
     keywords: ['logout', 'sign out', 'forget instance', 'remove credentials', 'alias'],
+    output: '{all, alias?}: alias is the one removed; with --all, all is true and there is no alias',
     seeAlso: ['auth list', 'auth add'],
     useFor: [
       'removing an instance you no longer use',
@@ -40,7 +43,7 @@ export class AuthDelete extends CredentialStoreCommand {
   }
   static summary = 'Remove one stored credential alias, or every alias with --all.'
 
-  async run(): Promise<void> {
+  async run(): Promise<{alias?: string; all: boolean}> {
     const {args, flags} = await this.parse(AuthDelete)
 
     // --all used to win over an alias given with it: `nex auth delete dev --all` removed every credential, with
@@ -66,7 +69,7 @@ export class AuthDelete extends CredentialStoreCommand {
     if (flags.all) {
       await deleteAllAliases()
       this.log('Removed all stored credentials.')
-      return
+      return {all: true}
     }
 
     if (!args.alias) {
@@ -78,5 +81,6 @@ export class AuthDelete extends CredentialStoreCommand {
     }
 
     this.log(`Removed "${args.alias}".`)
+    return {alias: args.alias, all: false}
   }
 }

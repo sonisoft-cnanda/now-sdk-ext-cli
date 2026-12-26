@@ -57,6 +57,16 @@ export function repairOutcome(result: StoreAppRepairResult): StoreAppRepairOutco
 const appLine = (app: StoreAppRepairTarget): string =>
   `${clean(app.name)} (${clean(app.scope)}) ${clean(app.version)}${app.customizationVersion ? `, customization ${clean(app.customizationVersion)}` : ''}`
 
+/**
+ * The tracker of a started install, update or repair, from core's result, whichever spelling it came in:
+ * trackerId, tracker_id, or the id of the progress link. Undefined when there is none, or it is not an id.
+ */
+export function trackerOf(result: unknown): string | undefined {
+  const value = result as undefined | {links?: {progress?: {id?: unknown}}; tracker_id?: unknown; trackerId?: unknown;}
+  const id = [value?.trackerId, value?.tracker_id, value?.links?.progress?.id].find(candidate => typeof candidate === 'string' && candidate !== '')
+  return typeof id === 'string' && /^[\w-]{1,64}$/.test(id) ? id : undefined
+}
+
 export class StoreAppRepairDisplayService {
   clean(text: string | undefined): string {
     return clean(text)

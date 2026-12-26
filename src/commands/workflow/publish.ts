@@ -4,8 +4,11 @@ import { WorkflowManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
-import { resolveDraftVersion } from '../../common/workflow-args.js'
+import { type DraftNames, requireDraftRef, resolveDraftVersion } from '../../common/workflow-args.js'
 import { WorkflowDisplayService } from '../../services/workflow-display.service.js'
+
+/** This command's own names for the two ways to name the draft. */
+const NAMES: DraftNames = { version: '--version-id <draft version sys_id>', workflow: '--workflow <name or sys_id>' }
 
 export class Publish extends AuthenticatedCommand<typeof Publish> {
 
@@ -72,6 +75,10 @@ static flags = {
   }
   static summary = 'Publish your checked-out draft of a legacy workflow, after validating it.'
 
+  protected checkInput(): void {
+    requireDraftRef(this.flags.workflow, this.flags['version-id'], NAMES)
+  }
+
   async run(): Promise<void> {
     const { flags } = await this.parse(Publish)
     const json = flags.json ?? false
@@ -94,7 +101,7 @@ static flags = {
         return
       }
 
-      const versionId = await resolveDraftVersion(workflowMgr, flags.workflow, flags['version-id'])
+      const versionId = await resolveDraftVersion(workflowMgr, flags.workflow, flags['version-id'], NAMES)
       if (!json) this.log(`Publishing workflow version ${versionId}...`)
       const result = await workflowMgr.publish(versionId, { allowWarnings: flags['allow-warnings'] })
       for (const line of displayService.formatPublish(result, json)) {

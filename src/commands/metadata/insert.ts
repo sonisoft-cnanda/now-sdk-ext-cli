@@ -1,5 +1,6 @@
 import {type CommandGuide} from '../../common/command-guide.js'
-import {MetadataCommand, metadataFlags, metadataWriteFlags} from '../../common/metadata-command.js'
+import {identifier, MetadataCommand, metadataFlags, type MetadataFlags, metadataWriteFlags, scopeOptions, validateInitialQuery} from '../../common/metadata-command.js'
+import {inputAsUsage, MetadataInputError, NAME} from '../../services/metadata-display.service.js'
 
 export default class MetadataInsert extends MetadataCommand<typeof MetadataInsert> {
   static description = `Inserts one record of a table that extends sys_metadata (a script include, a business rule, a UI action and so on) by submitting its form, then reads it back and verifies its application scope and its update set capture. A plain insert, as nex batch create makes, verifies neither.
@@ -29,4 +30,22 @@ Some tables are refused: sys_dictionary (use nex metadata column add), sys_secur
   }
   static summary = 'Create an application file (script include, business rule) and verify its capture.'
   protected metadataAction = 'insert' as const
+
+  /**
+   * What can be checked without opening a file, before a credential is looked for: the names, the application,
+   * the initial query, and that there is something to write. The JSON of --fields and --variables is checked in run().
+   */
+  protected checkInput(): void {
+    const flags = this.flags as MetadataFlags
+    inputAsUsage(this, () => {
+      identifier(flags, 'table', NAME, true)
+      scopeOptions(flags)
+      validateInitialQuery(flags['initial-query'])
+      const variables = flags.variables !== undefined || flags['variables-file'] !== undefined
+      if (identifier(flags, 'variable-field', NAME) && !variables) throw new MetadataInputError('--variable-field requires variables.')
+      if (flags.fields === undefined && flags['fields-file'] === undefined && !variables && !flags['initial-query']) {
+        throw new MetadataInputError('Supply fields, variables, or an initial query for the write.')
+      }
+    })
+  }
 }
