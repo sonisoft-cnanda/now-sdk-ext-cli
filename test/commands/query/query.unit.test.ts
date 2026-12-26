@@ -448,6 +448,8 @@ describe('help examples and hints', () => {
   ] as Array<[string, Runnable & { examples: Array<{ command: string; description: string }> }]>)('every example of nex %s is accepted and runs', async (_name, command) => {
     expect(command.examples.length).toBeGreaterThanOrEqual(2)
     expect(command.examples.length).toBeLessThanOrEqual(4)
+    // A normal counted response for the --all example. Missing totals are tested separately.
+    get.mockResolvedValue({ bodyObject: { result: [incident] }, config: {}, data: { result: [incident] }, headers: { 'x-total-count': '1' }, status: 200, statusText: 'OK' })
     // In a directory of its own: an example with --output writes a file.
     const home = process.cwd()
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'nex-query-examples-'))
