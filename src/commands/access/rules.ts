@@ -4,13 +4,13 @@ import {type FieldAccessRule, FieldAccessRules, type FieldAccessRulesResult} fro
 import {AccessCommand} from '../../common/access-command.js'
 import {clean} from '../../common/record-command.js'
 
-const USES = {inactive: 'inactive', not_used: 'not used', unclear: 'UNCLEAR', used: 'USED'} as const  
+const USES = {inactive: 'inactive', not_used: 'not used', unclear: 'UNCLEAR', used: 'USED'} as const
 
 export default class AccessRules extends AccessCommand<typeof AccessRules> {
   // In the order they are given on the command line.
   static args = {
     table: Args.string({description: 'The table.', required: true}),
-    field: Args.string({description: 'The field.', required: true}), // eslint-disable-line perfectionist/sort-objects
+    field: Args.string({description: 'The field, if not included as table.field.'}), // eslint-disable-line perfectionist/sort-objects
   }
   static description = `List every access control rule that could guard a field, and which of them the instance uses. Read-only.
 
@@ -23,11 +23,16 @@ counts, for the table and for the field separately. For an answer about a user, 
   }
 
   public async run(): Promise<FieldAccessRulesResult> {
-    const all = await new FieldAccessRules(this.instance).forField(this.args.table, this.args.field); const {operation, used} = this.flags
+    const [table, field, extra] = this.args.field === undefined ? this.args.table.split('.') : [this.args.table, this.args.field]
+    if (!table || !field || extra !== undefined) this.error('Supply table.field.', {exit: 2})
+    const all = await new FieldAccessRules(this.instance).forField(table, field)
+    const {operation, used} = this.flags
     const operations = all.operations.filter(entry => !operation || entry.operation === operation).map(entry => ({...entry, rules: entry.rules.filter(rule => !used || rule.use === 'used' || rule.use === 'unclear')}))
     this.print(`${all.table}.${all.field} (${clean(all.type)}, defined on ${all.definedOn})`)
     for (const entry of operations) this.print(`${entry.operation}:${entry.hidden > 0 ? `  (${entry.hidden} more that you may not read)` : ''}`, ...entry.rules.map(rule => `  ${ruleLine(rule)}`))
-    this.print(...all.notes.map(note => `Note: ${note}`))
+    this.print(...all.notes.map(note => `Note: ${clean(note)}`),
+      `nex access check USER ${table} --record SYS_ID --field ${field}`,
+      `nex access run USER ${table} --record SYS_ID --field ${field}`)
     return {...all, operations}
   }
 }

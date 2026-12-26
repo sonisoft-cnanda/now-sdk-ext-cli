@@ -21,18 +21,27 @@ says why a record is missing.`
   static flags = {
     fields: Flags.string({char: 'f', description: 'Comma-separated fields.'}),
     limit: limitFlag(1000),
-    query: Flags.string({char: 'q', description: 'Encoded query.'}),
+    query: Flags.string({char: 'q', description: 'Literal field=value filters separated by ^. No scripts.'}),
   }
 
   public async run(): Promise<{records: Row[]; user: string}> {
     if (!/^[a-z][a-z0-9_]*$/i.test(this.args.table)) this.error('The table must be a table name. Nothing was sent.', {exit: 2})
     const {fields, limit, query} = this.flags
+    if (this.flags.elevate) this.error('Cannot combine read-as with --elevate.', {exit: 2})
+    if (fields !== undefined && !fields.split(',').every(name => /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/i.test(name))) {
+      this.error('--fields must contain comma-separated field names.', {exit: 2})
+    }
+
+    if (query !== undefined && (/[\p{Cc}:%&]/u.test(query) || !query.split('^').every(term => /^[a-z][a-z0-9_.]*=[^=]*$/.test(term)))) {
+      this.error('--query accepts only literal field=value terms separated by ^, without scripts.', {exit: 2})
+    }
+
     const result = await this.asUser(() => new UserImpersonation(this.instance).withImpersonation(this.args.user, async (as, user) => {
-      const {bodyObject} = await new TableAPIRequest(as).get<{result?: Row[]}>(this.args.table, {...(fields ? {sysparm_fields: fields} : {}), ...(query ? {sysparm_query: query} : {}), sysparm_exclude_reference_link: 'true', sysparm_limit: limit})  
+      const {bodyObject} = await new TableAPIRequest(as).get<{result?: Row[]}>(this.args.table, {...(fields ? {sysparm_fields: fields} : {}), ...(query ? {sysparm_query: query} : {}), sysparm_exclude_reference_link: 'true', sysparm_limit: limit})
       if (!Array.isArray(bodyObject?.result)) throw new Error('The instance gave no list of records.')
       return {records: bodyObject.result, user: user.userName}
     }))
-    this.print(...result.records.map(record => Object.entries(record).map(([field, value]) => `${field}=${clean(typeof value === 'object' ? JSON.stringify(value) : value)}`).join('  ')), `${result.records.length} record(s) as ${clean(result.user)}.`)
+    this.print(...result.records.map(record => Object.entries(record).map(([field, value]) => `${clean(field)}=${clean(typeof value === 'object' ? JSON.stringify(value) : value)}`).join('  ')), `${result.records.length} record(s) as ${clean(result.user)}.`)
     return result
   }
 }

@@ -2,6 +2,7 @@ import {RoleGrants, RoleInspector, type SignInState, type UnlockResult} from '@s
 
 import {AccessCommand, userArg} from '../../common/access-command.js'
 import {clean, yesFlag} from '../../common/record-command.js'
+import {rerun} from '../../services/access-display.service.js'
 
 export default class AccessUnlock extends AccessCommand<typeof AccessUnlock> {
   static args = {user: userArg}
@@ -19,7 +20,7 @@ A password change that is due stays due. Without --yes only says whether the use
     }
 
     const state = await new RoleInspector(this.instance).signInState(this.args.user); const locked = state.findings.some(finding => finding.fact === 'locked_out')
-    this.print(`${clean(state.user.userName)} is ${locked ? '' : 'not '}locked out. Nothing was changed.${locked ? ' Add --yes to unlock.' : ''}`)
+    this.print(`${clean(state.user.userName)} is ${locked ? '' : 'not '}locked out. Nothing was changed.${locked ? ` To unlock: ${rerun('unlock', this.argv)}` : ''}`)
     return state
   }
 }

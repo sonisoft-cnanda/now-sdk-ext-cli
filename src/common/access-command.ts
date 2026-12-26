@@ -1,9 +1,10 @@
 import type {Command} from '@oclif/core'
-import type {EvaluatedAcl, OperationAccess, RoleChangePlan, RoleChangeResult} from '@sonisoft/now-sdk-ext-core'
+import type {RoleChangePlan, RoleChangeResult} from '@sonisoft/now-sdk-ext-core'
 
 import {Args, Errors} from '@oclif/core'
 import {flushLogs, ImpersonationError, isAccessAnalyzerError, RoleGrantError, RoleGrants} from '@sonisoft/now-sdk-ext-core'
 
+import {analyzerHelp, planLines, rerun} from '../services/access-display.service.js'
 import {clean, RecordCommand} from './record-command.js'
 import {cancelOnInterrupt} from './script-run.js'
 
@@ -14,7 +15,14 @@ export abstract class AccessCommand<T extends typeof Command> extends RecordComm
   /** Run something that acts as another user. Ctrl-C waits until that session has been ended; a second one does not. */
   protected asUser<R>(operation: () => Promise<R>): Promise<R> {
     return cancelOnInterrupt(line => this.note(line), async signal => {
-      const result = await operation()
+      let result: R
+      try {
+        result = await operation()
+      } catch (error) {
+        if (signal.aborted) throw new Errors.CLIError('Interrupted. Check the session and any requested save before retrying.', {exit: 130})
+        throw error
+      }
+
       if (signal.aborted) throw new Errors.CLIError('Interrupted. The impersonated session has been ended.', {exit: 130})
       return result
     }, 'ending the impersonated session first')
@@ -23,18 +31,29 @@ export abstract class AccessCommand<T extends typeof Command> extends RecordComm
   protected async catch(error: Error & {exitCode?: number}): Promise<void> {
     const code = isAccessAnalyzerError(error) ? error.reason : error instanceof RoleGrantError ? error.reason : error instanceof ImpersonationError ? error.code : undefined
     if (code === undefined) return super.catch(error)
+    if (code === 'analyzer_unavailable') {
+      const url = (this.instance.credential as undefined | {instanceUrl?: string})?.instanceUrl
+      for (const line of analyzerHelp(url, {...this.args, ...this.flags})) this.note(line)
+    }
+
     await flushLogs()
     return super.catch(new Errors.CLIError(error.message, {code, exit: 1}))
   }
 
   /** Show a role change, and make it with --yes. */
-  protected async roleChange(action: 'grant' | 'revoke', role: string, flags: {group?: string[]; 'in-role'?: string[]; 'update-set'?: string; user?: string[]; yes: boolean}): Promise<RoleChangePlan | RoleChangeResult> {
+  protected async roleChange(action: 'grant' | 'revoke', role: string, flags: {'expect-count'?: number; group?: string[]; 'in-role'?: string[]; 'update-set'?: string; user?: string[]; yes: boolean}): Promise<RoleChangePlan | RoleChangeResult> {
+    const expected = flags['expect-count']
+    if (action === 'revoke' && flags.yes && expected === undefined) this.error('Revoke requires --expect-count with --yes. Preview first.', {exit: 2})
     const kind = flags.user ? 'user' : flags.group ? 'group' : 'role'
     const grants = new RoleGrants(this.instance); const plan = await grants.plan({action, kind, recipients: (flags.user ?? flags.group ?? flags['in-role'])!, role})
     this.print(...planLines(plan))
     for (const warning of plan.warnings) this.note(`Note: ${clean(warning)}`)
+    if (expected !== undefined && expected !== plan.changes.length) {
+      this.error(`Expected ${expected} direct revocation(s), found ${plan.changes.length}. Nothing was changed. Preview again.`, {exit: 1})
+    }
+
     if (plan.changes.length === 0 || !flags.yes) {
-      this.print(plan.changes.length === 0 ? 'There is nothing to change.' : `Nothing was changed. Add --yes to ${action}.`)
+      this.print(plan.changes.length === 0 ? 'There is nothing to change.' : `Nothing was changed. To apply: ${rerun(action, this.argv, plan.changes.length)}`)
       return plan
     }
 
@@ -45,23 +64,3 @@ export abstract class AccessCommand<T extends typeof Command> extends RecordComm
     return result
   }
 }
-
-const REASONS = {already_granted: 'has it already', inherited_only: 'has it only through a group or another role', not_granted: 'does not have it'} as const  
-
-function planLines({action, changes, kind, reaches, role, skipped}: RoleChangePlan): string[] {
-  return [
-    `${action === 'grant' ? 'Grant' : 'Revoke'} ${clean(role.name)} (${role.sysId})`,
-    ...changes.map(entry => `  ${action === 'grant' ? 'to' : 'from'} ${kind} ${clean(entry.name)} (${entry.sysId})`),
-    ...skipped.map(entry => `  not ${kind} ${clean(entry.name)}: ${REASONS[entry.reason]}`),
-    ...(kind === 'user' || changes.length === 0 ? [] : [`It reaches ${reaches ?? 'an unknown number of'} active user(s).`]),
-  ]
-}
-
-const DECISIONS = {allowed: 'allowed', depends_on_record: 'depends on the record', not_evaluated: 'NOT EVALUATED', refused: 'REFUSED'} as const  
-const needs = (acl: EvaluatedAcl): string => `${acl.sysId}  ${acl.roles.length > 0 ? `roles ${acl.roles.map(role => clean(role)).join(', ')}` : 'no roles'}; failed: ${acl.failedChecks.join(', ') || '-'}`
-
-/** Each operation, and for a refusal which rules have to pass. */
-export const operationLines = (operations: OperationAccess[]): string[] => operations.flatMap(({blocks, decision, operation}) => [
-  `${operation}: ${DECISIONS[decision]}`,
-  ...blocks.flatMap(block => [`  ${clean(block.path)}: ${block.reason === 'deny_unless' ? 'every one of these rules has to pass' : 'one of these rules has to pass'}`, ...block.acls.map(acl => `    ${needs(acl)}`)]),
-])

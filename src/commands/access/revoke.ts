@@ -14,10 +14,11 @@ A role in a role is captured in your current update set; users and groups are da
 exits 1 when one failed.`
   static examples = [
     '<%= config.bin %> <%= command.id %> itil --user abel.tuter --user beth.anglin --auth dev',
-    '<%= config.bin %> <%= command.id %> itil --group "Service Desk" --yes --auth dev',
-    '<%= config.bin %> <%= command.id %> catalog --in-role itil --yes --auth dev',
+    '<%= config.bin %> <%= command.id %> itil --group "Service Desk" --yes --expect-count 1 --auth dev',
+    '<%= config.bin %> <%= command.id %> catalog --in-role itil --yes --expect-count 1 --auth dev',
   ]
   static flags = {
+    'expect-count': Flags.integer({dependsOn: ['yes'], description: 'Required with --yes: number of direct changes in the preview, excluding skipped recipients.', max: 100, min: 1}),
     group: Flags.string({char: 'g', description: 'Name or sys_id of a group. Repeat for more.', multiple: true}),
     'in-role': Flags.string({description: 'Take it out of this role. Repeat for more.', multiple: true}),
     'update-set': Flags.string({dependsOn: ['in-role'], description: 'sys_id of the in progress update set for --in-role. Default: the current one.'}),

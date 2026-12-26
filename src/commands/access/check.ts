@@ -1,16 +1,14 @@
 import {Args, Flags} from '@oclif/core'
 import {AccessAnalyzer, type AccessOperation, type AccessReport} from '@sonisoft/now-sdk-ext-core'
 
-import {AccessCommand, operationLines, userArg} from '../../common/access-command.js'
-import {clean} from '../../common/record-command.js'
-
-const READS = {not_checked: 'NOT CHECKED', not_returned: 'did not come back', refused: 'was refused', returned: 'came back'} as const  
+import {AccessCommand, userArg} from '../../common/access-command.js'
+import {reportLines} from '../../services/access-display.service.js'
 
 export default class AccessCheck extends AccessCommand<typeof AccessCheck> {
   // In the order they are given on the command line.
   static args = {
-    user: userArg,
-    table: Args.string({description: "The table; for a record, the record's own class.", required: true}), // eslint-disable-line perfectionist/sort-objects
+    user: Args.string({description: userArg.description}),
+    table: Args.string({description: "The table; for a record, the record's own class."}), // eslint-disable-line perfectionist/sort-objects
   }
   static description = `Explain what a user may do with a table, a record or a field, and which rules stop them.
 
@@ -26,25 +24,40 @@ Exits 1 when a question could not be answered.`
   ]
   static flags = {
     field: Flags.string({char: 'f', dependsOn: ['sys-id'], description: 'Check this field of the record.'}),
-    operation: Flags.string({char: 'o', description: 'Only this operation. Repeat for more.', multiple: true, options: ['create', 'read', 'write', 'delete']}),
+    operation: Flags.string({aliases: ['operations'], char: 'o', delimiter: ',', description: 'Only this operation. Repeat for more.', multiple: true, options: ['create', 'read', 'write', 'delete']}),
     read: Flags.boolean({allowNo: true, default: true, description: 'Also read the record as the user.'}),
     save: Flags.boolean({description: 'Save the analysis on the instance; see nex access analyses.'}),
-    'sys-id': Flags.string({char: 's', description: 'sys_id of the record.'}),
+    'sys-id': Flags.string({aliases: ['record'], char: 's', description: 'sys_id of the record.'}),
+    table: Flags.string({description: 'Table instead of positional arguments.'}),
+    user: Flags.string({description: 'User instead of positional arguments.'}),
     'with-role': Flags.string({description: 'Also say what this role allows by itself.'}),
   }
 
   public async run(): Promise<AccessReport> {
     const {field, operation, read, save, 'sys-id': record, 'with-role': withRole} = this.flags
+    const user = this.flags.user ?? this.args.user
+    const table = this.flags.table ?? this.args.table
+    if (!user || !table || (this.flags.user && this.args.user) || (this.flags.table && this.args.table)) {
+      this.error('Provide USER TABLE or --user USER --table TABLE, not both.', {exit: 2})
+    }
+
+    if (this.flags.elevate && read && record) this.error('Use --no-read to check a record with --elevate.', {exit: 2})
     if (record !== undefined) this.requireSysId(record)
-    const report = await this.asUser(() => new AccessAnalyzer(this.instance).checkAccess({field, operations: operation as AccessOperation[] | undefined, readAsUser: read, record, save, table: this.args.table, user: this.args.user, withRole}))
-    this.print(
-      `${clean(report.user.userName)} on ${report.table}${report.field ? `.${report.field}` : ''}${report.record ? ` ${report.record}` : ''}`, ...operationLines(report.operations),
-      ...(report.readAsUser && read ? [`Read as the user: the record ${READS[report.readAsUser.result]}${report.readAsUser.fieldReturned === false ? ', without the field' : ''}${report.readAsUser.reason ? ` (${clean(report.readAsUser.reason)})` : ''}`] : []),
-      ...(report.queryRules.some(rule => rule.ran) ? ['Business rules that filter rows and ran for the user:', ...report.queryRules.filter(rule => rule.ran).map(rule => `  ${rule.sysId}  ${clean(rule.name)} (${clean(rule.table)})`)] : []),
-      ...(report.role ? [`Role ${clean(report.role.name)} by itself (${report.role.heldByUser ? 'the user has it' : 'the user does not have it'}):`, ...operationLines(report.role.operations).map(line => `  ${line}`)] : []),
-      ...report.notes.map(note => `Note: ${clean(note)}`), ...(report.savedAs ? [`Saved as ${report.savedAs}`] : []),
-    )
-    if (report.operations.some(entry => entry.decision === 'not_evaluated') || (read && report.readAsUser?.result === 'not_checked')) process.exitCode = 1
+    const report = await this.asUser(() => new AccessAnalyzer(this.instance).checkAccess({field, operations: operation as AccessOperation[] | undefined, readAsUser: read, record, save, table, user, withRole}))
+    this.print(...reportLines(report, read))
+    if (this.incomplete(report)) {
+      this.print('Incomplete access check. Review the operations, read result and notes.')
+      process.exitCode = 1
+    }
+
     return report
+  }
+
+  private incomplete(report: AccessReport): boolean {
+    const {field, operation, read, save, 'sys-id': record, 'with-role': withRole} = this.flags
+    const wanted = operation ?? (field ? ['read', 'write'] : record ? ['read', 'write', 'delete'] : ['create', 'read', 'write', 'delete'])
+    const incomplete = (entries: AccessReport['operations']) => wanted.some(name => !entries.some(entry => entry.operation === name && entry.decision !== 'not_evaluated'))
+    return incomplete(report.operations) || Boolean(withRole && (!report.role || incomplete(report.role.operations))) ||
+      Boolean(record && read && (!report.readAsUser || report.readAsUser.result === 'not_checked')) || report.queryRulesTruncated || Boolean(save && !report.savedAs)
   }
 }

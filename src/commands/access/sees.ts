@@ -1,13 +1,12 @@
 import {Flags} from '@oclif/core'
-import {type CatalogItemVisibility, type CriteriaMatch, type KnowledgeVisibility, VisibilityCheck} from '@sonisoft/now-sdk-ext-core'
+import {type CatalogItemVisibility, type KnowledgeVisibility, VisibilityCheck} from '@sonisoft/now-sdk-ext-core'
 
 import {AccessCommand, userArg} from '../../common/access-command.js'
 import {clean} from '../../common/record-command.js'
-
-const list = (title: string, criteria: CriteriaMatch[]): string[] =>
-  criteria.length === 0 ? [] : [`${title}:`, ...criteria.map(entry => `  ${entry.matches === null ? 'FAILED ' : entry.matches ? 'met    ' : 'not met'}  ${clean(entry.name)} (${entry.sysId})`)]
+import {itemLines, list} from '../../services/access-display.service.js'
 
 export default class AccessSees extends AccessCommand<typeof AccessSees> {
+  static aliases = ['access:criteria']
   static args = {user: userArg}
   static description = `Say whether a user sees a catalog item, an article or a knowledge base, and which user criteria decide.
 
@@ -19,14 +18,14 @@ The instance's own checks give the answer. Changes nothing.`
   static flags = {
     article: Flags.string({description: 'Number or sys_id of a knowledge article.', exactlyOne: ['article', 'item', 'knowledge-base']}),
     item: Flags.string({description: 'Name or sys_id of a catalog item.'}),
-    'knowledge-base': Flags.string({description: 'Title or sys_id of a knowledge base.'}),
+    'knowledge-base': Flags.string({aliases: ['kb'], description: 'Title or sys_id of a knowledge base.'}),
   }
 
   public async run(): Promise<CatalogItemVisibility | KnowledgeVisibility> {
     const check = new VisibilityCheck(this.instance); const {article, item, 'knowledge-base': knowledgeBase} = this.flags; const {user} = this.args
     if (item !== undefined) {
       const result = await check.catalogItem(item, user)
-      this.print(`${clean(result.user.userName)} ${result.visible ? 'sees' : 'does NOT see'} ${clean(result.item.name)}`, ...list('Available for', result.availableFor), ...list('Not available for', result.notAvailableFor), ...result.notes.map(note => `Note: ${clean(note)}`))
+      this.print(...itemLines(result))
       return result
     }
 

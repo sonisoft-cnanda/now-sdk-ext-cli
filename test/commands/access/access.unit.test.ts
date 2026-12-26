@@ -5,9 +5,18 @@ import {
 } from '@sonisoft/now-sdk-ext-core'
 
 import AccessAnalyses from '../../../src/commands/access/analyses.js'
+import AccessAnalysis from '../../../src/commands/access/analysis.js'
+import AccessRun from '../../../src/commands/access/run.js'
+import AccessFieldWhy from '../../../src/commands/access/field-why.js'
+import AclFor from '../../../src/commands/acl/for.js'
+import GrantRole from '../../../src/commands/access/grant-role.js'
+import RevokeRole from '../../../src/commands/access/revoke-role.js'
+import GrantGroupRole from '../../../src/commands/access/grant-group-role.js'
+import ContainRole from '../../../src/commands/access/contain-role.js'
 import AccessCheck from '../../../src/commands/access/check.js'
 import AccessGrant from '../../../src/commands/access/grant.js'
 import AccessHolders from '../../../src/commands/access/holders.js'
+import AccessItemCriteria from '../../../src/commands/access/item-criteria.js'
 import AccessReadAs from '../../../src/commands/access/read-as.js'
 import AccessRevoke from '../../../src/commands/access/revoke.js'
 import AccessRoles from '../../../src/commands/access/roles.js'
@@ -54,7 +63,8 @@ afterEach(() => {
 
 describe('access check', () => {
   it('shows which rules have to pass, the real read and the rules that ran', async () => {
-    const check = spy(AccessAnalyzer, 'checkAccess', report())
+    const operations = [refused, {...refused, operation: 'write'}]
+    const check = spy(AccessAnalyzer, 'checkAccess', report({operations, role: {name: 'itil', heldByUser: true, operations}}))
     const {stdout} = await cli(AccessCheck, ['abel', 'incident', '-s', ID, '-o', 'read', '-o', 'write', '--with-role', 'itil'])
     for (const text of ['read: REFUSED', 'one of these rules has to pass', `${RULE}  roles itil; failed: roles`, 'the record did not come back', 'incident query', 'Note: a note']) expect(stdout).toContain(text)
     expect(stdout).not.toContain('idle')
@@ -67,7 +77,7 @@ describe('access check', () => {
     expect(process.exitCode).toBe(1)
     process.exitCode = undefined
     spy(AccessAnalyzer, 'checkAccess', report({readAsUser: {reason: 'no role', result: 'not_checked'}}))
-    await cli(AccessCheck, ['abel', 'incident', '-s', ID, '--no-read'])
+    await cli(AccessCheck, ['abel', 'incident', '-s', ID, '-o', 'read', '--no-read'])
     expect(process.exitCode).toBeUndefined()
     expect((await cli(AccessCheck, ['abel', 'incident', '-s', ID])).stdout).toContain('NOT CHECKED (no role)')
     expect(process.exitCode).toBe(1)
@@ -80,7 +90,24 @@ describe('access check', () => {
     expect(errorOf((await cli(AccessCheck, ['abel', 'incident', '-s', 'x'])).error).oclif.exit).toBe(2)
     expect(check).not.toHaveBeenCalled()
     check.mockRejectedValue(new AccessAnalyzerError('analyzer_unavailable', 'no analyzer') as never)
-    expect(errorOf((await cli(AccessCheck, ['abel', 'incident'])).error)).toMatchObject({code: 'analyzer_unavailable', message: 'no analyzer', oclif: {exit: 1}})
+    const failure = await cli(AccessCheck, ['abel', 'incident', '--auth', 'dev'])
+    for (const line of ['App Manager:', '/now/app-manager/home', 'nex access roles abel --why --auth dev', 'sys_security_acl', 'name=incident^ORnameSTARTSWITHincident.^active=true', 'sys_script', 'collection=incident^active=true']) expect(failure.stderr).toContain(line)
+    expect(errorOf(failure.error)).toMatchObject({code: 'analyzer_unavailable', message: 'no analyzer', oclif: {exit: 1}})
+  })
+  it.each([{role: null}, {role: {name: 'itil', operations: [{...refused, decision: 'not_evaluated'}]}}, {queryRulesTruncated: true}, {readAsUser: null}, {operations: []}])('marks incomplete JSON reports: %j', async extra => {
+    const answer = report({role: {name: 'itil', operations: [refused]}, ...extra})
+    spy(AccessAnalyzer, 'checkAccess', answer)
+    const {stdout} = await cli(AccessCheck, ['--user', 'abel', '--table', 'incident', '--record', ID, '--operations', 'read', '--with-role', 'itil', '--json'])
+    expect(JSON.parse(stdout)).toEqual(answer)
+    expect(process.exitCode).toBe(1)
+  })
+  it('runs a saved record analysis without a real read', async () => {
+    const check = spy(AccessAnalyzer, 'checkAccess', report({savedAs: SET}))
+    const {stdout} = await cli(AccessRun, ['--user', 'abel', '--table', 'incident', '--record', ID, '--operations', 'read', '--save', '--json'])
+    expect(JSON.parse(stdout).savedAs).toBe(SET)
+    expect(check).toHaveBeenCalledWith(expect.objectContaining({record: ID, operations: ['read'], readAsUser: false, save: true}))
+    expect(process.exitCode).toBeUndefined()
+    expect((await cli(AccessRun, ['abel', 'incident'])).error).toBeDefined()
   })
   it('Ctrl-C waits until the session has ended, and then exits 130', async () => {
     let ended = false
@@ -96,14 +123,36 @@ describe('access check', () => {
   })
   it('lists and shows saved analyses', async () => {
     const analysis = {field: '', lastRun: 't', operations: 'read', record: ID, subject: {kind: 'user', name: 'Abel', sysId: ID}, sysId: SET, table: 'incident'}
-    spy(AccessAnalyzer, 'listAnalyses', {analyses: [analysis], hasMore: true})
+    const list = spy(AccessAnalyzer, 'listAnalyses', {analyses: [analysis, analysis], hasMore: true})
+    expect(JSON.parse((await cli(AccessAnalyses, ['--offset', '1', '--limit', '1', '--json'])).stdout).analyses).toEqual([analysis])
+    expect(list).toHaveBeenCalledWith({limit: 2})
     expect((await cli(AccessAnalyses, [])).stdout).toContain('raise --limit')
     spy(AccessAnalyzer, 'getAnalysis', {analysis, results: [{accessHandler: '', acl: 'Passed', dataFiltration: '', operation: 'read', overall: 'Passed', sysId: ID}]})
+    expect(JSON.parse((await cli(AccessAnalysis, [SET, '--json'])).stdout).analysis).toEqual(analysis)
     expect((await cli(AccessAnalyses, [SET])).stdout).toContain('read: Passed (access controls Passed, data filtration -)')
   })
 })
 
 describe('access read-as', () => {
+  it.each([['--fields', 'a,,b'], ['--fields', 'x&limit=3'], ['--query', 'number=JavaScript:gs.getUserID()'], ['--query', 'x=1%0A'], ['--query', 'a=1^NQb=2'], ['--query', 'foo=bar\n'], ['--elevate', 'security_admin'], ['--impersonate', 'admin']])('refuses %s %s before impersonation', async (...args) => {
+    const run = spy(UserImpersonation, 'withImpersonation', {})
+    expect(errorOf((await cli(AccessReadAs, ['abel', 'incident', ...args])).error).oclif.exit).toBe(2)
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('waits for exactly one teardown on Ctrl-C even when the read fails', async () => {
+    const ended = jest.fn()
+    jest.spyOn(UserImpersonation.prototype, 'withImpersonation').mockImplementation((async () => {
+      try {
+        process.emit('SIGINT')
+        throw new Error('read failed')
+      } finally {
+        await new Promise(resolve => { setImmediate(resolve) })
+        ended()
+      }
+    }) as never)
+    expect(errorOf((await cli(AccessReadAs, ['abel', 'incident'])).error).oclif.exit).toBe(130)
+    expect(ended).toHaveBeenCalledTimes(1)
+  })
   it('reads on the impersonated instance only', async () => {
     const as = new ServiceNowInstance({alias: 'as'})
     const impersonate = jest.spyOn(UserImpersonation.prototype, 'withImpersonation').mockImplementation(((_user: string, run: (...args: unknown[]) => unknown) => run(as, {sysId: ID, userName: 'abel'})) as never)
@@ -131,8 +180,25 @@ describe('changing roles', () => {
     for (const text of ['group Desk', 'not group Other: has it already', 'reaches 7 active user(s)', 'Nothing was changed']) expect(stdout).toContain(text)
     expect(stderr).toContain('careful')
     expect(apply).not.toHaveBeenCalled()
-    expect((await cli(Class, ['itil', '-g', 'Desk', '--yes'])).stdout).toContain('1 group(s); read back')
+    expect((await cli(Class, ['itil', '-g', 'Desk', '--yes', ...(action === 'revoke' ? ['--expect-count', '1'] : [])])).stdout).toContain('1 group(s); read back')
     expect(apply).toHaveBeenCalledTimes(1)
+  })
+  it.each([[GrantRole, 'user'], [GrantGroupRole, 'group'], [ContainRole, 'in-role'], [RevokeRole, 'user']] as const)('previews %p without applying', async (Class, flag) => {
+    const preview = plan({action: Class === RevokeRole ? 'revoke' : 'grant'})
+    const planned = spy(RoleGrants, 'plan', preview), apply = spy(RoleGrants, 'apply', {})
+    const {stdout} = await cli(Class, ['itil', `--${flag}`, 'Desk', '--json'])
+    expect(JSON.parse(stdout)).toEqual(preview)
+    expect(planned).toHaveBeenCalledWith({action: preview.action, kind: flag === 'in-role' ? 'role' : flag, recipients: ['Desk'], role: 'itil'})
+    expect(apply).not.toHaveBeenCalled()
+  })
+  it('requires exact direct revoke count and prints a shell-quoted rerun', async () => {
+    const planned = spy(RoleGrants, 'plan', plan({action: 'revoke'})), apply = spy(RoleGrants, 'apply', {})
+    expect(errorOf((await cli(RevokeRole, ['itil', '--user', 'abel', '--yes'])).error).message).toContain('--expect-count')
+    expect(planned).not.toHaveBeenCalled()
+    const args = ['itil', '--group', 'Service Desk', '--auth', 'dev']
+    expect((await cli(AccessRevoke, args)).stdout).toContain("nex access revoke itil --group 'Service Desk' --auth dev --yes --expect-count 1")
+    for (const count of ['0', '2', '1.5', '1x']) expect((await cli(AccessRevoke, [...args, '--yes', '--expect-count', count])).error).toBeDefined()
+    expect(apply).not.toHaveBeenCalled()
   })
   it('captures a role in a role in the named set, and exits 1 on a failure, also with --json', async () => {
     spy(RoleGrants, 'plan', plan({kind: 'role'}))
@@ -157,7 +223,7 @@ describe('changing roles', () => {
   it('unlocks with --yes only', async () => {
     const unlock = spy(RoleGrants, 'unlockUser', {unlocked: true, user: {name: 'abel', sysId: ID}})
     spy(RoleInspector, 'signInState', {findings: [{fact: 'locked_out'}], user: {name: 'Abel', sysId: ID, userName: 'abel'}})
-    expect((await cli(AccessUnlock, ['abel'])).stdout).toContain('Add --yes to unlock')
+    expect((await cli(AccessUnlock, ['abel'])).stdout).toContain('nex access unlock abel --yes')
     expect(unlock).not.toHaveBeenCalled()
     expect((await cli(AccessUnlock, ['abel', '--yes'])).stdout).toContain('unlocked; read back')
   })
@@ -180,6 +246,7 @@ describe('reading roles, rules and visibility', () => {
   it('filters rules by operation and use', async () => {
     const rule = (name: string, use: string) => ({active: true, adminOverrides: false, decisionType: 'allow_if', hasCondition: true, hasScript: false, hiddenRoles: 1, level: 'table', limited: false, name, roles: ['itil'], sysId: RULE, use})
     spy(FieldAccessRules, 'forField', {definedOn: 'task', field: 'state', notes: [], operations: [{hidden: 2, operation: 'read', rules: [rule('incident', 'used'), rule('*', 'not_used')]}, {hidden: 0, operation: 'write', rules: []}], table: 'incident', type: 'integer'})
+    expect(JSON.parse((await cli(AclFor, ['incident.state', '--json'])).stdout).table).toBe('incident')
     const {stdout} = await cli(AccessRules, ['incident', 'state', '-o', 'read', '--used'])
     for (const text of ['2 more that you may not read', 'USED', 'roles itil, 1 hidden; condition; binds admins too']) expect(stdout).toContain(text)
     expect(stdout).not.toMatch(/not used|write:/)
@@ -189,6 +256,8 @@ describe('reading roles, rules and visibility', () => {
     const item = spy(VisibilityCheck, 'catalogItem', {availableFor: [criterion(false), criterion(null)], item: {active: true, name: 'Laptop', sysId: ID}, notAvailableFor: [], notes: [], user, visible: false})
     expect((await cli(AccessSees, ['abel', '--item', 'Laptop'])).stdout).toMatch(/does NOT see Laptop[^]*not met  c[^]*FAILED/)
     expect(item).toHaveBeenCalledWith('Laptop', 'abel')
+    expect(JSON.parse((await cli(AccessItemCriteria, ['Laptop', '--user', 'abel', '--json'])).stdout).availableFor).toEqual([criterion(false), criterion(null)])
+    expect(item).toHaveBeenLastCalledWith('Laptop', 'abel')
     const empty = {canContribute: [], canRead: [criterion(true)], cannotContribute: [], cannotRead: []}
     const knowledge = spy(VisibilityCheck, 'knowledge', {access: 'read', article: null, articleCriteria: null, baseCriteria: empty, byRole: false, knowledgeBase: {title: 'IT'}, notes: [], user})
     expect((await cli(AccessSees, ['abel', '--knowledge-base', 'IT'])).stdout).toContain('may read IT')
@@ -201,6 +270,7 @@ describe('behavior field and check-fields', () => {
   it('shows the effects in order', async () => {
     const state = {onForm: 'yes', onServer: 'no'}
     spy(FieldBehavior, 'explain', {clientScripts: [{name: 's', sysId: ID, table: 'incident', type: 'onLoad'}], definedOn: 'incident', effects: [{applies: 'unknown', name: 'On hold', property: 'read_only', reason: 'a script', source: 'ui_policy', sysId: RULE, value: false, where: 'form'}], field: 'x', hidden: state, mandatory: state, notes: [], readOnly: state, table: 'incident', type: 'string'})
+    expect(JSON.parse((await cli(AccessFieldWhy, ['incident.x', '--record', ID, '--json'])).stdout).field).toBe('x')
     const {stdout} = await cli(BehaviorField, ['x', '-t', 'incident', '-s', ID])
     for (const text of ['mandatory: yes on the form, no for API calls', 'UI policy "On hold": not read-only, only on forms; UNKNOWN, a script', 'onLoad "s"']) expect(stdout).toContain(text)
   })

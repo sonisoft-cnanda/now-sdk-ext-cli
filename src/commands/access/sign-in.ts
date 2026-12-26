@@ -3,7 +3,7 @@ import {RoleInspector, type SignInState} from '@sonisoft/now-sdk-ext-core'
 import {AccessCommand, userArg} from '../../common/access-command.js'
 import {clean} from '../../common/record-command.js'
 
-const VERDICTS = {blocked: 'BLOCKED', limited: 'limited', not_blocked: 'nothing on the account blocks it'} as const  
+const VERDICTS = {blocked: 'BLOCKED', limited: 'limited', not_blocked: 'nothing on the account blocks it'} as const
 
 export default class AccessSignIn extends AccessCommand<typeof AccessSignIn> {
   static args = {user: userArg}
