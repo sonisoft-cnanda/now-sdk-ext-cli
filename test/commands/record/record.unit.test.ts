@@ -231,7 +231,8 @@ describe('nex record history and journal', () => {
 })
 
 describe('nex bulk delete --preview-cascade', () => {
-  const args = ['-t', 'incident', '-q', 'active=false']
+  // The field check is bulk.unit.test.ts's subject; here there is no instance to read columns from.
+  const args = ['-t', 'incident', '-q', 'active=false', '--no-validate']
   const base = {deletedCount: 0, dryRun: true, errors: [], executionTimeMs: 1, matchCount: 2, success: true}
   const cascade = {cascaded: 5, job: {number: 'DM1', status: 'deleted', sysId: OTHER}, messages: [], moreLevels: true, tables: [{count: 5, table: 'task_sla'}, {count: 2, table: 'incident'}]}
   it('shows the cascade, and asks for none by default', async () => {

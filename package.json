@@ -236,7 +236,8 @@
       "-h"
     ],
     "hooks": {
-      "command_not_found": "./dist/hooks/not-found"
+      "command_not_found": "./dist/hooks/not-found",
+      "preparse": "./dist/help/help-json-hook"
     },
     "helpClass": "./dist/help/index.js"
   },

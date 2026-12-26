@@ -7,8 +7,10 @@ import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
 import { usageError } from '../../common/exit-codes.js'
 import { queryHint, writeHints } from '../../common/hints.js'
+import { fieldList, schemaReader, validateFields } from '../../common/query-fields.js'
 import { referenceText } from '../../common/reference-value.js'
 import { tableArg } from '../../common/table-arg.js'
+import { tableRecords } from '../../common/table-result.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
 
 /**
@@ -25,6 +27,14 @@ static description = 'Returns up to --limit records (20 by default) from one tab
     'A result that reaches --limit says so, since more records may match: raise --limit, or count with nex aggregate count. ' +
     '--limit has no maximum, and the records come in one request. No sort order is applied: without ^ORDERBY in ' +
     'the query, the records arrive in the order the instance returns them.\n\n' +
+    'Before the read, every field named in --query and --fields is looked up among the columns of the table, ' +
+    'inherited ones included; a dot-walk is followed along the reference of each column. The instance ignores a condition on ' +
+    'a field the table does not have and returns what the rest of the query matches, so an unknown field fails ' +
+    'with exit code 1 and names the column it most likely meant. A condition whose field cannot be read from it, ' +
+    'or a table whose columns cannot be read, is reported on stderr as not checked, and the read goes ahead. ' +
+    '--no-validate skips the check, which costs a few reads of the dictionary.\n\n' +
+    'A response without a list of records fails with exit code 1; it is never shown as no records. The text ' +
+    'says how many records matched in all when the instance reports it: 20 of 1432 records.\n\n' +
     'With --sys-id it reads one record: the one with that sys_id. When the table has no such record, or this user ' +
     'cannot read it, the command fails with exit code 1. --sys-id cannot be combined with --query, and --limit does ' +
     'not apply.\n\n' +
@@ -87,6 +97,13 @@ static flags = {
       description: 'Maximum number of records to return. Default 20; there is no maximum. Does not apply with --sys-id',
       required: false,
       default: 20,
+    }),
+    'validate': Flags.boolean({
+      allowNo: true,
+      description: 'Check the fields of --query and --fields against the columns of the table before the read, and fail ' +
+        'on one it does not have. Default on; --no-validate sends the query unchecked',
+      required: false,
+      default: true,
     }),
     'json': Flags.boolean({
       char: 'j',
@@ -151,6 +168,11 @@ static summary = 'Read records from any table, filtered by an encoded query. The
 
     let found = true;
 
+    // Before the read: a field the table does not have would be ignored by the instance, not refused.
+    if (flags.validate) {
+      await validateFields(schemaReader(this.instance), {bin: this.config.bin, fields: fieldList(flags.fields), query: flags.query, table: flags.table});
+    }
+
     try {
       if (sysId === undefined) {
         this.log(`Querying table: ${flags.table}`);
@@ -165,8 +187,8 @@ static summary = 'Read records from any table, filtered by an encoded query. The
           queryParams.sysparm_fields = flags.fields;
         }
 
-        const records = await this.read(flags.table, queryParams);
-        print(new QueryDisplayService().formatTableResults(records, flags.table, flags.json ?? false, {fields: flags.fields, limit: flags.limit}));
+        const {records, total} = await this.read(flags.table, queryParams);
+        print(new QueryDisplayService().formatTableResults(records, flags.table, flags.json ?? false, {fields: flags.fields, limit: flags.limit, total}));
       } else {
         this.log(`Reading ${flags.table} record ${sysId}`);
         const lines = await this.readRecord(flags.table, sysId, {displayValue: flags['display-value'], fields: flags.fields, json: flags.json ?? false});
@@ -194,16 +216,16 @@ static summary = 'Read records from any table, filtered by an encoded query. The
     }
   }
 
-  private async read(table: string, queryParams: Record<string, any>): Promise<any[]> {
-    const response = await new TableAPIRequest(this.instance).get<{ result: any[] }>(table, queryParams);
-    return response?.data?.result ?? response?.bodyObject?.result ?? [];
+  /** The records of one read, and how many matched in all when the instance says. A response without a list fails. */
+  private async read(table: string, queryParams: Record<string, any>): Promise<{records: Array<Record<string, any>>; total?: number}> {
+    return tableRecords(await new TableAPIRequest(this.instance).get<{ result: any[] }>(table, queryParams), table);
   }
 
   /** The lines for the one record with this sys_id, or undefined when the table returned no such record. */
   private async readRecord(table: string, sysId: string, options: {displayValue: boolean; fields?: string; json: boolean}): Promise<string[] | undefined> {
     const named = (options.fields ?? '').split(',').map(field => field.trim()).filter(Boolean);
     const asked = named.length === 0 || named.includes('sys_id');
-    const records = await this.read(table, {
+    const {records} = await this.read(table, {
       sysparm_query: `sys_id=${sysId}`,
       sysparm_limit: 1,
       sysparm_display_value: options.displayValue ? 'true' : 'false',

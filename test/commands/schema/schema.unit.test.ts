@@ -74,3 +74,17 @@ describe('nex schema', () => {
     expect(document.warnings).toEqual([{code: 'request_failed', message: 'Could not read the business rules of incident.'}])
   })
 })
+
+describe('nex schema field', () => {
+  it('says how to find the name when the table is not one', async () => {
+    const { Field } = await import('../../../src/commands/schema/field.js')
+    read.mockRejectedValue(Object.assign(new Error('Table u_no_table was not found, or this user cannot read its definition.'), {
+      name: 'TableReadError', warning: {code: 'not_found', message: 'Table u_no_table was not found, or this user cannot read its definition.', sourceTable: 'sys_db_object'},
+    }))
+    jest.spyOn(Field.prototype, 'log').mockImplementation(() => {})
+    const { error } = await captureOutput(async () => Field.run(['--table', 'u_no_table', '--field', 'state']))
+    expect(error?.message).toBe('Table u_no_table was not found, or this user cannot read its definition.')
+    expect((error as {suggestions?: string[]}).suggestions?.[0]).toMatch(/table --search "<text>"$/)
+    expect((error as {oclif?: {exit?: number}}).oclif?.exit).toBe(1)
+  })
+})

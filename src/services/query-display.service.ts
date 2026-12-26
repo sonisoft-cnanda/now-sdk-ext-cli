@@ -13,6 +13,15 @@ const cell = (value: unknown): string => {
   return JSON.stringify(value);
 };
 
+/**
+ * "3 records", or "20 of 1432 records" when the instance reported a total (X-Total-Count): how many matched,
+ * of which this many came back.
+ */
+const counted = (count: number, total: number | undefined, noun: string): string => {
+  const plural = (n: number): string => `${noun}${n === 1 ? '' : 's'}`
+  return total === undefined ? `${count} ${plural(count)}` : `${count} of ${total} ${plural(total)}`
+}
+
 /** The longest value printed for one column of a single record; longer ones are cut and marked. */
 const RECORD_VALUE_WIDTH = 100
 
@@ -21,7 +30,7 @@ export class QueryDisplayService {
    * Format app search results for display.
    * Returns lines for console output, or JSON string if jsonOutput is true.
    */
-  formatAppResults(apps: any[], searchTerm: string, jsonOutput: boolean): string[] {
+  formatAppResults(apps: any[], searchTerm: string, jsonOutput: boolean, options: {total?: number} = {}): string[] {
     if (jsonOutput) {
       return [JSON.stringify({ apps, count: apps.length, search: searchTerm }, null, 2)];
     }
@@ -33,7 +42,7 @@ export class QueryDisplayService {
       return lines;
     }
 
-    lines.push(`\nApplication Search: "${searchTerm}" (${apps.length} result${apps.length === 1 ? '' : 's'})`);
+    lines.push(`\nApplication Search: "${searchTerm}" (${counted(apps.length, options.total, 'result')})`);
     lines.push("  " + "\u2500".repeat(90));
     lines.push(
       "  " +
@@ -212,7 +221,7 @@ export class QueryDisplayService {
    * Format generic table query results for display.
    * Returns lines for console output, or JSON string if jsonOutput is true.
    */
-  formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {fields?: string; limit?: number} = {}): string[] {
+  formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {fields?: string; limit?: number; total?: number} = {}): string[] {
     if (jsonOutput) {
       return [JSON.stringify({ count: records.length, records, table: tableName }, null, 2)];
     }
@@ -224,7 +233,7 @@ export class QueryDisplayService {
       return lines;
     }
 
-    lines.push(`\nQuery Results: ${tableName} (${records.length} record${records.length === 1 ? '' : 's'})`);
+    lines.push(`\nQuery Results: ${tableName} (${counted(records.length, options.total, 'record')})`);
     lines.push("  " + "\u2500".repeat(90));
 
     // The columns the caller named with --fields are shown as named: all of them, in that order, sys_id included.

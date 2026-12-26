@@ -1,12 +1,17 @@
 import {type Command, CommandHelp} from '@oclif/core'
 
-import {EFFECT_LINE, guideOf} from '../common/command-guide.js'
+import {argumentsOf, deprecationOf, describeFlag} from './catalogue.js'
+import {type CommandHelpDocument, guideModel, type HelpChild} from './document.js'
 
 type CachedFlag = Command.Flag.Cached & {name: string}
 type Section = ReturnType<CommandHelp['sections']>[number]
 
 /** Global flags in the order the pointer line shows them; any other global flag follows. */
 const GLOBAL_ORDER = ['auth', 'json', 'read-only', 'deny-write', 'deny-execute', 'elevate', 'log-level', 'log-file', 'log-dir', 'cred-store']
+
+/** Colour codes, which oclif's theme may add to a usage line. */
+const ANSI = new RegExp(`${String.fromCodePoint(27)}\\[[\\d;]*m`, 'g')
+const strip = (text: string): string => text.replaceAll(ANSI, '')
 
 /** A flag belongs to every command, not to this one. */
 export function isGlobalFlag(flag: {helpGroup?: string; name?: string}): boolean {
@@ -41,12 +46,41 @@ export class NexCommandHelp extends CommandHelp {
   }
 
   protected description(): string | undefined {
-    const {description, summary} = this.command
-    if (!description) return undefined
-    // With a summary, the description is written not to repeat it. Without one, the page's first line IS the
-    // description's first line, so it is not printed a second time here.
-    const body = summary ? description : description.split('\n').slice(1).join('\n').trim()
+    const body = this.descriptionBody()
     return body ? this.wrap(this.render(body)) : undefined
+  }
+
+  /**
+   * This page as a JSON document (`--help --json`). Made from what the text page is made from: the guide model,
+   * the usage line this class renders, the flags, arguments and examples oclif holds. `subcommands` are the
+   * entries the page lists below itself.
+   */
+  public document(subcommands: HelpChild[]): CommandHelpDocument {
+    const {command} = this
+    const guide = guideModel(command) ?? null
+    const id = command.id.replaceAll(':', ' ')
+    const usage = strip(this.render(this.usage())).split(/\n(?=\$ )/).map(line => line.replace(/^\$ /, '').replaceAll(/\s*\n\s*/g, ' ').trim())
+    const examples = command.examples === undefined ? [] : Array.isArray(command.examples) ? command.examples : [command.examples]
+    const doc: CommandHelpDocument = {
+      arguments: argumentsOf(command),
+      effect: guide?.effect ?? null,
+      examples: examples.flatMap(example => typeof example === 'string'
+        ? example.split('\n').map(line => this.render(line.trim()).replace(/^\$ /, '')).filter(Boolean).map(line => ({command: line}))
+        : [{command: this.render(example.command.trim()).replace(/^\$ /, ''), ...(example.description ? {description: this.render(example.description)} : {})}]),
+      flags: Object.entries(command.flags ?? {}).filter(([, flag]) => !flag.hidden).map(([name, flag]) => ({...describeFlag(name, flag), shared: isGlobalFlag({...flag, name})})),
+      guide,
+      hidden: Boolean(command.hidden),
+      id,
+      kind: 'command',
+      subcommands,
+      summary: (command.summary ?? command.description ?? '').split('\n')[0].trim(),
+      usage,
+    }
+    const description = this.descriptionBody()
+    if (description) doc.description = this.render(description)
+    const deprecated = deprecationOf(command)
+    if (deprecated) doc.deprecated = deprecated
+    return doc
   }
 
   /**
@@ -72,13 +106,13 @@ export class NexCommandHelp extends CommandHelp {
   }
 
   public generate(): string {
-    const guide = guideOf(this.command)
+    const guide = guideModel(this.command)
     const body = super.generate()
-    return guide ? `${EFFECT_LINE[guide.effect]}\n\n${body}` : body
+    return guide ? `${guide.effectLine}\n\n${body}` : body
   }
 
   protected sections(): Section[] {
-    const guide = guideOf(this.command)
+    const guide = guideModel(this.command)
     const {bin} = this.config
     const out: Section[] = []
     for (const section of super.sections()) {
@@ -91,7 +125,7 @@ export class NexCommandHelp extends CommandHelp {
       out.push(section)
       if (section.header === 'EXAMPLES' && guide) {
         if (guide.output) out.push({generate: () => guide.output, header: 'OUTPUT (--json)'})
-        if (guide.seeAlso?.length) out.push({generate: () => guide.seeAlso!.map(name => `${bin} ${name}`).join(', '), header: 'SEE ALSO'})
+        if (guide.seeAlso.length > 0) out.push({generate: () => guide.seeAlso.map(name => `${bin} ${name}`).join(', '), header: 'SEE ALSO'})
       }
     }
 
@@ -107,6 +141,16 @@ export class NexCommandHelp extends CommandHelp {
   private commandLine(line: string): string {
     const text = this.render(line.trim())
     return text.startsWith(`${this.config.bin} `) ? `$ ${text}` : text
+  }
+
+  /** The description as the page shows it, before wrapping. */
+  private descriptionBody(): string | undefined {
+    const {description, summary} = this.command
+    if (!description) return undefined
+    // With a summary, the description is written not to repeat it. Without one, the page's first line IS the
+    // description's first line, so it is not printed a second time here.
+    const body = summary ? description : description.split('\n').slice(1).join('\n').trim()
+    return body || undefined
   }
 
   private flagSections(flags: CachedFlag[], header: string): Array<{body: [string, string | undefined][] | string | undefined; header: string}> {
@@ -135,10 +179,10 @@ export class NexCommandHelp extends CommandHelp {
   }
 
   private guideSections(bin: string): Section[] {
-    const guide = guideOf(this.command)!
+    const guide = guideModel(this.command)!
     const out: Section[] = [{generate: () => guide.useFor.map(task => `- ${task}`).join('\n'), header: 'USE THIS FOR'}]
-    if (guide.useInstead?.length) {
-      out.push({generate: (_, header) => [{body: guide.useInstead!.map(entry => [`${bin} ${entry.command}`, entry.for] as [string, string]), header}], header: 'USE INSTEAD'})
+    if (guide.useInstead.length > 0) {
+      out.push({generate: (_, header) => [{body: guide.useInstead.map(entry => [`${bin} ${entry.command}`, entry.for] as [string, string]), header}], header: 'USE INSTEAD'})
     }
 
     return out

@@ -5,6 +5,7 @@ import { TableAPIRequest } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import { tableRecords } from '../../common/table-result.js'
 import { QueryDisplayService } from '../../services/query-display.service.js'
 
 export class QueryApp extends AuthenticatedCommand<typeof QueryApp> {
@@ -12,7 +13,8 @@ export class QueryApp extends AuthenticatedCommand<typeof QueryApp> {
   static args = {}
   static description = 'Returns up to --limit applications (20 by default) from sys_scope whose name contains --search, each ' +
     'with its sys_id, name, scope, version, active flag and short description. --active keeps the active ' +
-    'ones. No ordering is applied, and nothing in the output says whether more matched.\n\n' +
+    'ones. No ordering is applied. The text says how many matched in all when the instance reports it (20 of 35 ' +
+    'results); --json does not. A response without a list of records fails with exit code 1.\n\n' +
     'The text table shows name, scope, version and active, with long names cut; the sys_id and short ' +
     'description are in --json only. Only the name is searched: for an application by its scope, use nex ' +
     'query --table sys_scope --query "scope=x_acme_app".'
@@ -89,13 +91,13 @@ static summary = 'Find applications on the instance by part of their name: scope
         sysparm_fields: 'sys_id,name,scope,version,active,short_description',
       };
 
-      const response = await tableAPI.get<{ result: any[] }>('sys_scope', queryParams);
-      const records = response?.data?.result ?? response?.bodyObject?.result ?? [];
+      // A response without a list of records is a failure, not "no applications".
+      const {records, total} = tableRecords(await tableAPI.get<{ result: any[] }>('sys_scope', queryParams), 'sys_scope');
 
       // Add source field for display
       const apps = records.map((r: any) => ({ ...r, source: 'sys_scope' }));
 
-      const lines = displayService.formatAppResults(apps, flags.search, flags.json ?? false);
+      const lines = displayService.formatAppResults(apps, flags.search, flags.json ?? false, {total});
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }

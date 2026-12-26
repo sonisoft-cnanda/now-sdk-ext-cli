@@ -50,6 +50,7 @@ export const TASK_MAP: MapSection[] = [
       {ids: ['auth:list'], label: 'auth list', text: 'Which instances can I reach, and which alias is the default?'},
       {ids: ['health:check'], label: 'health check', text: 'Is the instance up? Version, cluster nodes, stuck jobs.'},
       {ids: ['policy:status'], label: 'policy status', text: 'What may this invocation change on the instance, and why?'},
+      {ids: ['commands'], label: 'commands', text: 'Every command on one line with what it may change. --search columns finds one by task.'},
     ],
     title: 'START HERE',
   },
