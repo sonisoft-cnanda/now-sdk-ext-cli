@@ -63,7 +63,11 @@ maybe('nex commands and help --json, end to end', () => {
     expect(run.code).toBe(0)
     expect(run.stderr).toBe('')
     const lines = run.stdout.trimEnd().split('\n')
-    expect(lines.length).toBeLessThan(200)
+    const catalog = await nex(['commands', '--json'])
+    expect(catalog.code).toBe(0)
+    const {commands} = JSON.parse(catalog.stdout) as {commands: Array<{id: string}>}
+    // One header, one line per visible command and the plugin footer.
+    expect(lines.slice(1, -1).map(line => line.trim().split(/\s{2,}/)[0])).toEqual(commands.map(command => command.id))
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}update-set use +write +/))
     expect(lines.filter(line => /^ {2}\S+:\S/.test(line))).toEqual([])
     expect(lines.map(line => line.trim().split(/\s{2,}/)[0])).not.toContain('query columns')
