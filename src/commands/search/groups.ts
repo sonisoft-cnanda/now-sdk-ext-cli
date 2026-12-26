@@ -11,7 +11,8 @@ export class SearchGroups extends AuthenticatedCommand<typeof SearchGroups> {
   }
 static description = 'Returns the code search groups of the instance (sn_codesearch_search_group records), 100 at most: the name, ' +
     'sys_id and description of each. A group is a named set of tables that code search covers. Its name is the ' +
-    'value that nex search --search-group and nex search tables take.\n\n' +
+    'value that nex search --search-group and nex search tables take; nex search add-table takes the name or the ' +
+    'sys_id.\n\n' +
     '--json returns the records as an array, with every column of the record.'
 static examples = [
     {

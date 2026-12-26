@@ -14,8 +14,9 @@ export class FlowMessage extends AuthenticatedCommand<typeof FlowMessage> {
     'in the WAITING state, for example one paused at a Wait for Message step. --payload is passed through as ' +
     'text.\n\n' +
     'The result says whether the instance accepted the message, not whether the flow resumed: check with nex ' +
-    'flow status. A message the instance rejects is reported with success false, and the command still exits ' +
-    '0. The message is sent by a background script, so --read-only and --deny-execute refuse it.'
+    'flow status. A message the instance rejects is reported with success false, and the command exits 1, ' +
+    'with the result still printed. The message is sent by a background script, so --read-only and ' +
+    '--deny-execute refuse it.'
   static examples = [
     {
       description: 'Send a message to resume a waiting flow',
@@ -73,6 +74,7 @@ static summary = 'Send a message to a flow run that is waiting, so that it resum
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowMessage);
     const displayService = new FlowDisplayService();
+    let failed = false;
 
     try {
       const flowManager = new FlowManager(this.instance, flags.scope);
@@ -90,9 +92,13 @@ static summary = 'Send a message to a flow run that is waiting, so that it resum
         (flags.json ?? false) ? console.log(line) : this.log(line);
       }
 
+      failed = !result.success;
     } catch (error) {
       this._logger.error("Error sending flow message.", error as Error);
       this.error(error as Error);
     }
+
+    // A message the instance rejected is a failure of the command: it used to exit 0 with success: false.
+    if (failed) this.exit(1);
   }
 }

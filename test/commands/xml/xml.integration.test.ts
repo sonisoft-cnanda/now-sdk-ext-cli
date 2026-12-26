@@ -100,13 +100,15 @@ describe('XML Commands - Integration Tests', () => {
 
     describe('execution', () => {
       it('should export a record to stdout', async () => {
-        const { stdout, error } = await runCommand([
+        const { stderr, stdout, error } = await runCommand([
           'xml:export', '--table', 'sys_script_include', '--sys-id', 'abc123', '--auth', 'test',
         ])
 
         // Verifies command doesn't hang (oclif runCommand may not use Jest mocks for auth)
         if (!error) {
-          expect(stdout).toContain('Exporting record')
+          // Progress is on stderr; stdout is the XML document alone.
+          expect(stderr).toContain('Exporting record')
+          expect(stdout).not.toContain('Exporting record')
         }
       })
 

@@ -18,8 +18,8 @@ export class FlowTest extends AuthenticatedCommand<typeof FlowTest> {
     'The test really runs the flow: records it creates or changes are kept, and --read-only, --deny-write and ' +
     '--deny-execute each refuse it. The result holds the context id, not the outcome: read that with nex flow ' +
     'details or nex flow status. A test that could not be started is reported with success false, and the ' +
-    'command still exits 0. --flow-id takes a sys_id or a scoped name, and the transaction scope comes from ' +
-    'the flow definition unless --scope is given.'
+    'command exits 1, with the result still printed. --flow-id takes a sys_id or a scoped name, and the ' +
+    'transaction scope comes from the flow definition unless --scope is given.'
   static examples = [
     {
       description: 'Test a flow by sys_id',
@@ -92,6 +92,7 @@ static summary = 'Run a flow in its saved state, published or not, as the Test b
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowTest);
     const displayService = new FlowDisplayService();
+    let failed = false;
 
     try {
       const outputMap = this.readOutputMap();
@@ -115,10 +116,14 @@ static summary = 'Run a flow in its saved state, published or not, as the Test b
 
       writeHints([...flowRunHints((result as {contextId?: unknown}).contextId, 'nex', {failed: !result.success})]);
 
+      failed = !result.success;
     } catch (error) {
       this._logger.error("Error testing flow.", error as Error);
       this.error(error as Error);
     }
+
+    // A test that could not be started is a failure of the command: it used to exit 0 with success: false.
+    if (failed) this.exit(1);
   }
 
   private readOutputMap(): Record<string, string> {

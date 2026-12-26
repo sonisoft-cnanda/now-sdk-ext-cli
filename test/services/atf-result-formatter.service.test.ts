@@ -1,4 +1,5 @@
 import { describe, it, expect } from '@jest/globals'
+import type { TestSuiteExecutionResponse, TestSuiteExecutionResult } from '@sonisoft/now-sdk-ext-core'
 import { AtfResultFormatterService } from '../../src/services/atf-result-formatter.service.js'
 
 describe('AtfResultFormatterService', () => {
@@ -150,6 +151,67 @@ describe('AtfResultFormatterService', () => {
       expect(parsed.failure_count).toBe('0')
       expect(parsed.error_count).toBe('0')
       expect(parsed.status).toBe('success')
+    })
+  })
+
+  // Core's shapes (ATFTestExecutor.d.ts): the sys_atf_test_suite_result record, and what the start of a suite returns.
+  const reference = (value: string) => ({ link: `https://dev.service-now.com/api/now/table/x/${value}`, value })
+  const suiteResult: TestSuiteExecutionResult = {
+    base_suite_result: reference('r1'), end_time: '2026-01-05 10:01:00', error_count: '0', execution_tracker: reference('t1'),
+    failure_count: '0', number: 'TSR0001001', parent: '', run_time: '00:01:00', schedule_run: reference('s1'), skip_count: '0',
+    start_time: '2026-01-05 10:00:00', status: 'success', success: 'true', success_count: '5', sys_id: 'r1', test_suite: reference('suite-001'),
+  }
+  const startedSuite: TestSuiteExecutionResponse = {
+    error: '', links: { progress: { id: 'p1', url: 'https://dev.service-now.com/api/sn_cicd/progress/p1' } }, percent_complete: 0,
+    status: '0', status_detail: '', status_label: 'Pending', status_message: '',
+  }
+
+  describe('suiteFailed', () => {
+    it('is false when no test failed or errored and the suite reports success', () => {
+      expect(formatter.suiteFailed(suiteResult)).toBe(false)
+    })
+
+    it('is true when a test failed or errored, whatever success says', () => {
+      expect(formatter.suiteFailed({ ...suiteResult, failure_count: '1' })).toBe(true)
+      expect(formatter.suiteFailed({ ...suiteResult, error_count: '2' })).toBe(true)
+    })
+
+    it('is true when the suite reports success false with no failed test, and the text does not say all tests passed', () => {
+      const cancelled = { ...suiteResult, status: 'canceled', success: 'false', success_count: '1' }
+      expect(formatter.suiteFailed(cancelled)).toBe(true)
+      const output = formatter.formatTestSuiteResult(cancelled, false).join('\n')
+      expect(output).toContain('✗ The suite did not succeed (status: canceled)')
+      expect(output).not.toContain('All tests passed')
+    })
+  })
+
+  describe('formatTestSuiteStart', () => {
+    it('prints the progress id and the status of a suite that was started and not waited for', () => {
+      expect(formatter.formatTestSuiteStart(startedSuite, false)).toEqual([
+        '\n=== Test Suite Started ===',
+        'Progress ID: p1',
+        'Progress URL: https://dev.service-now.com/api/sn_cicd/progress/p1',
+        'Status: Pending',
+        'Percent Complete: 0',
+        '\nNot waited for: the result is the sys_atf_test_suite_result record written when the run ends.',
+      ])
+      expect(formatter.suiteStartFailed(startedSuite)).toBe(false)
+    })
+
+    it('is the response itself as JSON', () => {
+      const lines = formatter.formatTestSuiteStart(startedSuite, true)
+      expect(lines).toHaveLength(1)
+      expect(JSON.parse(lines[0])).toEqual(startedSuite)
+    })
+
+    it('says so when the instance reports that the start failed: an error, or status 3 or 4', () => {
+      const refused = { ...startedSuite, error: 'Test suite is not active', status: '3', status_label: 'Failed' }
+      expect(formatter.suiteStartFailed(refused)).toBe(true)
+      expect(formatter.suiteStartFailed({ ...startedSuite, status: '4', status_label: 'Cancelled' })).toBe(true)
+      const output = formatter.formatTestSuiteStart(refused, false).join('\n')
+      expect(output).toContain('Status: Failed')
+      expect(output).toContain('Error: Test suite is not active')
+      expect(output).toContain('✗ The suite was not started')
     })
   })
 

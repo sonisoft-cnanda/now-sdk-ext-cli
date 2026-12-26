@@ -13,10 +13,10 @@ export class Pull extends AuthenticatedCommand<typeof Pull> {
 static description = 'Reads one record by exact name from the table given by --type and writes its script field to a local file.\n\n' +
     'Types: sys_script_include (script include), sys_script (business rule), sys_ui_script (UI script), sys_ui_action (UI action) and sys_script_client (client script). The file is --output, or <name>.<type>.js in the current directory, which is the ' +
     'name nex script-sync sync expects. An existing file is overwritten without asking.\n\n' +
-    'Only the script field is written: no other field of the record. The first record with that name is taken, ' +
-    'so where two records share a name (a business rule name used on two tables) you cannot choose between ' +
-    'them here. A script that is not found is reported with success false, and the command still exits 0. ' +
-    'Nothing is changed on the instance.';
+    'Only the script field is written: no other field of the record. The name must match exactly one record: ' +
+    'when several share it (a business rule name used on two tables), no file is written, the candidates are ' +
+    'listed, and --sys-id names the one meant. A script that is not found, or a name that is ambiguous, is ' +
+    'reported with success false and exit code 1. Nothing is changed on the instance.';
 static examples = [
     {
       description: 'Pull a Script Include to auto-generated file name',
@@ -48,6 +48,10 @@ static flags = {
       description: 'File to write; an existing file is overwritten. Default: <name>.<type>.js in the current directory.',
       required: false,
     }),
+    'sys-id': Flags.string({
+      description: 'sys_id of the record, when more than one record has the name',
+      required: false,
+    }),
   }
 static guide: CommandGuide = {
     effect: 'read',
@@ -73,6 +77,7 @@ static summary = 'Download the script of one script record (by name and type) in
     const displayService = new ScriptSyncDisplayService();
 
     const { name, type, output } = flags;
+    let failed = false;
 
     try {
       this.log(`Pulling script '${name}' (${type}) from instance...`);
@@ -83,15 +88,21 @@ static summary = 'Download the script of one script record (by name and type) in
         scriptName: name,
         scriptType: type,
         filePath,
+        ...(flags['sys-id'] ? {sysId: flags['sys-id']} : {}),
       });
 
       const lines = displayService.formatSyncResult(result, Boolean(flags.json));
       for (const line of lines) {
         flags.json ? console.log(line) : this.log(line);
       }
+
+      failed = !result.success;
     } catch (error) {
       this._logger.error("Error occurred while pulling script.", error as Error);
       this.error(error as Error);
     }
+
+    // A pull that wrote nothing is a failure: it used to exit 0 with success: false in the output.
+    if (failed) this.exit(1);
   }
 }

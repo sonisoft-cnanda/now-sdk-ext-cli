@@ -245,8 +245,9 @@ describe('nex bulk delete --preview-cascade', () => {
   })
   it.each([[{cascadeError: 'no preview here'}, 'UNKNOWN: no preview here'], [{cascade: {...cascade, job: {...cascade.job, problem: '403', status: 'left behind'}}}, 'LEFT BEHIND: preview job DM1']])('exits 1 when something is unknown or left behind %#', async (extra, text) => {
     spy(QueryBatchOperations.prototype, 'queryDelete', {...base, ...extra})
-    expect((await cli(BulkDelete, [...args, '--preview-cascade'])).stdout).toContain(text)
-    expect(process.exitCode).toBe(1)
+    const {error, stdout} = await cli(BulkDelete, [...args, '--preview-cascade'])
+    expect(stdout).toContain(text)
+    expect(exitOf(error)).toBe(1)
   })
   it('does not go with --confirm', async () => {
     const run = spy(QueryBatchOperations.prototype, 'queryDelete', base)

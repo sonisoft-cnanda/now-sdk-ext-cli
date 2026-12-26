@@ -12,15 +12,22 @@ export function isDeliberate(error: unknown): boolean {
 
 /**
  * Fifty-odd commands end with `catch (error) { this._logger.error('Error occurred when …', error); this.error(error) }`.
- * For a deliberate error that printed the failure twice in text mode, and under --json it put a log line on
- * stderr next to the JSON error document on stdout. Such an error is logged at info instead: still in a log
- * file, not on stderr. Anything unexpected is logged at error as before.
+ * The line says nothing the error itself does not, and the error is printed next, by oclif. In text mode that
+ * was the failure twice; under --json it was a log line on stderr beside the JSON error document on stdout.
+ * Seen on a real instance for a plain failure from core ("Resolution notes are required"), not only for the
+ * errors the CLI raises on purpose.
+ *
+ * So a message that comes with an error object is logged at info: still in a log file, not on stderr. A
+ * message with no error object, which nothing else reports, is logged at error as before.
  */
 export function quietOnDeliberateErrors(logger: Logger): Logger {
   const error = logger.error.bind(logger)
   logger.error = (message: string, metadata?: unknown): void => {
-    if (isDeliberate(metadata)) logger.info(message, {code: (metadata as {code?: unknown}).code, name: (metadata as Error).name})
-    else error(message, metadata)
+    if (metadata instanceof Error || isDeliberate(metadata)) {
+      logger.info(message, {code: (metadata as {code?: unknown}).code, message: isDeliberate(metadata) ? undefined : (metadata as Error).message, name: (metadata as Error).name})
+    } else {
+      error(message, metadata)
+    }
   }
 
   return logger

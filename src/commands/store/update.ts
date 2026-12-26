@@ -16,8 +16,9 @@ export class Update extends AuthenticatedCommand<typeof Update> {
     '--app-id is the sys_id of the application and --version the version to move to; nex store search --tab ' +
     'updates --json lists the applications that have one. There is no flag for demo data here.\n\n' +
     'The result has success, the final status and any error. A failed or timed-out update is reported there ' +
-    'with success false, and the command still exits 0: check success. --no-wait returns as soon as the ' +
-    'update is started, with the tracker details the instance returned and no success field.'
+    'with success false, and the command exits 1, with the result still printed. --no-wait returns as soon ' +
+    'as the update is started, with the tracker details the instance returned and no success field: the ' +
+    'exit code then says only whether the update was started.'
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --app-id abc123 --version 2.0.0',
@@ -78,6 +79,7 @@ static summary = 'Update an installed ServiceNow Store application to a given ve
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Update)
+    let failed = false
 
     try {
       const appId = flags['app-id'] as string
@@ -113,9 +115,15 @@ static summary = 'Update an installed ServiceNow Store application to a given ve
       for (const line of lines) {
         jsonOutput ? console.log(line) : this.log(line)
       }
+
+      // Only a waited update has an outcome: StoreAppFinalResult.success is false when it failed or timed out.
+      failed = !noWait && !result?.success
     } catch (error) {
       this._logger.error("Error occurred when updating store application.", error as Error)
       this.error(error as Error)
     }
+
+    // A failed or timed-out update is a failure of the command: it used to exit 0 with success: false.
+    if (failed) this.exit(1)
   }
 }

@@ -11,12 +11,12 @@ function logger(): {error: jest.Mock; info: jest.Mock; wrapped: Logger} {
 }
 
 describe('quietOnDeliberateErrors', () => {
-  it('logs an unexpected error at error, as before', () => {
+  it('logs a failure that comes with its error at info: the error is printed next, by oclif', () => {
+    // Seen on a real instance: "Resolution notes are required" from core printed two log lines before the error.
     const {error, info, wrapped} = logger()
-    const failure = new TypeError('x is undefined')
-    wrapped.error('Error occurred when adding comment to task.', failure)
-    expect(error).toHaveBeenCalledWith('Error occurred when adding comment to task.', failure)
-    expect(info).not.toHaveBeenCalled()
+    wrapped.error('Error occurred when resolving incident.', new Error('Resolution notes are required'))
+    expect(error).not.toHaveBeenCalled()
+    expect(info).toHaveBeenCalledWith('Error occurred when resolving incident.', {code: undefined, message: 'Resolution notes are required', name: 'Error'})
   })
 
   it('logs an error the CLI raised on purpose at info: oclif prints it, once', () => {

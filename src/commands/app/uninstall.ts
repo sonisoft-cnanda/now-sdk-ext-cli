@@ -1,13 +1,16 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
- 
-import {Args, Command, Flags} from '@oclif/core'
-import {  Application, ApplicationManager, BackgroundScriptExecutor , Logger, NowStringUtil , ServiceNowInstance } from '@sonisoft/now-sdk-ext-core';
-import fs from 'node:fs';
-import path from 'node:path';
+import {Flags} from '@oclif/core'
+import { Application, NowStringUtil } from '@sonisoft/now-sdk-ext-core';
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
 import { isNilOrEmpty } from '../../common/utils.js';
+
+/** The --json document of nex app uninstall and of nex app --uninstall. */
+export interface UninstallDocument {
+  applicationId: string;
+  scope: string;
+  uninstalled: true;
+}
 
 export class Uninstall extends AuthenticatedCommand<typeof Uninstall> {
 
@@ -17,8 +20,10 @@ export class Uninstall extends AuthenticatedCommand<typeof Uninstall> {
     'Store application is uninstalled; any other scoped application is deleted with the delete-all option of ' +
     'the platform, which removes what it contains. There is no confirmation step and no undo.\n\n' +
     'The application is first made the current application of the session. Both --applicationId (the sys_id ' +
-    'of the application) and --scope are required. The output is progress text only: --json prints nothing. ' +
-    'Running nex app with --uninstall is the same operation.'
+    'of the application) and --scope are required. The text output is progress lines; --json prints one ' +
+    'document after the application is gone, and a failed uninstall is an error. Running nex app with ' +
+    '--uninstall is the same operation.'
+  static enableJsonFlag = true
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --applicationId a1b2c3d4e5f6 --scope x_my_custom_app',
@@ -40,6 +45,7 @@ export class Uninstall extends AuthenticatedCommand<typeof Uninstall> {
 static guide: CommandGuide = {
     effect: 'write',
     keywords: ['remove application', 'delete application', 'clean up instance'],
+    output: '{uninstalled, applicationId, scope}',
     seeAlso: ['query app', 'app', 'app repo-list'],
     useFor: [
       'removing a Store application from an instance',
@@ -52,8 +58,8 @@ static guide: CommandGuide = {
   }
 static summary = 'Uninstall an application from the instance, by its sys_id and scope.'
 
-  async run(): Promise<void> {
-    const {args, flags} = await this.parse(Uninstall);
+  async run(): Promise<UninstallDocument> {
+    const {flags} = await this.parse(Uninstall);
     
     this.log("App Uninstall Command Executed.");
     
@@ -63,12 +69,10 @@ static summary = 'Uninstall an application from the instance, by its sys_id and 
   
         if(NowStringUtil.isStringEmpty(flags.applicationId)){
           this.error("Application ID is required when uninstalling an app");
-          return;
         }
   
         if(NowStringUtil.isStringEmpty(flags.scope)){
           this.error("Scope is required when uninstalling an app");
-          return;
         }
   
         this.log("Passed checks. Uninstalling app.");
@@ -77,6 +81,9 @@ static summary = 'Uninstall an application from the instance, by its sys_id and 
         await app.uninstall();
         
         this.log("Application uninstalled successfully.");
+
+        // Core resolves only after it has checked that the application is gone, and throws otherwise.
+        return {applicationId: flags.applicationId as string, scope: flags.scope as string, uninstalled: true};
       
       }catch(error){
         this._logger.error("Error occurred when uninstalling application.", error as Error);

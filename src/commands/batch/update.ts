@@ -16,8 +16,9 @@ static description = 'Reads a JSON file that holds an array of updates, or an ob
     '{"table": "...", "sysId": "...", "data": {...}} and is sent as one update, in file order. Records are named ' +
     'by sys_id; to change every record that matches a query, use nex bulk update.\n\n' +
     'By default a failed update is recorded and the rest continue, which is the opposite of nex batch create. ' +
-    '--stop-on-error stops at the first failure and leaves the earlier updates in place. Either way the command ' +
-    'exits 0 and lists failures in errors[], so check success. There is no dry run.\n\n' +
+    '--stop-on-error stops at the first failure and leaves the earlier updates in place. Either way the ' +
+    'failures are listed in errors[] and, when there is one, the command exits 1 with the result still ' +
+    'printed. There is no dry run.\n\n' +
     '--json returns {success, updatedCount, errors[], executionTimeMs}.'
 static examples = [
     {
@@ -60,6 +61,7 @@ static summary = 'Update records listed by sys_id, from a JSON file of {table, s
 
   async run(): Promise<void> {
     const { flags } = await this.parse(Update)
+    let failed = false
 
     try {
       const fileContent = readFileSync(flags.file as string, 'utf-8')
@@ -80,9 +82,15 @@ static summary = 'Update records listed by sys_id, from a JSON file of {table, s
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line)
       }
+
+      // An update in errors[] is a failure whatever success says.
+      failed = !result.success || result.errors.length > 0
     } catch (error) {
       this._logger.error("Error occurred during batch update.", error as Error)
       this.error(error as Error)
     }
+
+    // An update that failed is a failure of the command: it used to exit 0 with success: false in the output.
+    if (failed) this.exit(1)
   }
 }

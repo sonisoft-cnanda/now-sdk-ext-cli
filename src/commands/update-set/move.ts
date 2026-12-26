@@ -16,8 +16,9 @@ export class Move extends AuthenticatedCommand<typeof Move> {
     'those moved and those that failed.\n\n' +
     'Nothing is checked before the move: the state and application of the target and the captures it already ' +
     'holds are not examined, and no reason is recorded. A capture the platform refuses to move, such as one ' +
-    'of another application, is counted as failed, and the command still exits 0. For one capture with those ' +
-    'checks, use nex update-set move-capture.'
+    'of another application, is counted as failed and listed with the reason. When any capture failed the ' +
+    'command exits 1, with the result still printed; the captures that did move stay moved. For one capture ' +
+    'with those checks, use nex update-set move-capture.'
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --target us-002 --source us-001',
@@ -65,12 +66,13 @@ static summary = "Move captured changes to another update set: a whole set's, or
   async run(): Promise<void> {
     const { flags } = await this.parse(Move)
     const displayService = new UpdateSetDisplayService()
+    let failed = false
 
     try {
       const updateSetMgr = new UpdateSetManager(this.instance)
 
       this.log(`Moving records to update set: ${flags.target}`)
-      const result: any = await updateSetMgr.moveRecordsToUpdateSet(flags.target, {
+      const result = await updateSetMgr.moveRecordsToUpdateSet(flags.target, {
         recordSysIds: flags.records?.split(',')?.map(r => r.trim()),
         sourceUpdateSet: flags.source,
       })
@@ -79,9 +81,15 @@ static summary = "Move captured changes to another update set: a whole set's, or
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line)
       }
+
+      // MoveRecordsResult has no success flag: a capture that did not move is in failed and in errors[].
+      failed = result.failed > 0 || result.errors.length > 0
     } catch (error) {
       this._logger.error("Error occurred when moving records between update sets.", error as Error)
       this.error(error as Error)
     }
+
+    // A capture that did not move is a failure of the command: it used to exit 0 with failed above zero.
+    if (failed) this.exit(1)
   }
 }

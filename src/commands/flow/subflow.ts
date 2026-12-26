@@ -17,8 +17,9 @@ export class FlowSubflow extends AuthenticatedCommand<typeof FlowSubflow> {
     '--mode foreground (the default) waits for it; background starts it and returns, and the context id is ' +
     'what nex flow status and nex flow details take to read the outcome later.\n\n' +
     'The run is real: records it creates or changes are kept. A run that fails is reported with success false ' +
-    'and an error message, and the command still exits 0: check success. --quick skips the execution detail ' +
-    'records, so no context id is returned. Output values are returned as strings.'
+    'and an error message, and the command exits 1, with the result still printed, in text and --json ' +
+    'mode alike. With --mode background the result, and so the exit code, says only whether the run ' +
+    'was started. --quick skips the execution detail records, so no context id is returned. Output values are returned as strings.'
   static examples = [
     {
       description: 'Run a subflow',
@@ -90,6 +91,7 @@ static summary = 'Run a published subflow by its scoped name and return its cont
   async run(): Promise<void> {
     const { flags } = await this.parse(FlowSubflow);
     const displayService = new FlowDisplayService();
+    let failed = false;
 
     try {
       const inputs = this.readInputs();
@@ -112,10 +114,14 @@ static summary = 'Run a published subflow by its scoped name and return its cont
 
       writeHints([...flowRunHints((result as {contextId?: unknown}).contextId, 'nex', {failed: !result.success})]);
 
+      failed = !result.success;
     } catch (error) {
       this._logger.error("Error executing subflow.", error as Error);
       this.error(error as Error);
     }
+
+    // A run that failed is a failure of the command: it used to exit 0 with success: false in the output.
+    if (failed) this.exit(1);
   }
 
   private readInputs(): Record<string, unknown> | undefined {

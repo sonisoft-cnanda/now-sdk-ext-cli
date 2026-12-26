@@ -1,5 +1,6 @@
 import { describe, it, expect } from '@jest/globals'
-import { AppDisplayService, AppInfo } from '../../src/services/app-display.service.js'
+import { AppDisplayService, AppInfo, type BatchInstallDocument } from '../../src/services/app-display.service.js'
+import { A, B, companyApp } from './app-store.fixtures.js'
 
 function createMockApp(overrides: Partial<AppInfo> = {}): AppInfo {
   return {
@@ -190,6 +191,71 @@ describe('AppDisplayService', () => {
       expect(output).toContain('Installed:   1')
       expect(output).toContain('Installable: 1')
       expect(output).toContain('Other:       1')
+    })
+  })
+
+  describe('appListDocument', () => {
+    // Core's CompanyApplication, all of its fields: the document keeps eleven of them.
+    const installed = companyApp({ dependencies: 'sn_hr_core:3.0.0', isInstalled: true, version: '2.0.0' })
+    const available = companyApp({ name: 'Fleet', scope: 'x_acme_fleet', sys_id: B, versions: [] })
+
+    it('is the document nex app repo-list --json prints', () => {
+      expect(service.appListDocument([installed, available], 150)).toEqual({
+        applications: [
+          {
+            available_versions: 3, can_install_or_upgrade: true, current_version: '2.0.0', dependencies: 'sn_hr_core:3.0.0', isInstalled: true,
+            latest_version: '2.1.0', name: 'Asset Tools', scope: 'x_acme_assets', short_description: 'Tools for asset managers', sys_id: A, vendor: 'Acme',
+          },
+          {
+            // Not installed: core returns version '' and dependencies null.
+            available_versions: 0, can_install_or_upgrade: true, current_version: null, dependencies: null, isInstalled: false,
+            latest_version: '2.1.0', name: 'Fleet', scope: 'x_acme_fleet', short_description: 'Tools for asset managers', sys_id: B, vendor: 'Acme',
+          },
+        ],
+        processingTime: 150,
+        total: 2,
+      })
+    })
+
+    it('is what formatAppList returns as JSON', () => {
+      const [line] = service.formatAppList([installed, available], true, 150)
+      expect(JSON.parse(line)).toEqual(service.appListDocument([installed, available], 150))
+    })
+
+    it('is an empty list, not nothing, when no application was kept', () => {
+      expect(service.appListDocument([], 150)).toEqual({ applications: [], processingTime: 150, total: 0 })
+    })
+  })
+
+  describe('formatBatchInstallResult', () => {
+    // The packages are core's BatchDefinition: {id, type, requested_version, requested_customization_version,
+    // load_demo_data, notes}.
+    const document: BatchInstallDocument = {
+      definitionPath: '/work/apps.json',
+      name: 'Release 5',
+      packages: [
+        { id: A, load_demo_data: true, notes: 'first', requested_customization_version: '1.0.2', requested_version: '2.1.0', type: 'application' },
+        { id: 'com.snc.discovery', type: 'plugin' },
+      ],
+      success: true,
+    }
+
+    it('lists the packages that were installed or upgraded, not "true"', () => {
+      const lines = service.formatBatchInstallResult(document)
+      expect(lines).toEqual([
+        '✓ Batch install completed: 2 package(s) installed or upgraded',
+        '  Batch:       Release 5',
+        '  Definition:  /work/apps.json',
+        '  Packages:',
+        `    1. ${A}  application  version 2.1.0  customization version 1.0.2  with demo data`,
+        '    2. com.snc.discovery  plugin',
+      ])
+    })
+
+    it('leaves the batch name out when the file has none', () => {
+      const output = service.formatBatchInstallResult({ ...document, name: null }).join('\n')
+      expect(output).not.toContain('Batch:')
+      expect(output).toContain('Definition:  /work/apps.json')
     })
   })
 

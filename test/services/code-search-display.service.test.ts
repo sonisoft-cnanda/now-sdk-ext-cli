@@ -1,52 +1,105 @@
 import { describe, it, expect } from '@jest/globals'
-import { CodeSearchDisplayService } from '../../src/services/code-search-display.service.js'
+import type { CodeSearchResult, CodeSearchTableRecord } from '@sonisoft/now-sdk-ext-core'
+
+import { CodeSearchDisplayService, MATCH_LINE_WIDTH } from '../../src/services/code-search-display.service.js'
 
 describe('CodeSearchDisplayService', () => {
   const service = new CodeSearchDisplayService()
 
   describe('formatSearchResults', () => {
-    const mockResults = [
+    // Core's CodeSearchResult (CodeSearchModels.d.ts): one record field that matched. It has no sys_id, match or
+    // context, which the formatter used to read; the matching lines are in lineMatches.
+    const results: CodeSearchResult[] = [
       {
+        field: 'script',
+        fieldLabel: 'Script',
+        firstMatchContext: '    var gr = new GlideRecord("incident");',
+        firstMatchLine: 12,
+        lineMatches: [
+          { context: '    var gr = new GlideRecord("incident");', escaped: '    var gr = new GlideRecord(&quot;incident&quot;);', line: 12 },
+          { context: '    var child = new GlideRecord("task");', line: 40 },
+        ],
+        matchCount: 2,
         name: 'MyScriptInclude',
         table: 'sys_script_include',
-        sys_id: 'abc123',
-        field: 'script',
-        match: 'GlideRecord',
-        context: 'var gr = new GlideRecord("incident");',
+        tableLabel: 'Script Include',
       },
       {
+        field: 'script',
+        fieldLabel: 'Script',
+        firstMatchContext: 'current.update();',
+        firstMatchLine: 3,
+        lineMatches: [{ context: 'current.update();', line: 3 }],
+        matchCount: 1,
         name: 'OnBeforeInsert',
         table: 'sys_script',
-        sys_id: 'def456',
-        field: 'script',
-        match: 'GlideRecord',
-        context: 'current.update();',
+        tableLabel: 'Business Rule',
       },
     ]
 
-    it('should format results as text with all fields', () => {
-      const lines = service.formatSearchResults(mockResults, false)
-      const output = lines.join('\n')
+    it('shows the first matching line of each result, with its line number', () => {
+      const output = service.formatSearchResults(results, false).join('\n')
 
       expect(output).toContain('=== Code Search Results (2) ===')
       expect(output).toContain('1. MyScriptInclude')
-      expect(output).toContain('Table:    sys_script_include')
-      expect(output).toContain('Sys ID:   abc123')
-      expect(output).toContain('Field:    script')
-      expect(output).toContain('Match:    GlideRecord')
-      expect(output).toContain('Context:  var gr = new GlideRecord("incident");')
+      expect(output).toContain('Table:    sys_script_include (Script Include)')
+      expect(output).toContain('Field:    script (Script)')
+      expect(output).toContain('Matches:  2')
+      expect(output).toContain('Line 12:  var gr = new GlideRecord("incident");')
       expect(output).toContain('2. OnBeforeInsert')
+      expect(output).toContain('Table:    sys_script (Business Rule)')
+      expect(output).toContain('Line 3:   current.update();')
       expect(output).toContain('Total: 2 result(s)')
+      // Only the first line of a result is printed, and the output says so.
+      expect(output).not.toContain('new GlideRecord("task")')
+      expect(output).toContain('Only the first matching line of each result is shown. --json has every line.')
     })
 
-    it('should format results as JSON', () => {
-      const lines = service.formatSearchResults(mockResults, true)
+    it('does not point at --json when every result has one matching line', () => {
+      const output = service.formatSearchResults([results[1]], false).join('\n')
+      expect(output).toContain('Line 3:   current.update();')
+      expect(output).not.toContain('--json')
+    })
+
+    it('prints the first match from firstMatchContext when lineMatches is missing', () => {
+      const { lineMatches: _omitted, ...withoutLines } = results[1]
+      const output = service.formatSearchResults([withoutLines as CodeSearchResult], false).join('\n')
+      expect(output).toContain('Matches:  1')
+      expect(output).toContain('Line 3:   current.update();')
+    })
+
+    it('labels a match with no line number as a match', () => {
+      const output = service.formatSearchResults([{ ...results[1], firstMatchLine: 0, lineMatches: [{ context: 'current.update();', line: 0 }] }], false).join('\n')
+      expect(output).toContain('Match:    current.update();')
+      expect(output).not.toContain('Line 0')
+    })
+
+    it('prints a matching line as one line, cut at the width', () => {
+      const long = `var a = "${'x'.repeat(500)}";`
+      const output = service.formatSearchResults([
+        { ...results[1], lineMatches: [{ context: `\t\tif (a) {\n\t\t\treturn ${long}`, line: 7 }] },
+      ], false).join('\n')
+      const line = output.split('\n').find(text => text.includes('Line 7:'))!
+      expect(line.startsWith('   Line 7:   if (a) { return var a = "xxx')).toBe(true)
+      expect(line.endsWith('…')).toBe(true)
+      expect(line.length).toBe('   Line 7:   '.length + MATCH_LINE_WIDTH + 1)
+    })
+
+    it('does not repeat a label that says the same as the name', () => {
+      const output = service.formatSearchResults([{ ...results[1], fieldLabel: 'script', tableLabel: '' }], false).join('\n')
+      expect(output).toContain('Table:    sys_script\n')
+      expect(output).toContain('Field:    script\n')
+    })
+
+    it('should format results as JSON, with every matching line', () => {
+      const lines = service.formatSearchResults(results, true)
       expect(lines).toHaveLength(1)
 
       const parsed = JSON.parse(lines[0])
       expect(parsed).toHaveLength(2)
       expect(parsed[0].name).toBe('MyScriptInclude')
       expect(parsed[0].table).toBe('sys_script_include')
+      expect(parsed[0].lineMatches).toHaveLength(2)
       expect(parsed[1].name).toBe('OnBeforeInsert')
     })
 
@@ -64,24 +117,16 @@ describe('CodeSearchDisplayService', () => {
       expect(parsed).toHaveLength(0)
     })
 
-    it('should handle results with missing optional fields', () => {
-      const sparseResults = [{ name: 'SparseResult', sys_id: 'xyz789' }]
-      const lines = service.formatSearchResults(sparseResults, false)
-      const output = lines.join('\n')
+    it('should handle a result with no matching lines and no name', () => {
+      const bare = { field: '', fieldLabel: '', firstMatchContext: '', firstMatchLine: 0, lineMatches: [], matchCount: 0, name: '', table: '', tableLabel: '' }
+      const output = service.formatSearchResults([bare], false).join('\n')
 
-      expect(output).toContain('1. SparseResult')
-      expect(output).toContain('Sys ID:   xyz789')
+      expect(output).toContain('1. Unnamed')
       expect(output).not.toContain('Table:')
       expect(output).not.toContain('Field:')
+      expect(output).not.toContain('Matches:')
       expect(output).not.toContain('Match:')
-      expect(output).not.toContain('Context:')
-    })
-
-    it('should handle results without a name', () => {
-      const noNameResults = [{ sys_id: 'no-name-001' }]
-      const lines = service.formatSearchResults(noNameResults, false)
-      const output = lines.join('\n')
-      expect(output).toContain('1. Unnamed')
+      expect(output).not.toContain('Line ')
     })
   })
 
@@ -238,33 +283,46 @@ describe('CodeSearchDisplayService', () => {
   })
 
   describe('formatAddTableResult', () => {
-    const successResult = {
-      table: 'u_custom_script',
+    const GROUP = 'a'.repeat(32)
+    const RECORD = 'b'.repeat(32)
+    // Core's CodeSearchTableRecord as the Table API returns it from a POST: the reference to the group is
+    // {link, value}, not a string.
+    const created: CodeSearchTableRecord = {
       search_fields: 'script,description',
-      search_group: 'Custom Scripts',
-      sys_id: 'new-001',
+      search_group: { link: `https://dev.service-now.com/api/now/table/sn_codesearch_search_group/${GROUP}`, value: GROUP },
+      sys_created_on: '2026-01-05 10:00:00',
+      sys_id: RECORD,
+      sys_updated_on: '2026-01-05 10:00:00',
+      table: 'u_custom_script',
     }
+    const group = { name: 'Default Code Search Group', sys_id: GROUP }
 
-    it('should format successful add table result as text', () => {
-      const lines = service.formatAddTableResult(successResult, false)
-      const output = lines.join('\n')
+    it('names the group, with its sys_id, and never prints the reference object', () => {
+      const output = service.formatAddTableResult(created, false, group).join('\n')
 
       expect(output).toContain('Table added to search group successfully!')
       expect(output).toContain('Table:          u_custom_script')
       expect(output).toContain('Search Fields:  script,description')
-      expect(output).toContain('Search Group:   Custom Scripts')
-      expect(output).toContain('Sys ID:         new-001')
+      expect(output).toContain(`Search Group:   Default Code Search Group (${GROUP})`)
+      expect(output).toContain(`Sys ID:         ${RECORD}`)
+      expect(output).not.toContain('[object Object]')
     })
 
-    it('should format successful result as JSON', () => {
-      const lines = service.formatAddTableResult(successResult, true)
-      expect(lines).toHaveLength(1)
+    it('prints the sys_id of the group when its name is not known', () => {
+      const output = service.formatAddTableResult(created, false).join('\n')
+      expect(output).toContain(`Search Group:   ${GROUP}`)
+      expect(output).not.toContain('[object Object]')
+    })
 
-      const parsed = JSON.parse(lines[0])
-      expect(parsed.table).toBe('u_custom_script')
-      expect(parsed.search_fields).toBe('script,description')
-      expect(parsed.search_group).toBe('Custom Scripts')
-      expect(parsed.sys_id).toBe('new-001')
+    it('prints a group that came back as a plain sys_id', () => {
+      const output = service.formatAddTableResult({ ...created, search_group: GROUP }, false, group).join('\n')
+      expect(output).toContain(`Search Group:   Default Code Search Group (${GROUP})`)
+    })
+
+    it('returns the record as the instance created it under --json', () => {
+      const lines = service.formatAddTableResult(created, true, group)
+      expect(lines).toHaveLength(1)
+      expect(JSON.parse(lines[0])).toEqual(created)
     })
 
     it('should format error result as text', () => {

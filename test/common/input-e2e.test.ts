@@ -127,6 +127,26 @@ maybe('the command line, before any credential', () => {
       expect(result.stderr).not.toMatch(/credential/i)
     })
 
+    it('a flag value its parser refuses, in text and in --json mode', async () => {
+      const text = await nex(['query', 'incident', '--limit', 'abc'])
+      expect(text.code).toBe(2)
+      // The terminal wraps the message, so it is compared without the line breaks and their margin.
+      expect(text.stderr.replaceAll(/\s*\n\s*›\s*/g, ' ')).toContain('The value of --limit was not accepted. Expected an integer but received: abc')
+      expect(text.stderr).toContain('Usage: nex query')
+      const json = await nex(['query', 'incident', '--limit', 'abc', '--json'])
+      expect(json.code).toBe(2)
+      expect(JSON.parse(json.stdout).error.message).toContain('The value of --limit was not accepted')
+    })
+
+    it.each([['resolve'], ['close']])('nex task %s with empty notes', async verb => {
+      const result = await nex(['task', verb, '--number', 'INC0010001', '--notes', ''])
+      expect(result.code).toBe(2)
+      expect(result.stderr).toContain('--notes is empty')
+      expect(result.stderr).not.toMatch(/credential/i)
+      // One error, and no log lines ahead of it.
+      expect(result.stderr).not.toMatch(/^\d{4}-\d{2}-\d{2} /m)
+    })
+
     it('nex metadata choice get with the table and no column', async () => {
       const result = await nex(['metadata', 'choice', 'get', 'incident'])
       expect(result.code).toBe(2)

@@ -142,7 +142,9 @@ protected instance!:ServiceNowInstance;
     // An error the CLI raised on purpose (a usage error, a missing credential, a command's own this.error(message))
     // is about to be printed by oclif with its code and suggestions. Logging it at error as well put the same
     // failure on stderr two or three times, and ahead of the readable one. It stays in the log file at info.
-    if (err instanceof Errors.CLIError) this.authLogger?.info("Command failed.", {code: (err as {code?: string}).code, message: err.message});
+    // The same holds for an error a command handed to this.error(error): oclif marks it (oclif.exit) and prints it.
+    const raised = err instanceof Errors.CLIError || (err as {oclif?: {exit?: unknown}}).oclif?.exit !== undefined;
+    if (raised) this.authLogger?.info("Command failed.", {code: (err as {code?: string}).code, message: err.message});
     else this.authLogger?.error("Globally caught exception occurred.", err);
 
     // Flush HERE, not only in finally(). super.catch() routes into oclif's error

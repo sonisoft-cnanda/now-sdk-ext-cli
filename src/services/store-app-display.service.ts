@@ -1,52 +1,62 @@
- 
+import type { ApplicationDetailModel, BatchValidationResult } from '@sonisoft/now-sdk-ext-core';
 
 /**
  * Format store search results for display.
  * Returns lines for console output, or JSON string if jsonOutput is true.
+ *
+ * Core's ApplicationManager.searchApplications returns the array of applications itself, not {apps, total}.
  */
-export function formatSearchResults(results: any, jsonOutput: boolean): string[] {
+export function formatSearchResults(results: ApplicationDetailModel[], jsonOutput: boolean): string[] {
   if (jsonOutput) {
     return [JSON.stringify(results, null, 2)];
   }
 
   const lines: string[] = [];
 
-  if (!results || !results.apps) {
+  if (!Array.isArray(results)) {
     lines.push('No results returned from store search.');
     return lines;
   }
 
   lines.push(`\n=== Store Search Results ===`);
-  lines.push(`Found ${results.total ?? results.apps.length} application(s)`);
+  lines.push(`Found ${results.length} application(s)`);
   lines.push("─".repeat(80));
 
-  if (results.apps.length === 0) {
+  if (results.length === 0) {
     lines.push('No applications found matching the search criteria.');
     return lines;
   }
 
-  for (const [index, app] of results.apps.entries()) {
+  for (const [index, app] of results.entries()) {
     lines.push(`${index + 1}. ${app.name}`);
     if (app.scope) {
-      lines.push(`   Scope:    ${app.scope}`);
+      lines.push(`   Scope:      ${app.scope}`);
     }
 
     if (app.version) {
-      lines.push(`   Version:  ${app.version}`);
+      lines.push(`   Version:    ${app.version}`);
+    }
+
+    if (app.latest_version && app.latest_version !== app.version) {
+      lines.push(`   Latest:     ${app.latest_version}`);
+    }
+
+    if (typeof app.isInstalled === 'boolean') {
+      lines.push(`   Installed:  ${app.isInstalled ? 'Yes' : 'No'}`);
     }
 
     if (app.vendor) {
-      lines.push(`   Vendor:   ${app.vendor}`);
+      lines.push(`   Vendor:     ${app.vendor}`);
     }
 
     if (app.sys_id) {
-      lines.push(`   Sys ID:   ${app.sys_id}`);
+      lines.push(`   Sys ID:     ${app.sys_id}`);
     }
 
     lines.push("─".repeat(80));
   }
 
-  lines.push(`\nTotal: ${results.total ?? results.apps.length} application(s)`);
+  lines.push(`\nTotal: ${results.length} application(s)`);
 
   return lines;
 }
@@ -103,8 +113,12 @@ export function formatInstallResult(result: any, jsonOutput: boolean): string[] 
 /**
  * Format batch validation result for display.
  * Returns lines for console output, or JSON string if jsonOutput is true.
+ *
+ * Core's BatchValidationResult is {isValid, totalApplications, alreadyValid, needsInstallation, needsUpgrade,
+ * errors, applications[]}, where errors is a count. isValid is true when no application reported an error: an
+ * application that still has to be installed or upgraded does not make the batch invalid.
  */
-export function formatValidationResult(result: any, jsonOutput: boolean): string[] {
+export function formatValidationResult(result: BatchValidationResult, jsonOutput: boolean): string[] {
   if (jsonOutput) {
     return [JSON.stringify(result, null, 2)];
   }
@@ -116,31 +130,44 @@ export function formatValidationResult(result: any, jsonOutput: boolean): string
     return lines;
   }
 
+  const applications = Array.isArray(result.applications) ? result.applications : [];
+  const errors = result.errors ?? 0;
+
   lines.push('\n=== Validation Result ===');
   lines.push("─".repeat(60));
 
-  lines.push(`  Valid:           ${result.valid ? 'Yes' : 'No'}`);
+  lines.push(`  Valid:               ${result.isValid ? 'Yes' : 'No'}`);
+  lines.push(`  Applications:        ${result.totalApplications ?? applications.length}`);
+  lines.push(`  Already valid:       ${result.alreadyValid ?? 0}`);
+  lines.push(`  Needs installation:  ${result.needsInstallation ?? 0}`);
+  lines.push(`  Needs upgrade:       ${result.needsUpgrade ?? 0}`);
+  lines.push(`  Errors:              ${errors}`);
 
-  if (result.errors && result.errors.length > 0) {
-    lines.push(`  Errors (${result.errors.length}):`);
-    for (const err of result.errors) {
-      lines.push(`    - ${typeof err === 'string' ? err : JSON.stringify(err)}`);
-    }
-  }
+  if (applications.length > 0) {
+    lines.push("─".repeat(60));
 
-  if (result.warnings && result.warnings.length > 0) {
-    lines.push(`  Warnings (${result.warnings.length}):`);
-    for (const warn of result.warnings) {
-      lines.push(`    - ${typeof warn === 'string' ? warn : JSON.stringify(warn)}`);
+    for (const [index, app] of applications.entries()) {
+      lines.push(`  ${index + 1}. ${app.name || app.id}`);
+      if (app.name) {
+        lines.push(`     Sys ID:     ${app.id}`);
+      }
+
+      lines.push(`     Status:     ${app.validationStatus}`);
+      lines.push(`     Requested:  ${app.requested_version ?? ''}`);
+      lines.push(`     Installed:  ${app.isInstalled ? app.installed_version || 'Yes' : 'No'}`);
+
+      if (app.error) {
+        lines.push(`     Error:      ${app.error}`);
+      }
     }
   }
 
   lines.push("─".repeat(60));
 
-  if (result.valid) {
-    lines.push('Validation passed successfully.');
+  if (result.isValid) {
+    lines.push('Validation passed: no application reported an error.');
   } else {
-    lines.push('Validation failed. Please fix the errors above.');
+    lines.push(`Validation failed: ${errors} application(s) could not be checked.`);
   }
 
   return lines;

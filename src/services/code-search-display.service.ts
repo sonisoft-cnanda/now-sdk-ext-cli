@@ -1,9 +1,19 @@
+import type { CodeSearchGroup, CodeSearchResult } from '@sonisoft/now-sdk-ext-core';
+
+import { referenceText } from '../common/reference-value.js';
+
+/** A matching line longer than this is cut in the text output: one line of minified code can be a whole file. */
+export const MATCH_LINE_WIDTH = 200;
+
 export class CodeSearchDisplayService {
   /**
    * Format add table result for display.
    * Returns lines to output, or a JSON string if jsonOutput is true.
+   *
+   * `group` is the search group the command resolved before the write. The record itself holds only a reference to
+   * it, which the Table API returns as {link, value}: printed as is, that was "[object Object]".
    */
-  formatAddTableResult(result: any, jsonOutput: boolean): string[] {
+  formatAddTableResult(result: any, jsonOutput: boolean, group?: Pick<CodeSearchGroup, 'name' | 'sys_id'>): string[] {
     if (jsonOutput) {
       return [JSON.stringify(result, null, 2)];
     }
@@ -25,12 +35,15 @@ export class CodeSearchDisplayService {
       lines.push(`  Search Fields:  ${result.search_fields}`);
     }
 
-    if (result.search_group) {
-      lines.push(`  Search Group:   ${result.search_group}`);
+    const groupId = referenceText(result.search_group) || group?.sys_id || '';
+    if (group?.name) {
+      lines.push(`  Search Group:   ${group.name}${groupId ? ` (${groupId})` : ''}`);
+    } else if (groupId) {
+      lines.push(`  Search Group:   ${groupId}`);
     }
 
     if (result.sys_id) {
-      lines.push(`  Sys ID:         ${result.sys_id}`);
+      lines.push(`  Sys ID:         ${referenceText(result.sys_id)}`);
     }
 
     return lines;
@@ -81,8 +94,12 @@ export class CodeSearchDisplayService {
   /**
    * Format search results for display.
    * Returns lines to output, or a JSON string if jsonOutput is true.
+   *
+   * A result is core's CodeSearchResult: one record field that matched, with its matching lines. The text shows
+   * the first of them. It used to read sys_id, match and context, which a result does not have, so it never
+   * showed a line of code at all.
    */
-  formatSearchResults(results: any[], jsonOutput: boolean): string[] {
+  formatSearchResults(results: CodeSearchResult[], jsonOutput: boolean): string[] {
     if (jsonOutput) {
       return [JSON.stringify(results, null, 2)];
     }
@@ -97,33 +114,44 @@ export class CodeSearchDisplayService {
     lines.push(`\n=== Code Search Results (${results.length}) ===`);
     lines.push("─".repeat(80));
 
+    let moreLines = false;
+
     for (const [index, result] of results.entries()) {
       lines.push(`${index + 1}. ${result.name || 'Unnamed'}`);
 
       if (result.table) {
-        lines.push(`   Table:    ${result.table}`);
-      }
-
-      if (result.sys_id) {
-        lines.push(`   Sys ID:   ${result.sys_id}`);
+        lines.push(`   Table:    ${withLabel(result.table, result.tableLabel)}`);
       }
 
       if (result.field) {
-        lines.push(`   Field:    ${result.field}`);
+        lines.push(`   Field:    ${withLabel(result.field, result.fieldLabel)}`);
       }
 
-      if (result.match) {
-        lines.push(`   Match:    ${result.match}`);
+      const matches = Array.isArray(result.lineMatches) ? result.lineMatches : [];
+      const count = matches.length > 0 ? matches.length : (result.matchCount ?? 0);
+      const first = matches[0] ?? (result.firstMatchContext ? { context: result.firstMatchContext, line: result.firstMatchLine } : undefined);
+
+      if (count > 0) {
+        lines.push(`   Matches:  ${count}`);
       }
 
-      if (result.context) {
-        lines.push(`   Context:  ${result.context}`);
+      if (first) {
+        const label = first.line > 0 ? `Line ${first.line}:` : 'Match:';
+        lines.push(`   ${label.padEnd(9)} ${oneLine(first.context)}`);
+      }
+
+      if (count > 1) {
+        moreLines = true;
       }
 
       lines.push("─".repeat(80));
     }
 
     lines.push(`\nTotal: ${results.length} result(s)`);
+
+    if (moreLines) {
+      lines.push('Only the first matching line of each result is shown. --json has every line.');
+    }
 
     return lines;
   }
@@ -169,4 +197,15 @@ export class CodeSearchDisplayService {
 
     return lines;
   }
+}
+
+/** `name (Label)`, or the name alone when there is no label or it says the same. */
+function withLabel(name: string, label: string | undefined): string {
+  return label && label !== name ? `${name} (${label})` : name;
+}
+
+/** A matching line as one line of output: indentation and line breaks removed, and cut at MATCH_LINE_WIDTH. */
+function oneLine(context: unknown): string {
+  const text = (typeof context === 'string' ? context : '').replaceAll(/\s+/g, ' ').trim();
+  return text.length > MATCH_LINE_WIDTH ? `${text.slice(0, MATCH_LINE_WIDTH)}…` : text;
 }

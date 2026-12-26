@@ -11,14 +11,15 @@ export class Push extends AuthenticatedCommand<typeof Push> {
 
   static args = {}
 static description = 'Replaces the script field of one existing record with the contents of --file, through the Table API.\n\n' +
-    'The record is found by exact name in the table given by --type: sys_script_include (script include), sys_script (business rule), sys_ui_script (UI script), sys_ui_action (UI action) and sys_script_client (client script). The first record with that ' +
-    'name is taken, and a record that does not exist is not created. The whole script is replaced, with no ' +
+    'The record is found by exact name in the table given by --type: sys_script_include (script include), sys_script (business rule), sys_ui_script (UI script), sys_ui_action (UI action) and sys_script_client (client script). The name must match exactly one ' +
+    'record: when several share it (a business rule name used on two tables), nothing is changed, the ' +
+    'candidates are listed, and --sys-id names the one meant. A record that does not exist is not created. The whole script is replaced, with no ' +
     'comparison against what is on the instance: a change made there since you pulled is lost.\n\n' +
     'There is no update set or scope flag: the change is captured as any Table API write is, in your current ' +
     'update set, so check nex update-set current first. For a change in a named application and update set ' +
     'with the capture verified, use nex metadata update. A pushed script runs on the instance, so this needs ' +
     'execute as well as write: --read-only, --deny-write and --deny-execute each refuse it. A script that is ' +
-    'not found, or an update the instance rejects, is reported with success false, and the command still exits 0.';
+    'not found, a name that is ambiguous, or an update the instance rejects is reported with success false and exit code 1.';
 static examples = [
     {
       description: 'Push a Script Include from a local file',
@@ -50,6 +51,10 @@ static flags = {
       description: 'Local file whose contents become the script field of the record',
       required: true,
     }),
+    'sys-id': Flags.string({
+      description: 'sys_id of the record, when more than one record has the name',
+      required: false,
+    }),
   }
 static guide: CommandGuide = {
     effect: 'write',
@@ -74,6 +79,7 @@ static summary = 'Upload a local file as the script of one existing script recor
     const displayService = new ScriptSyncDisplayService();
 
     const { name, type, file } = flags;
+    let failed = false;
 
     try {
       this.log(`Pushing script '${name}' (${type}) to instance...`);
@@ -83,15 +89,21 @@ static summary = 'Upload a local file as the script of one existing script recor
         scriptName: name,
         scriptType: type,
         filePath: file,
+        ...(flags['sys-id'] ? {sysId: flags['sys-id']} : {}),
       });
 
       const lines = displayService.formatSyncResult(result, Boolean(flags.json));
       for (const line of lines) {
         flags.json ? console.log(line) : this.log(line);
       }
+
+      failed = !result.success;
     } catch (error) {
       this._logger.error("Error occurred while pushing script.", error as Error);
       this.error(error as Error);
     }
+
+    // A push that did not happen is a failure: it used to exit 0 with success: false in the output.
+    if (failed) this.exit(1);
   }
 }
