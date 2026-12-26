@@ -32,7 +32,14 @@ export function inputAsUsage<T>(command: {config: {bin: string}; id?: string}, c
     if (!(error instanceof MetadataInputError)) throw error
     const {bin} = command.config
     const id = (command.id ?? '').replaceAll(':', ' ')
-    throw usageError(error.message, [`Usage: ${usageLine(bin, {...(command.constructor as UsageSource), id: command.id})}`, `All flags: ${bin} ${id} --help`])
+    const failure = usageError(error.message, [`Usage: ${usageLine(bin, {...(command.constructor as UsageSource), id: command.id})}`, `All flags: ${bin} ${id} --help`])
+    // Preserve the metadata error contract even when validation runs before credential resolution.
+    if (id.startsWith('metadata ')) {
+      const metadata = projectMetadataError(error, {action: id.slice('metadata '.length)})
+      Object.assign(failure, {code: metadata.code, metadata})
+    }
+
+    throw failure
   }
 }
 
