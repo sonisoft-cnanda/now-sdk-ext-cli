@@ -22,6 +22,9 @@ export const sinceFlag = Flags.string({description: 'Only since then: 30m, 2h, 7
 
 /** Base of the `nex record` commands: text output unless --json, and errors that keep core's advice. */
 export abstract class RecordCommand<T extends typeof Command> extends AuthenticatedCommand<T> {
+  // Keep the inherited flags in oclif's manifest for commands derived through AccessCommand.
+  static enableJsonFlag = true
+
   /** Run a change; an outcome that is not known never looks like a plain failure. */
   protected async change<R>(operation: () => Promise<R>): Promise<R> {
     try {

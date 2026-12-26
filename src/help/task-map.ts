@@ -34,7 +34,7 @@ export interface MapSection {
   title: string
 }
 
-export const INTRO = 'work with a ServiceNow instance from the terminal: read and change records, inspect tables, run scripts, flows and tests, manage update sets and applications.'
+export const INTRO = 'work with ServiceNow: inspect tables, change records, diagnose access, run scripts and manage update sets.'
 
 export const NOTES = [
   'Commands that talk to an instance take --auth <alias>; the default alias is used when it is left out.',
@@ -58,9 +58,9 @@ export const TASK_MAP: MapSection[] = [
       {ids: ['table'], label: 'table', text: 'Start here. Everything on a table in one call. --search finds a table by its label.'},
       {ids: ['schema'], label: 'schema', text: 'The columns (fields) of a table, inherited ones included; --search finds one by name.'},
       {ids: ['schema:field'], label: 'schema field', text: 'One column in depth, with its choice values. Works for an inherited column.'},
-      {ids: ['behavior'], label: 'behavior', text: 'What runs on a table, in depth: rules, client scripts, policies, flows, their scripts.'},
-      {ids: ['behavior:details'], label: 'behavior details', text: 'Scripts and definitions of the items behavior listed.'},
-      {ids: ['acl:list', 'acl:show'], label: 'acl list|show', text: 'Access controls on a table or field, and the roles that pass them.'},
+      {ids: ['behavior', 'behavior:details'], label: 'behavior, behavior details', text: 'Rules, client scripts, policies and flows on a table; details shows their scripts.'},
+      {ids: ['behavior:field', 'behavior:check-fields'], label: 'behavior field|check-fields', text: 'Why a field is read-only or hidden; check field names before writing.'},
+      {ids: ['acl:list', 'acl:show', 'acl:for'], label: 'acl list|show|for', text: 'Access controls on a table or field, and the roles that pass them.'},
       {ids: ['metadata:choice:get'], label: 'metadata choice get', text: "A column's choice list in order, also for an inherited column (incident state)."},
       {ids: ['metadata:layout:get', 'metadata:list-layout:get'], label: 'metadata layout get, list-layout get', text: "A form's sections (--table) or one section's layout; a list view's columns."},
     ],
@@ -151,8 +151,9 @@ export const TASK_MAP: MapSection[] = [
   },
   {
     rows: [
-      {ids: ['transaction:*'], label: 'transaction list|kill', text: 'Transactions running on the cluster nodes; stop one.'},
-      {ids: ['log'], label: 'log', text: 'Tail the system log live, until interrupted.'},
+      {ids: ['access:*'], label: 'access check|rules|sees|read-as', text: 'Explain a denial or visibility; read as another user. See access --help for more.'},
+      {ids: ['access:roles', 'access:holders', 'access:grant', 'access:revoke', 'access:sign-in', 'access:unlock'], label: 'access roles|holders|grant|revoke', text: 'Trace or change roles. access sign-in diagnoses login; access unlock restores it.'},
+      {ids: ['transaction:*', 'log'], label: 'transaction list|kill, log', text: 'List or stop transactions; log tails the system log until interrupted.'},
       {ids: ['elevation'], label: 'elevation', text: 'Roles this user may elevate to; --elevate <role> on a command uses one for that run.'},
     ],
     title: 'OPERATE',

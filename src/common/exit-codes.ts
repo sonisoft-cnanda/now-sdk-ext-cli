@@ -39,6 +39,8 @@ export function exitCodeFor(error: unknown): number {
   if (isPolicyRefusal(error) || code === 'policy_refused') return EXIT.REFUSED
   // NEX_AUTH_*: nex could not resolve a credential. STORE_* and PLAINTEXT_NOT_PERMITTED: the store itself failed.
   if (/^(NEX_AUTH_|STORE_|PLAINTEXT_NOT_PERMITTED$)/.test(code)) return EXIT.CREDENTIALS
+  // An explicit SIGINT after session teardown is not an ordinary command failure.
+  if (err?.oclif?.exit === 130) return 130
   if (isUsageError(error) || err?.nexUsage === true) return EXIT.USAGE
   return EXIT.FAILED
 }
