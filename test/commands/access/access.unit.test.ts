@@ -173,6 +173,16 @@ describe('access read-as', () => {
 })
 
 describe('changing roles', () => {
+  it.each([AccessGrant, AccessRevoke, ContainRole])('%p refuses mixed recipients and empty update sets before planning', async Class => {
+    const planned = spy(RoleGrants, 'plan', plan()), apply = spy(RoleGrants, 'apply', {changed: [], failed: []})
+    const confirm = Class === AccessRevoke ? ['--yes', '--expect-count', '1'] : ['--yes']
+    for (const flags of [['--group', 'Desk'], ['--update-set', ''], ['--update-set=']]) {
+      const {error} = await cli(Class, ['itil', '--in-role', 'parent', ...flags, ...confirm])
+      expect(error).toMatchObject({oclif: {exit: 2}})
+      expect(planned).not.toHaveBeenCalled()
+      expect(apply).not.toHaveBeenCalled()
+    }
+  })
   it.each([[AccessGrant, 'grant'], [AccessRevoke, 'revoke']] as const)('%p shows the plan, and changes with --yes only', async (Class, action) => {
     const planned = spy(RoleGrants, 'plan', plan({action})), apply = spy(RoleGrants, 'apply', {changed: [{}], failed: []})
     const {stderr, stdout} = await cli(Class, ['itil', '--group', 'Desk', '--group', 'Other'])
@@ -250,6 +260,13 @@ describe('reading roles, rules and visibility', () => {
     const {stdout} = await cli(AccessRules, ['incident', 'state', '-o', 'read', '--used'])
     for (const text of ['2 more that you may not read', 'USED', 'roles itil, 1 hidden; condition; binds admins too']) expect(stdout).toContain(text)
     expect(stdout).not.toMatch(/not used|write:/)
+  })
+  it.each(['--kb', '--knowledge-base'])('rejects --item together with %s before checking visibility', async flag => {
+    const item = spy(VisibilityCheck, 'catalogItem', {}), knowledge = spy(VisibilityCheck, 'knowledge', {})
+    const {error} = await cli(AccessSees, ['abel', '--item', 'Laptop', flag, 'IT'])
+    expect(error).toMatchObject({oclif: {exit: 2}})
+    expect(item).not.toHaveBeenCalled()
+    expect(knowledge).not.toHaveBeenCalled()
   })
   it('says who sees an item or article', async () => {
     const user = {sysId: ID, userName: 'abel'}, criterion = (matches: boolean | null) => ({matches, name: 'c', sysId: RULE})

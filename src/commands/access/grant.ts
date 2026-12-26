@@ -26,7 +26,6 @@ exits 1 when one failed.`
   }
 
   public async run(): Promise<RoleChangePlan | RoleChangeResult> {
-    if (this.flags['update-set']) this.requireSysId(this.flags['update-set'])
     return this.roleChange('grant', this.args.role, this.flags)
   }
 }

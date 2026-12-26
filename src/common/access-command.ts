@@ -5,7 +5,7 @@ import {Args, Errors} from '@oclif/core'
 import {flushLogs, ImpersonationError, isAccessAnalyzerError, RoleGrantError, RoleGrants} from '@sonisoft/now-sdk-ext-core'
 
 import {analyzerHelp, planLines, rerun} from '../services/access-display.service.js'
-import {clean, RecordCommand} from './record-command.js'
+import {clean, RecordCommand, SYS_ID} from './record-command.js'
 import {cancelOnInterrupt} from './script-run.js'
 
 export const userArg = Args.string({description: 'User name or sys_id of the user.', required: true})
@@ -42,10 +42,19 @@ export abstract class AccessCommand<T extends typeof Command> extends RecordComm
 
   /** Show a role change, and make it with --yes. */
   protected async roleChange(action: 'grant' | 'revoke', role: string, flags: {'expect-count'?: number; group?: string[]; 'in-role'?: string[]; 'update-set'?: string; user?: string[]; yes: boolean}): Promise<RoleChangePlan | RoleChangeResult> {
+    // oclif can miss conflicts when the flag declaring exactlyOne is absent.
+    const targets = {group: flags.group, role: flags['in-role'], user: flags.user}
+    const kinds = (['group', 'role', 'user'] as const).filter(kind => targets[kind] !== undefined)
+    if (kinds.length !== 1) {
+      this.error('Specify exactly one of --user, --group or --in-role.', {exit: 2})
+    }
+
+    const updateSet = flags['update-set']
+    if (updateSet !== undefined && !SYS_ID.test(updateSet)) this.error('--update-set must be a 32-character sys_id. Nothing was sent.', {exit: 2})
     const expected = flags['expect-count']
     if (action === 'revoke' && flags.yes && expected === undefined) this.error('Revoke requires --expect-count with --yes. Preview first.', {exit: 2})
-    const kind = flags.user ? 'user' : flags.group ? 'group' : 'role'
-    const grants = new RoleGrants(this.instance); const plan = await grants.plan({action, kind, recipients: (flags.user ?? flags.group ?? flags['in-role'])!, role})
+    const [kind] = kinds
+    const grants = new RoleGrants(this.instance); const plan = await grants.plan({action, kind, recipients: targets[kind]!, role})
     this.print(...planLines(plan))
     for (const warning of plan.warnings) this.note(`Note: ${clean(warning)}`)
     if (expected !== undefined && expected !== plan.changes.length) {
@@ -57,7 +66,7 @@ export abstract class AccessCommand<T extends typeof Command> extends RecordComm
       return plan
     }
 
-    const result = await grants.apply(plan, flags['update-set'] ? {updateSet: flags['update-set']} : {})
+    const result = await grants.apply(plan, updateSet === undefined ? {} : {updateSet})
     this.print(`${action === 'grant' ? 'Granted to' : 'Revoked from'} ${result.changed.length} ${kind}(s); read back.`)
     for (const {name, reason, sysId} of result.failed) this.note(`FAILED for ${clean(name)} (${sysId}): ${clean(reason)}`)
     if (result.failed.length > 0) process.exitCode = 1

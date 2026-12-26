@@ -22,7 +22,12 @@ The instance's own checks give the answer. Changes nothing.`
   }
 
   public async run(): Promise<CatalogItemVisibility | KnowledgeVisibility> {
-    const check = new VisibilityCheck(this.instance); const {article, item, 'knowledge-base': knowledgeBase} = this.flags; const {user} = this.args
+    const {article, item, 'knowledge-base': knowledgeBase} = this.flags
+    if ([article, item, knowledgeBase].filter(value => value !== undefined).length !== 1) {
+      this.error('Specify exactly one of --article, --item or --knowledge-base.', {exit: 2})
+    }
+
+    const check = new VisibilityCheck(this.instance); const {user} = this.args
     if (item !== undefined) {
       const result = await check.catalogItem(item, user)
       this.print(...itemLines(result))
