@@ -123,10 +123,12 @@ describe('checkFields', () => {
     expect(missing.notChecked[0]).toContain('the columns of sys_decision could not be read')
   })
 
-  it('reports the table as not checked when its columns cannot be read, or are incomplete', async () => {
+  it('reports the table as not checked when its columns cannot be read, and leaves a missing one open when they are incomplete', async () => {
     expect((await checkFields('u_missing', ['a'], reader())).schemaError).toContain('Table u_missing was not found')
     const partial = jest.fn(async () => schema('incident', [], [{code: 'truncated', message: 'More than 20000 dictionary entries', sourceTable: 'sys_dictionary'}]))
-    expect((await checkFields('incident', ['a'], partial)).schemaError).toContain('incomplete')
+    const check = await checkFields('incident', ['a'], partial)
+    expect(check.unknown).toEqual([])
+    expect(check.notChecked[0]).toContain('not among the columns of incident that could be read')
   })
 })
 
