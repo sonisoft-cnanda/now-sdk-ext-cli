@@ -4,6 +4,7 @@ import { UpdateSetManager } from '@sonisoft/now-sdk-ext-core'
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import {writeHints} from '../../common/hints.js'
 import { UpdateSetDisplayService } from '../../services/update-set-display.service.js'
 
 export class Inspect extends AuthenticatedCommand<typeof Inspect> {
@@ -13,8 +14,7 @@ export class Inspect extends AuthenticatedCommand<typeof Inspect> {
   static description = "Returns the set's name, state and description, the number of captured changes (sys_update_xml records), " +
     'and those changes grouped by type with the target name of each. At most 10000 captures are read.\n\n' +
     'It lists names, not sys_ids or payloads. For the sys_id of a capture, which nex update-set move-capture ' +
-    'needs, read the captures with nex query --table sys_update_xml --query "update_set=<sys_id>". The text ' +
-    'output leaves out the description.'
+    'needs, read the captures with nex query --table sys_update_xml --query "update_set=<sys_id>". Review the description before completing.'
   static examples = [
     {
       command: '<%= config.bin %> <%= command.id %> --sys-id us-001',
@@ -34,7 +34,7 @@ export class Inspect extends AuthenticatedCommand<typeof Inspect> {
   }
 static guide: CommandGuide = {
     effect: 'read',
-    keywords: ['contents', 'captures', 'customer updates', 'sys_update_xml', 'components'],
+    keywords: ['update set description', 'contents', 'captures', 'customer updates', 'sys_update_xml', 'components'],
     output: '{updateSet{sys_id, name, state, description}, totalRecords, components[{type, count, items[]}]}',
     seeAlso: ['update-set complete', 'update-set export', 'update-set move-capture'],
     useFor: [
@@ -63,6 +63,11 @@ static summary = 'Show what an update set holds: its captured changes, grouped b
       const lines = displayService.formatInspection(result, (flags.json ?? false) ?? false)
       for (const line of lines) {
         (flags.json ?? false) ? console.log(line) : this.log(line)
+      }
+
+      const {description, state} = result.updateSet
+      if (state === 'in progress' && typeof description === 'string' && !description.trim()) {
+        writeHints(['Description is blank. For a non-Default set, include --notes when completing on this instance after reviewing the captures. See nex update-set complete --help.'])
       }
     } catch (error) {
       this._logger.error("Error occurred when inspecting update set.", error as Error)
