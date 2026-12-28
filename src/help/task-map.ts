@@ -99,7 +99,7 @@ export const TASK_MAP: MapSection[] = [
   },
   {
     rows: [
-      {ids: ['update-set', 'update-set:create', 'update-set:use', 'update-set:current', 'update-set:restore'], label: 'update-set, update-set create|use|current|restore', text: 'List sets; create, select, show the working set.'},
+      {ids: ['update-set', 'update-set:create', 'update-set:use', 'update-set:current', 'update-set:restore'], label: 'update-set, update-set create|use|current|restore', text: 'Create with --description (ticket, what and why); use to select.'},
       {ids: ['update-set:inspect', 'update-set:export', 'update-set:complete', 'update-set:clone'], label: 'update-set inspect|export|complete|clone', text: 'See what a set holds; export it as XML; close it; copy it.'},
       {ids: ['update-set:move', 'update-set:move-capture', 'update-set:recapture'], label: 'update-set move|move-capture|recapture', text: 'Move captures between sets; capture a record anew.'},
       {ids: ['update-set:sources', 'update-set:retrieve', 'update-set:load', 'update-set:retrieved', 'update-set:preview', 'update-set:problems', 'update-set:decide', 'update-set:commit', 'update-set:compare'], label: 'update-set retrieve|load|preview|commit', text: 'Move a finished set to another instance.'},

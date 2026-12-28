@@ -75,6 +75,13 @@ maybe('nex commands and help --json, end to end', () => {
     expect(fs.readdirSync(home)).toEqual([])
   })
 
+  it('guides ticket handoff from root help through creation and completion', async () => {
+    const [root, create, notes] = await Promise.all([nex(['--help']), nex(['commands', '--search', 'update set description']), nex(['commands', '--search', 'completion notes'])])
+    expect(root.stdout).toMatch(/update-set create.*--description/)
+    expect(create.stdout.split('\n')[1]).toMatch(/^ {2}update-set create +write +/)
+    expect(notes.stdout.split('\n')[1]).toMatch(/^ {2}update-set complete +write +.*--notes/)
+  })
+
   it('--search columns returns schema first', async () => {
     const run = await nex(['commands', '--search', 'columns'])
     expect(run.code).toBe(0)

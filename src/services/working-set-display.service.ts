@@ -20,6 +20,7 @@ const REMEDIATION: Record<string, string> = {
   complete_not_applied: 'A business rule may have refused completion. Read the message in the UI or syslog.',
   create_not_applied: 'The set was not created as requested. Inspect sys_update_set before retrying.',
   default_update_set: 'A Default is not for development work and never ships. Create a set (nex update-set create --application) and use it; nex update-set restore can return to a Default.',
+  description_not_verified: 'Do not repeat completion. On the same instance, check the exact description with nex update-set inspect --sys-id SET_ID --json or in the UI if hidden. Restore your previous working set with nex update-set restore.',
   duplicate_capture: 'The target already holds a capture of this record, or the set holds two. Resolve the duplicate first.',
   evidence_unavailable: 'The instance did not return complete evidence. Retry the read; change nothing until it is complete.',
   invalid_input: 'Check the sys_ids, the application and the reason (letters, digits and simple punctuation).',
@@ -51,7 +52,7 @@ export function projectWorkingSetError(error: WorkingSetError, action: string): 
 
   // detail carries identifiers and counts only; core never puts names or payloads in it.
   return {action, code: error.code, ...(error.detail === undefined ? {} : {detail: error.detail}),
-    message: `Update set ${action} refused: ${error.code}.`, remediation, type: 'WorkingSetError'}
+    message: error.code === 'description_not_verified' ? 'The set is Complete but the supplied description could not be verified.' : `Update set ${action} refused: ${error.code}.`, remediation, type: 'WorkingSetError'}
 }
 
 const clean = (text: string): string => text.replaceAll(/\p{Cc}/gu, ' ')

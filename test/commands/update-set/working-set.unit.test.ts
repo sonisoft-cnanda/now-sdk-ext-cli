@@ -38,6 +38,16 @@ describe('update set working-set commands', () => {
     expect(complete).toHaveBeenCalledWith(SET, {expectedCaptures: 2})
   })
 
+  it('passes the handoff description with the reviewed count and rejects whitespace', async () => {
+    const complete = jest.spyOn(WorkingSetManager.prototype, 'completeUpdateSet').mockResolvedValue({...summary, state: 'complete'})
+    const target = command(UpdateSetComplete, {args: {set: SET}, flags: {description: 'STORY-1: Show priority for triage.', 'expected-captures': 2}})
+    target.checkInput()
+    await target.run()
+    expect(complete).toHaveBeenCalledWith(SET, {description: 'STORY-1: Show priority for triage.', expectedCaptures: 2})
+    target.flags.description = '   '
+    expect(() => target.checkInput()).toThrow('nonblank')
+  })
+
   it('renders a refusal as its public code and passes anything else on', async () => {
     const parent = jest.spyOn(AuthenticatedCommand.prototype as any, 'catch').mockResolvedValue(undefined)
     const target = command(UpdateSetComplete, {workingSetAction: 'complete'})

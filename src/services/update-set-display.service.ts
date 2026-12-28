@@ -97,6 +97,8 @@ export class UpdateSetDisplayService {
     lines.push(`Update Set: ${result.updateSet.name}`)
     lines.push(`  Sys ID:  ${result.updateSet.sys_id}`)
     lines.push(`  State:   ${result.updateSet.state}`)
+    const {description} = result.updateSet
+    lines.push(`  Description: ${typeof description === 'string' ? description.replaceAll(/\p{Cc}/gu, ' ').trim() || '(blank)' : '(not returned)'}`)
     lines.push(`  Total Records: ${result.totalRecords}`)
 
     if (result.components && result.components.length > 0) {
