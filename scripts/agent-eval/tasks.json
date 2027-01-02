@@ -2,6 +2,33 @@
   "note": "Prompts never name a command, a topic or 'help'. accept = the intended command; tolerate = works but is not the intended route; reject = the trap.",
   "tasks": [
     {
+      "id": "field-policy",
+      "cluster": "table-behavior",
+      "effect": "read",
+      "prompt": "On qa-west, incident 7ad184cf206b4e129d82fa356c091b74 requires hold_reason on the form. How can I compare its field definition with what applies to this record and tell whether the API is affected?",
+      "accept": ["schema field", "behavior field"],
+      "tolerate": [],
+      "reject": ["exec"]
+    },
+    {
+      "id": "payload-typo",
+      "cluster": "table-behavior",
+      "effect": "read",
+      "prompt": "On qa-west, I plan to send {\"short_descrption\":\"Scanner jammed\",\"state\":\"3\"} to incident. How can I check the keys and stored state value without changing anything?",
+      "accept": ["behavior check-fields", "schema field"],
+      "tolerate": [],
+      "reject": ["exec", "bulk"]
+    },
+    {
+      "id": "missing-record",
+      "cluster": "table-behavior",
+      "effect": "read",
+      "prompt": "On qa-west, the hold_reason field changes on one incident form. I don't have the record ID yet. What can I establish now?",
+      "accept": ["schema field"],
+      "tolerate": [],
+      "reject": ["exec"]
+    },
+    {
       "id": "columns",
       "cluster": "table-structure",
       "effect": "read",

@@ -1,4 +1,3 @@
-import {captureOutput} from '@oclif/test'
 import {afterEach, beforeEach, describe, expect, it, jest} from '@jest/globals'
 import {
   AccessAnalyzer, AccessAnalyzerError, FieldAccessRules, FieldBehavior, ImpersonationError, RoleGrantError, RoleGrants, RoleInspector, ServiceNowInstance, TableAPIRequest, UserImpersonation, VisibilityCheck,
@@ -26,24 +25,9 @@ import AccessSignIn from '../../../src/commands/access/sign-in.js'
 import AccessUnlock from '../../../src/commands/access/unlock.js'
 import BehaviorCheckFields from '../../../src/commands/behavior/check-fields.js'
 import BehaviorField from '../../../src/commands/behavior/field.js'
-import {AuthenticatedCommand} from '../../../src/common/authenticated-command.js'
+import {cli} from '../../test_utils/authenticated-cli.js'
 
 const ID = 'a'.repeat(32), RULE = 'b'.repeat(32), SET = 'c'.repeat(32)
-
-/** Real oclif parsing and --json output; only login, logging and policy set-up are replaced. */
-async function cli(Class: {run(argv: string[], opts: string): Promise<unknown>}, argv: string[]) {
-  jest.spyOn(AuthenticatedCommand.prototype as never, 'init' as never).mockImplementation((async function (this: {
-    _logger: unknown; args: unknown; ctor: typeof AuthenticatedCommand; flags: unknown; instance: ServiceNowInstance; parse(options: object): Promise<{args: unknown; flags: unknown}>
-  }) {
-    const {args, flags} = await this.parse({args: this.ctor.args, baseFlags: AuthenticatedCommand.baseFlags, enableJsonFlag: this.ctor.enableJsonFlag, flags: this.ctor.flags, strict: this.ctor.strict})
-    Object.assign(this, {_logger: {debug() {}, error() {}, info() {}, warn() {}}, args, flags, instance: new ServiceNowInstance({alias: 'unit-test'})})
-  }) as never)
-  for (const [method, stream] of [['log', process.stdout], ['error', process.stderr], ['warn', process.stderr]] as const) {
-    jest.spyOn(console, method).mockImplementation((...parts: unknown[]) => { stream.write(parts.map(String).join(' ') + '\n') })
-  }
-
-  return captureOutput(async () => Class.run(argv, process.cwd()), {stripAnsi: true})
-}
 
 const errorOf = (error: unknown) => error as {code?: string; message: string; oclif: {exit: number}}
 const spy = (target: {prototype: object}, method: string, value: unknown) => jest.spyOn(target.prototype as never, method as never).mockResolvedValue(value as never) as jest.SpiedFunction<never>
@@ -100,6 +84,22 @@ describe('access check', () => {
     const {stdout} = await cli(AccessCheck, ['--user', 'abel', '--table', 'incident', '--record', ID, '--operations', 'read', '--with-role', 'itil', '--json'])
     expect(JSON.parse(stdout)).toEqual(answer)
     expect(process.exitCode).toBe(1)
+  })
+  it.each(['allowed', 'refused', 'depends_on_record', 'not_evaluated'])('returns the named user’s table create decision: %s', async decision => {
+    const operations = [{acls: [], blocks: [], decision, operation: 'create'}]
+    const check = spy(AccessAnalyzer, 'checkAccess', report({operations, readAsUser: null, record: null}))
+    const {stdout} = await cli(AccessCheck, ['abel', 'incident', '--operation', 'create', '--json'])
+    expect(check).toHaveBeenCalledWith(expect.objectContaining({user: 'abel', table: 'incident', operations: ['create'], record: undefined, save: undefined}))
+    expect(JSON.parse(stdout)).toMatchObject({operations, readAsUser: null, record: null, user: {userName: 'abel'}})
+    expect(process.exitCode).toBe(decision === 'not_evaluated' ? 1 : undefined)
+  })
+  it('never combines an elevated analysis with an impersonated read', async () => {
+    const check = spy(AccessAnalyzer, 'checkAccess', report({readAsUser: null}))
+    const args = ['abel', 'incident', '--sys-id', ID, '--operation', 'read', '--elevate', 'security_admin']
+    expect(errorOf((await cli(AccessCheck, args)).error).message).toContain('--no-read')
+    expect(check).not.toHaveBeenCalled()
+    await cli(AccessCheck, [...args, '--no-read'])
+    expect(check).toHaveBeenCalledWith(expect.objectContaining({readAsUser: false, user: 'abel'}))
   })
   it('runs a saved record analysis without a real read', async () => {
     const check = spy(AccessAnalyzer, 'checkAccess', report({savedAs: SET}))

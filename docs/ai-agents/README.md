@@ -2,6 +2,18 @@
 
 This directory contains guidance files that enable AI coding assistants to use the `nex` CLI for ServiceNow platform automation. These files bridge the gap between MCP server tool descriptions and CLI-driven workflows, allowing agents to operate with the same effectiveness as if they had MCP access.
 
+## Start with the installed CLI
+
+No agent files or credentials are needed for discovery. For a single operation, shortlist commands with
+`nex commands --search columns --effect read`, then request just the selected command's `--help --json`.
+Use the installed command help for current flags and effects.
+
+For multi-step questions, `nex skills` lists built-in guides. Open `nex skills diagnose-field` for form vs.
+API behavior or `nex skills preflight-payload` for proposed keys and choice values. Add `--json` to read
+the steps and stopping conditions programmatically. Opening a guide is offline; it does not run commands
+or install files. Before any instance read, confirm the target and use the same explicit alias with `--auth`
+and `--read-only`. Ask for missing inputs rather than using an example identifier.
+
 ## What's Included
 
 | File | Purpose | Target |

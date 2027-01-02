@@ -13,7 +13,7 @@ Pass exactly one of --scope (a scope name, or global) and --scope-id. A record A
 
 With --role, the ACL is inserted inactive, given the roles, cleared of the snc_internal role the platform adds to an ACL that has none, checked, and only then activated. Without --role nothing is removed, and the result warns when the active ACL has no role but snc_internal and no condition or script: every internal user passes it.
 
-The run elevates to security_admin on its own and fails if the user may not elevate to it. Every write is verified by reading back the record and its update set capture. --update-set names an In progress set of that application; without it the captures are expected in your current update set for the application. An installed Store application needs --acknowledge-upgrade-skip and --update-set.
+The run requests security_admin automatically. Check eligibility with nex elevation using the same --auth. Elevation lasts only for that session; --scope selects the application and grants no permissions. Every write is verified by reading back the record and its update set capture. --update-set names an In progress set of that application; without it the captures are expected in your current update set for the application. An installed Store application needs --acknowledge-upgrade-skip and --update-set.
 
 A script or a javascript: condition is code the instance runs at every check, so it needs execute as well as write: --deny-execute refuses it. If a step fails after the insert, the error code is partially_applied and the message says whether the ACL was left active or inactive.`
   static enableJsonFlag = true

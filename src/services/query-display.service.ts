@@ -1,6 +1,23 @@
 import {describeRecordFileFormat, type RecordFileFormat} from '@sonisoft/now-sdk-ext-core'
+import * as core from '@sonisoft/now-sdk-ext-core'
 
 import {type Page} from '../common/paging.js'
+
+export type Traversal = {
+  differenceFromInitial: null | number
+  gapObserved: boolean | null
+  initialTotal: null | number
+  returned: number
+  windowsRead: number
+  windowsWithGaps: number
+}
+
+function traversalNote({differenceFromInitial, gapObserved, windowsRead, windowsWithGaps}: Traversal): string {
+  const windows = `${windowsRead} window${windowsRead === 1 ? '' : 's'}`
+  const gaps = gapObserved === null ? `gap status unknown across ${windows}` : `gaps in ${windowsWithGaps} of ${windows}`
+  const difference = differenceFromInitial === null ? 'unknown' : `${differenceFromInitial > 0 ? '+' : ''}${differenceFromInitial}`
+  return `Traversal: ${gaps}; difference from initial count after offset: ${difference}.`
+}
 
 const UNKNOWN_TOTAL = 'The instance returned no total. More records may match, even after a short or empty page.'
 
@@ -256,8 +273,13 @@ export class QueryDisplayService {
    * Format generic table query results for display.
    * Returns lines for console output, or JSON string if jsonOutput is true.
    */
-  formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {all?: boolean; fields?: string; limit?: number; next?: string; page?: Page; total?: number} = {}): string[] {
-    const {page} = options
+  formatTableResults(records: any[], tableName: string, jsonOutput: boolean, options: {all?: boolean; fields?: string; limit?: number; next?: string; page?: Page; total?: number; traversal?: Traversal} = {}): string[] {
+    const {page, traversal} = options
+    // Older Core versions still provide pagination. Keep their original output until upgraded.
+    const {recordWindowCoverage} = core as {recordWindowCoverage?: (page: Page) => {expectedInWindow: number; returned: number; state: 'matched' | 'partial'; unreturned: number} | {state: 'unknown'}}
+    const coverage = page && !options.all ? recordWindowCoverage?.({...page, count: records.length}) : undefined
+    const gap = coverage?.state === 'partial' ? coverage : undefined
+    const note = gap && `Partial page: ${gap.returned} of ${gap.expectedInWindow} expected records returned in this window. The counts do not establish why.`
     if (jsonOutput) {
       // Where the page sits and whether more match, as data: `more` and `next` say whether to read again, and how.
       return [JSON.stringify({
@@ -265,7 +287,9 @@ export class QueryDisplayService {
         ...(page ? {
           limit: page.limit, more: page.total === undefined ? null : page.more, offset: page.offset, ...(page.total === undefined ? {} : {total: page.total}),
           ...(page.more && options.next ? {next: {command: options.next, offset: page.nextOffset}} : {}),
-          // With --all there is no next page: why records are missing, as data.
+          ...(gap ? {coverage: gap} : {}),
+          ...(options.all && traversal ? {traversal} : {}),
+          // Preserve the original --all stop and net shortfall fields.
           ...(options.all && page.more ? {stopped: 'table_grew'} : {}),
           ...(options.all && !page.more && page.total !== undefined && page.total - page.offset > records.length ? {unreturned: page.total - page.offset - records.length} : {}),
         } : {}),
@@ -275,6 +299,13 @@ export class QueryDisplayService {
     const lines: string[] = [];
 
     if (records.length === 0) {
+      if (options.all && traversal) {
+        lines.push(`\nNo records returned from "${tableName}" (${counted(0, options.total, 'record')}).`)
+        lines.push(`  ${traversalNote(traversal)}`)
+        if (page?.more) lines.push('  Reading stopped while more records matched.')
+        return lines
+      }
+
       if (page && page.total === undefined) {
         lines.push(`\nNo records returned on this page of "${tableName}". ${UNKNOWN_TOTAL}`)
         return lines
@@ -285,9 +316,10 @@ export class QueryDisplayService {
         return lines
       }
 
-      // Past the end, or a page whose records this user may not read: the total says which.
+      // A count gap alone does not establish why rows were omitted.
       if (page && page.total !== undefined && page.total > 0) {
         lines.push(`\nNo records on this page of "${tableName}" (--offset ${page.offset}); the query matches ${page.total} in all.`)
+        if (note) lines.push(`  ${note}`)
         if (page.more && options.next) lines.push(`  Next page: ${options.next}`)
         return lines
       }
@@ -346,12 +378,14 @@ export class QueryDisplayService {
 
     // Whatever this table left out, it says: a result that looks complete and is not costs more than a longer one.
     const notes: string[] = [];
+    if (options.all && traversal) notes.push(traversalNote(traversal))
     // With --all the range is everything from the offset on.
     const last = options.all ? page?.total ?? 0 : end
     const hiddenRows = page?.total === undefined || (options.all && page.more) ? 0 : Math.max(last - page.offset - records.length, 0)
     // Over several pages the table can have changed since the first one counted.
     if (hiddenRows > 0 && options.all) notes.push(`${hiddenRows} of the ${page?.total} records counted when the read began ${hiddenRows === 1 ? 'was' : 'were'} not returned: this user may not read ${hiddenRows === 1 ? 'it' : 'them'}, or ${hiddenRows === 1 ? 'it' : 'they'} changed since.`)
-    else if (hiddenRows > 0) notes.push(`${hiddenRows} record${hiddenRows === 1 ? '' : 's'} in this range ${hiddenRows === 1 ? 'is' : 'are'} not shown: this user may not read ${hiddenRows === 1 ? 'it' : 'them'}.`)
+    else if (note) notes.push(note)
+    else if (!recordWindowCoverage && hiddenRows > 0) notes.push(`${hiddenRows} record${hiddenRows === 1 ? '' : 's'} in this range ${hiddenRows === 1 ? 'is' : 'are'} not shown: this user may not read ${hiddenRows === 1 ? 'it' : 'them'}.`)
     const absent = named.filter(field => !available.includes(field));
     if (absent.length > 0) notes.push(`No record on this page has ${absent.join(', ')}: empty, or not readable by this user.`);
     if (hidden.length > 0) {

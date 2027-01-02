@@ -4,6 +4,7 @@ import {type CommandGuide, type Effect, EFFECT_LINE, guideOf} from '../common/co
 import {nearest, usageLine} from '../common/usage-errors.js'
 import {isGlobalFlag} from './command-help.js'
 import {covers, type MapSection, TASK_MAP} from './task-map.js'
+import {workflowSearch} from './workflows.js'
 
 /**
  * The catalogue of nex's commands, for `nex commands`.
@@ -278,6 +279,8 @@ export interface CatalogueResult {
   sharedFlags: CatalogueFlag[]
   /** Commands listed with no filter: what count is out of. */
   total: number
+  /** Exact workflow names for the local skills match, never extra command rows. */
+  workflows?: string[]
 }
 
 /** Apply `nex commands`' flags to the catalogue. */
@@ -289,9 +292,22 @@ export function queryCatalogue(catalogue: Catalogue, query: CatalogueQuery): Cat
   const commands = search ? searchCatalogue(filtered, search) : filtered
   const result: CatalogueResult = {commands, count: commands.length, plugins: catalogue.plugins, sharedFlags: catalogue.sharedFlags, total: visible.length}
   if (effects) result.effect = effects
-  if (search) result.search = search
+  if (search) {
+    result.search = search
+    if (commands.some(entry => entry.id === 'skills')) {
+      const phrase = fold(search)
+      const names = Object.keys(workflowSearch).filter(name => workflowSearch[name].includes(phrase))
+      if (names.length > 0) result.workflows = names
+    }
+  }
+
   if (search && commands.length === 0) result.closest = closestIds(filtered.length > 0 ? filtered : visible, search)
   return result
+}
+
+function searchSummary(entry: CatalogueEntry, bin: string, names?: string[]): string {
+  if (entry.id !== 'skills' || !names?.length) return entry.summary
+  return names.map(name => `${bin} skills ${name}`).join(', ')
 }
 
 /** `nex commands` as text: one line per command, then the plugins' commands. */
@@ -313,7 +329,8 @@ export function renderCatalogue(result: CatalogueResult, bin: string): string {
   const lines = [head]
   for (const entry of result.commands) {
     const marks = [entry.hidden ? 'hidden' : '', entry.deprecated ? (entry.deprecated.to ? `deprecated, use ${bin} ${entry.deprecated.to}` : 'deprecated') : ''].filter(Boolean)
-    const summary = marks.length > 0 ? `[${marks.join('; ')}] ${entry.summary}` : entry.summary
+    const text = searchSummary(entry, bin, result.workflows)
+    const summary = marks.length > 0 ? `[${marks.join('; ')}] ${text}` : text
     lines.push(`  ${entry.id.padEnd(width)}  ${(entry.effect ?? '-').padEnd(7)}  ${summary}`.trimEnd())
   }
 

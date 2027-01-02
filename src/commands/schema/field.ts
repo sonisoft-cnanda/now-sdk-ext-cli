@@ -6,9 +6,11 @@ import { EffectiveSchema, isPolicyRefusal, isTableReadError, Logger, NowStringUt
 
 import { AuthenticatedCommand } from '../../common/authenticated-command.js'
 import { type CommandGuide } from '../../common/command-guide.js'
+import {type ColumnReport, readEvidence, requireDiagnostics} from '../../common/schema-evidence.js'
 import { fieldArg, tableArg } from '../../common/table-arg.js'
 import { nearest } from '../../common/usage-errors.js'
 import { SchemaDisplayService } from '../../services/schema-display.service.js'
+import {columnLines} from '../../services/schema-evidence-display.service.js'
 
 export class Field extends AuthenticatedCommand<typeof Field> {
 
@@ -19,7 +21,7 @@ static description = 'Returns one column of a table: label, type, maximum length
     'state returns it, with the choice list incident has of its own. A dictionary override on the table is applied. ' +
     'Choices are the active ones in English; nex metadata choice get returns another language, and the inactive ones.\n\n' +
     'A column that does not exist on the table or its ancestors fails, and names the nearest column names.\n\n' +
-    'Text output leaves out the default, comments and hint; --json has them.';
+    'Text output leaves out the default, comments and hint; --json has them. With --evidence, get active definition and setting sources instead, without labels, choices, comments or default contents. Unknown settings report their limits.';
 static examples = [
     {
       description: 'Explain the category field on the incident table',
@@ -29,8 +31,10 @@ static examples = [
       description: 'Explain the state field, which incident inherits from task, with incident\'s own choices',
       command: '<%= config.bin %> <%= command.id %> --table incident --field state --json',
     },
+    {description: 'Trace the definition and overrides for state', command: '<%= config.bin %> <%= command.id %> incident state --evidence --json'},
   ]
 static flags = {
+    evidence: Flags.boolean({description: 'Show caller-visible definition and setting evidence instead of ordinary details (off by default).'}),
     'table': Flags.string({
       char: 't',
       description: 'Table name. The column may be one the table inherits. Also accepted as the first argument',
@@ -51,8 +55,8 @@ static flags = {
   }
 static guide: CommandGuide = {
     effect: 'read',
-    keywords: ['column', 'field', 'dictionary', 'choices', 'choice values', 'dropdown values', 'data type'],
-    output: '{field, table, definedOn, inherited, label, type, maxLength, mandatory, readOnly, referenceTable, default, overriddenOn, hint, comments, choices[{value, label}], choicesFrom}',
+    keywords: ['evidence', 'provenance', 'column', 'field', 'dictionary', 'choices', 'choice values', 'dropdown values', 'data type', 'inherited field', 'field definition', 'defining table', 'dictionary override'],
+    output: '{field, table, definedOn, inherited, label, type, maxLength, mandatory, readOnly, referenceTable, default, overriddenOn, hint, comments, choices[{value, label}], choicesFrom}; --evidence: {result, evidence}',
     seeAlso: ['schema', 'metadata choice get'],
     useFor: [
       'the type, length, mandatory and read-only settings of one column',
@@ -68,8 +72,19 @@ static guide: CommandGuide = {
   static positionalFlags = {table: true, field: true}
 static summary = 'Show one column of a table: type, length, mandatory, read-only and its choice values.'
 
-  async run(): Promise<void> {
+  protected checkInput(): void {
+    if (this.flags.evidence) requireDiagnostics('explainColumn')
+  }
+
+  async run(): Promise<ColumnReport | void> {
     const {args, flags} = await this.parse(Field);
+    if (flags.evidence) {
+      const report = await readEvidence(this.instance, flags.table, flags.field)
+      if (!this.jsonEnabled()) for (const line of columnLines(report)) this.log(line)
+      if (report.result.selected.basis === 'unknown') process.exitCode = 1
+      return report
+    }
+
     const displayService = new SchemaDisplayService();
 
     try {

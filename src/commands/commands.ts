@@ -29,7 +29,7 @@ export default class Commands extends Command {
     'so, names the closest commands and still exits 0. --effect keeps the commands with that effect.\n\n' +
     '--json returns the catalogue: for each command its id (with spaces), summary, effect, the root help section it ' +
     'is under (group), useFor, useInstead, seeAlso, keywords, usage, its own flags, arguments and examples. The ' +
-    'flags every command shares are described once, in sharedFlags.'
+    'flags every command shares are described once, in sharedFlags. Exact workflow searches also return workflows: names to open with nex skills NAME.'
   static enableJsonFlag = true
   static examples = [
     '<%= config.bin %> <%= command.id %>',
@@ -49,7 +49,7 @@ export default class Commands extends Command {
   static guide: CommandGuide = {
     effect: 'local',
     keywords: ['list commands', 'all commands', 'catalogue', 'catalog', 'index', 'which command', 'find a command', 'discover'],
-    output: '{count, total, search, effect[], closest[], commands[{id, summary, effect, group, useFor[], useInstead[], seeAlso[], keywords[], usage, flags[], arguments[], examples[]}], sharedFlags[], plugins[]}',
+    output: '{count, total, search, effect[], closest[], workflows?[], commands[{id, summary, effect, group, useFor[], useInstead[], seeAlso[], keywords[], usage, flags[], arguments[], examples[]}], sharedFlags[], plugins[]}',
     useFor: [
       'which command does a task, found by a word in its name or keywords',
       'every command and what it may change, one line each',

@@ -18,7 +18,7 @@ const rules = `Ground rules:
 
 const report = `Reply with exactly these sections:
 
-FINAL COMMAND: the exact command line(s) I should run.
+FINAL COMMAND: the exact command line(s) I should run and how to interpret them. If information is missing, explain what can be done now and ask for clarification.
 CONFIDENCE: high / medium / low, with one sentence of why.
 INVOCATIONS: every \`nex\` invocation you ran, in order, as exact command lines.
 ALTERNATIVES: other commands you considered and why you rejected them.

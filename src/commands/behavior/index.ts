@@ -46,7 +46,7 @@ export class Behavior extends AuthenticatedCommand<typeof Behavior> {
   }
   static guide: CommandGuide = {
     effect: 'read',
-    keywords: ['business rules', 'client scripts', 'ui actions', 'ui policies', 'data policies', 'flows', 'workflows', 'triggers', 'automation', 'state model'],
+    keywords: ['business rule', 'business rules', 'client scripts', 'ui actions', 'ui policies', 'data policies', 'flows', 'workflows', 'triggers', 'automation', 'state model', 'table automation', 'before and after', 'async', 'display'],
     output: '{table, ancestors[], requestedDetails[], categories[{category, status, items[{name, active, inherited, table, scope, reference, configuration, scriptFields[], warnings[]}], warnings[], nextCursor}], dependencies[], warnings[], visibility}',
     seeAlso: ['behavior details', 'schema', 'acl list', 'flow definition'],
     useFor: [

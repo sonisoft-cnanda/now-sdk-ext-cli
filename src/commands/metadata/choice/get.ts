@@ -12,7 +12,7 @@ export default class MetadataChoiceGet extends MetadataBaseCommand<typeof Metada
   static args = {table: tableArg, column: columnArg}
   static description = `Returns each choice's value, label, sequence, inactive flag, hint and dependent value, in list order, with the
 column's dictionary Choice setting. One language is read (--language). The column may be inherited: it is found on
-the table or on the nearest table it extends.
+the table or on the nearest table it extends. For proposed data, check keys too (nex skills preflight-payload). Restricted lists use active stored values, not labels. Match dependentValue to the parent; suggestion lists can allow free text.
 
 "choiceSet" is the list's application file (sys_choice_set): its scope, a sys_id (or global), is the application to
 change the list in: pass it as --scope-id (or --scope global). A table without one shows the list of the table
@@ -29,7 +29,7 @@ that defines the column. Choices show on the form only when the column's Choice 
   }
   static guide: CommandGuide = {
     effect: 'read',
-    keywords: ['choices', 'choice list', 'dropdown values', 'picklist', 'options', 'sys_choice', 'state values'],
+    keywords: ['choices', 'choice list', 'dropdown values', 'picklist', 'options', 'sys_choice', 'state values', 'stored choice value', 'choice labels', 'label vs value'],
     output: '{table, element, language, column{table, type, choice, scope}, choiceSet{sysId, scope, updateName}, choices[{value, label, sequence, inactive, hint, dependentValue, language, sysId}]}',
     seeAlso: ['metadata choice set', 'metadata choice remove', 'schema field'],
     useFor: [

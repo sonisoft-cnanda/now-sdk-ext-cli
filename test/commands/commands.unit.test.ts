@@ -72,6 +72,23 @@ describe('nex commands', () => {
     expect(text.split('\n')[0]).toMatch(/commands match "columns", best first\.$/)
   })
 
+  // Held-out task wording, not command names or verbatim guide keywords. Search the full
+  // catalogue (including writes) so a tempting but unsafe first result fails the test.
+  it.each([
+    ['who changed this field', 'record history'],
+    ['audit old value', 'record history'],
+    ['why flow not firing', 'flow why'],
+    ['explain trigger condition', 'flow why'],
+    ['scripts calling a function', 'search'],
+    ['search application code', 'search'],
+    ['business rules on table', 'behavior'],
+    ['before business rules', 'behavior'],
+  ])('routes "%s" to %s first', async (phrase, id) => {
+    const {result, text} = await run(['--search', phrase])
+    expect(result!.commands[0]).toMatchObject({effect: 'read', id})
+    expect(listed(text)[0]).toBe(id)
+  })
+
   it('ranks an id match first, then a keyword, then the rest', async () => {
     const {result} = await run(['--search', 'schema'])
     const ids = result!.commands.map(entry => entry.id)
@@ -123,6 +140,15 @@ describe('nex commands', () => {
     expect(document.sharedFlags.map((flag: {name: string}) => flag.name)).toEqual(expect.arrayContaining(['auth', 'read-only', 'deny-write']))
     expect(schema.examples[0].command).toMatch(new RegExp(`^${config.bin} schema `))
     for (const entry of document.commands) for (const key of ['id', 'summary', 'effect', 'group', 'useFor', 'useInstead', 'flags', 'arguments', 'examples']) expect(entry).toHaveProperty(key)
+  })
+
+  it('explains execution and scope assignment on the update-set create --application flag', async () => {
+    const {result} = await run(['--json'])
+    const create = result!.commands.find(entry => entry.id === 'update-set create')!
+    const description = create.flags.find(flag => flag.name === 'application')!.description
+    expect(description).toMatch(/background script/i)
+    expect(description).toMatch(/--deny-execute refuses/i)
+    expect(description).toMatch(/omit.*instance assign.*scope/i)
   })
 
   it('every listed command has an effect and a task-map group', async () => {

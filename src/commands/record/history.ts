@@ -28,7 +28,7 @@ export default class RecordHistory extends RecordCommand<typeof RecordHistory> {
     output: '{record{table, sysId, exists}, changes[{sysId, changedOn, user, field, oldValue, newValue, reason}], hasMore, notes[]}',
     seeAlso: ['record journal', 'record versions', 'record deleted'],
     useFor: [
-      'who changed a field of a record, and when',
+      'who changed a field on this record, and when',
       'what the value was before',
       'what happened to a record that is now deleted',
     ],

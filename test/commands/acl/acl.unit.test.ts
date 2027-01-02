@@ -160,6 +160,31 @@ describe('nex acl failures', () => {
     return thrown as Errors.CLIError & {acl?: {code: string; messages: string[]; sysId?: string}}
   }
 
+  it.each([true, false])('stops on unverified elevation, without retry or fallback (json=%s)', async json => {
+    const create = jest.spyOn(AclManager.prototype, 'create').mockRejectedValue(new AclError('elevation_required', 'security_admin'))
+    const {lines, target} = command(AclCreate, {}, {...scope, operation: 'read', table: 'x_app_request', type: 'record'}, json)
+    const failure = await target.run().catch((error: Error) => caught(error, json))
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(lines).toEqual([])
+    expect(failure.acl).toMatchObject({code: 'elevation_required', writeAttempted: false})
+    const advice = failure.suggestions.join(' ')
+    for (const phrase of ['verify active security_admin', 'same --auth', 'new session', 'not permissions', 'impersonated read']) expect(advice).toContain(phrase)
+  })
+
+  it('reports only the verified write on the authorized path with the same flags', async () => {
+    const create = jest.spyOn(AclManager.prototype, 'create').mockResolvedValue({...result, acl: {...record, name: 'x_app_request', type: 'record'}})
+    const {target} = command(AclCreate, {}, {...scope, operation: 'read', table: 'x_app_request', type: 'record'})
+    expect(target.instanceSettings('dev', {}).elevatedRoles).toEqual(['security_admin'])
+    await expect(target.run()).resolves.toMatchObject({acl: {name: 'x_app_request'}, writes: [{sysId: ACL}]})
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps application scope failures separate from session and permission checks', () => {
+    const failure = projectAclError(new MetadataScopeError('scope_mismatch'), {action: 'acl update'})
+    expect(failure.remediation[0]).toContain('nex acl show')
+    expect(failure.remediation.join(' ')).not.toContain('elevate')
+  })
+
   it('projects an ACL refusal with its remediation', async () => {
     const error = await caught(new AclError('elevation_required', 'security_admin'))
     expect(error).toBeInstanceOf(Errors.CLIError)
@@ -187,7 +212,11 @@ describe('nex acl failures', () => {
     jest.spyOn(Command.prototype as never, 'catch' as never).mockImplementation(async (e: unknown) => { thrown = e as never })
     const {target} = command(AclCreate, {}, scope)
     target.executing = true
-    await target.catch(new RoleElevationError('not_elevatable', ['security_admin'], ['x_app.auditor']))
+    const denied = new RoleElevationError('not_elevatable', ['security_admin'], ['x_app.auditor', '<private-sentinel>'])
+    denied.message = 'raw private-sentinel'
+    await target.catch(denied)
+    expect(JSON.stringify(thrown)).not.toContain('private-sentinel')
+    expect(thrown?.message).not.toContain('private-sentinel')
     expect(thrown).toBeInstanceOf(Errors.CLIError)
     expect(thrown?.elevation).toEqual({available: ['x_app.auditor'], code: 'not_elevatable', roles: ['security_admin']})
     expect((thrown as unknown as {code: string}).code).toBe('not_elevatable')
@@ -218,6 +247,18 @@ describe('nex acl failures', () => {
     expect(failure.remediation[0]).toContain('--scope')
     expect(failure.writeAttempted).toBeUndefined()
     expect(projectAclError(new MetadataScopeError('elevation_required'), {action: 'acl create'}).remediation[0]).toContain('security_admin')
+  })
+
+  it('does not echo an unknown elevation code, even as a partial failure', () => {
+    const error = Object.assign(new RoleElevationError('request_failed'), {code: 'private-sentinel'})
+    const failure = projectAclError(new AclPartialError(ACL, 'create', 'inactive', error), {action: 'acl create'})
+    expect(failure.messages).toContain('Failed step: elevation_failed')
+    expect(JSON.stringify(failure)).not.toContain('private-sentinel')
+  })
+
+  it.each([undefined, 'bad', ['<private-sentinel>']])('does not infer absence of roles from malformed availability: %j', available => {
+    const error = Object.assign(new RoleElevationError('not_elevatable'), {available})
+    expect(elevationRemedy(error)[0]).toContain('could not be confirmed')
   })
 
   it('remediates each elevation failure', () => {
