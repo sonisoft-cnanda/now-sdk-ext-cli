@@ -1,6 +1,7 @@
 import {type CommandGuide, type Effect, EFFECT_LINE, guideOf} from '../common/command-guide.js'
 import {type CatalogueArgument, type CatalogueExample, type CatalogueFlag} from './catalogue.js'
 import {type RootModel} from './root.js'
+import {relatedWorkflows} from './workflows.js'
 
 /**
  * The help pages as JSON documents: `nex --help --json`, `nex help flags --json`, `nex <topic> --help --json`, `nex <command> --help --json`
@@ -33,6 +34,7 @@ export interface GuideModel {
   seeAlso: string[]
   useFor: string[]
   useInstead: Array<{command: string; for: string}>
+  workflows?: string[]
 }
 
 export interface CommandHelpDocument {
@@ -79,9 +81,10 @@ export interface FlagsHelpDocument {
 export type HelpDocument = CommandHelpDocument | FlagsHelpDocument | RootHelpDocument | TopicHelpDocument
 
 /** The guide part of a command page. The text page renders this; the JSON document carries it. */
-export function guideModel(command: unknown): GuideModel | undefined {
+export function guideModel(command: {id: string}): GuideModel | undefined {
   const guide: CommandGuide | undefined = guideOf(command)
   if (!guide) return undefined
+  const names = relatedWorkflows(command.id).map(workflow => workflow.name)
   return {
     effect: guide.effect,
     effectLine: EFFECT_LINE[guide.effect],
@@ -90,6 +93,7 @@ export function guideModel(command: unknown): GuideModel | undefined {
     seeAlso: guide.seeAlso ?? [],
     useFor: guide.useFor,
     useInstead: guide.useInstead ?? [],
+    ...(names.length > 0 ? {workflows: names} : {}),
   }
 }
 

@@ -157,6 +157,16 @@ nex --help
 
 ## 🎯 Quick Start
 
+### Find a command or workflow offline
+
+No configuration is needed to read help. For a single operation, use `nex commands --search columns --effect read`
+for a short list, then `nex schema field --help --json` for the selected command's arguments and examples.
+
+For a multi-step question, run `nex skills`. Use `nex skills diagnose-field` to compare field definitions
+with record behavior, or `nex skills preflight-payload` to check proposed keys and stored values. Add `--json`
+for structured steps. These guides do not run the examples. Instance reads require credentials; confirm the
+alias and use `--auth` and `--read-only` on each read.
+
 ### 1. Configure Authentication
 
 Install the CLI, then sign in to your ServiceNow instance. The credential store

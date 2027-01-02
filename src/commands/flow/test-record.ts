@@ -13,7 +13,8 @@ export default class FlowTestRecord extends FlowAuthoringCommand<typeof FlowTest
   static description = 'This runs the flow for real: its actions change records, send notifications and call integrations. Use a ' +
     'scratch record. The flow need not be published; it runs as it is saved.\n\n' +
     '--record is for a flow with a created, updated, or created-or-updated trigger: the record must be in the ' +
-    'table of the trigger. nex does not check the trigger condition against the record; nex flow why does. ' +
+    'table of the trigger. Even for a created trigger, this uses an existing record; it does not insert the trigger record or prove a user can create it. ' +
+    'nex does not check the trigger condition against the record; nex flow why does. ' +
     '--inputs is for a subflow.\n\n' +
     'Without --wait the command returns when the run was accepted. With --wait it follows the run until it ' +
     'ends or --timeout passes; the run is never cancelled. The exit code is 1 when the test was not accepted ' +

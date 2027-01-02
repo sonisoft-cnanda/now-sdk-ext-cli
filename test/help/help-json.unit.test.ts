@@ -79,6 +79,35 @@ describe('help --json', () => {
     expect(schema.description).toContain('Lists every column a record of the table has: the ones the table defines and the ones it inherits')
   })
 
+  it('distinguishes a create decision, a real flow test and an authorized insert', async () => {
+    const check = await document(['access', 'check', '--json'])
+    expect(check.effect).toBe('execute')
+    expect(check.description).toContain('does not insert a record')
+    expect(check.examples).toContainEqual(expect.objectContaining({command: expect.stringContaining('abel.tuter incident --operation create')}))
+    const flow = await document(['flow', 'test-record', '--json'])
+    expect(flow.effect).toBe('execute')
+    expect(flow.description).toContain('runs the flow for real')
+    expect(flow.description).toContain('existing record; it does not insert the trigger record')
+    const batch = await document(['batch', 'create', '--json'])
+    expect(batch.effect).toBe('write')
+    expect(batch.description).toContain('writes as the authenticated account')
+    expect(batch.description).toContain('explicit authorization')
+  })
+
+  it.each([
+    {id: 'record history', flags: ['table', 'sys-id', 'field', 'since'], limit: 'No rows does not prove that nothing changed'},
+    {id: 'flow why', flags: ['flow', 'record'], limit: 'evidence about now, not about the time of the event'},
+    {id: 'search', flags: ['term', 'scope', 'search-group', 'table'], limit: '--table needs --search-group'},
+    {id: 'behavior', flags: ['table', 'category', 'when', 'include-inherited'], limit: 'not a prediction of execution'},
+  ])('$id help identifies inputs and limits of the evidence', async ({id, flags, limit}) => {
+    const args = id.split(' ')
+    const page = await document([...args, '--json'])
+    expect(page).toMatchObject({effect: 'read', id})
+    expect(page.flags.map((flag: {name: string}) => flag.name)).toEqual(expect.arrayContaining(flags))
+    expect(page.description).toContain(limit)
+    expect((await help(args)).replaceAll(/\s+/g, ' ')).toContain(limit)
+  })
+
   it('a nested and a deprecated command', async () => {
     const nested = await document(['flow', 'debug', 'run', '--json'])
     expect(nested.id).toBe('flow debug run')

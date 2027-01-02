@@ -39,7 +39,9 @@ export class Create extends AuthenticatedCommand<typeof Create> {
   ]
   static flags = {
     'application': Flags.string({
-      description: 'Application of the new set: global, a sys_scope sys_id, or a scope name matching one active application. The set\'s application is verified after creation.',
+      description: 'Scope: global, a sys_scope sys_id, or a scope name matching one active application. ' +
+        'Runs a background script (--deny-execute refuses it) and verifies the scope after creation. ' +
+        'Omit to let the instance assign the scope.',
       required: false,
     }),
     'description': Flags.string({

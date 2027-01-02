@@ -25,7 +25,7 @@ describe('scripts/agent-eval/sandbox.sh', () => {
     fs.writeFileSync(path.join(dir, 'bin', 'run.js'), `import fs from 'node:fs'
 fs.writeFileSync(${JSON.stringify(path.join(dir, 'started'))}, process.env.SN_CRED_STORE_PATH + ' ' + process.env.NEX_POLICY_DENY)
 console.log('ran')
-process.exitCode = process.argv.includes('--fail') ? 1 : 0`)
+process.exitCode = process.argv.includes('--fail') ? 1 : Number(process.argv[2]) || 0`)
   })
   afterEach(() => fs.rmSync(dir, {force: true, recursive: true}))
 
@@ -37,6 +37,18 @@ process.exitCode = process.argv.includes('--fail') ? 1 : 0`)
       expect(started()).toBe(false)
       expect(traced()[0].outcome).toBe('refused-by-sandbox')
     })
+
+  it('records exit outcomes without guessing from output or treating every failure as usage', () => {
+    for (const code of [0, 1, 2, 3, 4, 9]) expect(run(String(code)).status).toBe(code)
+    expect(traced().map(row => row.outcome)).toEqual(['ok', 'failed', 'usage-error', 'auth-error', 'policy-denied', 'failed'])
+  })
+
+  it('never accepts an extra argument before colon-form help or logs an auth suffix', () => {
+    expect(run('auth:import', 'SENTINEL', '--help').status).toBe(1)
+    expect(run('auth', 'add=SENTINEL').status).toBe(1)
+    expect(started()).toBe(false)
+    expect(fs.readFileSync(trace, 'utf8')).not.toContain('SENTINEL')
+  })
 
   it('serves the help of a refused command, and any other command, with a throwaway store it removes', () => {
     expect(run('auth', 'import', '--help').stdout).toBe('ran\n')

@@ -106,14 +106,11 @@ protected instance!:ServiceNowInstance;
     // remediation, rather than letting a stack trace reach the user for something they
     // asked for by passing a flag. Handled first, before the generic path below.
     if (isRoleElevationError(err)) {
-      this.authLogger?.warn('Role elevation failed.', {code: err.code, roles: err.roles});
-      await flushLogs();
-      // Through oclif's own catch, as a CLIError: that is what writes the --json error document.
-      const failure = new Errors.CLIError(err.message, {code: err.code, exit: 1, suggestions: elevationRemedy(err)});
-      // Recognised by name, so another core's error may lack the arrays: never throw from here.
-      const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter(item => typeof item === 'string') : []);
-      Object.assign(failure, {elevation: {available: list(err.available), code: err.code, roles: list(err.roles),
-        ...(err.status === undefined ? {} : {status: err.status})}});
+      const {elevation, message} = projectElevation(err)
+      this.authLogger?.warn('Role elevation failed.', {code: elevation.code, roles: elevation.roles})
+      await flushLogs()
+      const failure = new Errors.CLIError(message, {code: elevation.code, exit: 1, suggestions: elevationRemedy(err)})
+      Object.assign(failure, {elevation})
       return super.catch(failure);
     }
 
@@ -327,11 +324,24 @@ export function isRoleElevationError(error: unknown): error is RoleElevationErro
   return error instanceof Error && error.name === 'RoleElevationError' && typeof (error as {code?: unknown}).code === 'string'
 }
 
+function roleNames(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter(item => typeof item === 'string' && /^[\w.-]{1,80}$/.test(item)) : []
+}
+
+/** Recognised by name across core versions. Never echo a raw API error or response body. */
+export function projectElevation(error: RoleElevationError) {
+  const code = ['api_unavailable', 'invalid_role', 'not_applied', 'not_elevatable', 'request_failed'].includes(error.code) ? error.code : 'elevation_failed'
+  const roles = roleNames(error.roles)
+  const status = Number.isInteger(error.status) && error.status! >= 100 && error.status! <= 599 ? error.status : undefined
+  const message = `Role elevation failed: ${code}${roles.length > 0 ? ` (${roles.join(', ')})` : ''}${status ? `, HTTP ${status}` : ''}`
+  return {elevation: {available: roleNames(error.available), code, roles, ...(status === undefined ? {} : {status})}, message}
+}
+
 /** What to do about a failed elevation, by its code. */
 export function elevationRemedy(error: RoleElevationError): string[] {
   switch (error.code) {
     case 'api_unavailable': {
-      return ['The instance does not offer the elevate API: check that glide.rest.apis.disabled does not list "UI Impersonate API", and that the user has UI access.']
+      return ['The elevation endpoint (UI Impersonate API) is unavailable or access was denied. Ask the instance administrator to verify API and UI permissions for this account. This is not an impersonated record read.']
     }
 
     case 'invalid_role': {
@@ -339,13 +349,15 @@ export function elevationRemedy(error: RoleElevationError): string[] {
     }
 
     case 'not_applied': {
-      return ['The instance accepted the elevation but the session does not have the role. Elevate from the UI once to compare, and check glide.security.strict_elevate_privilege.']
+      return ['The instance accepted the request but the role was not active on read-back. Each run has a separate session. Ask an administrator to review session policy (glide.security.strict_elevate_privilege).']
     }
 
     case 'not_elevatable': {
-      return [Array.isArray(error.available) && error.available.length > 0
-        ? `This user may elevate to: ${error.available.join(', ')}. Run nex elevation to see them.`
-        : 'This user may not elevate to any role. Only a user assigned an elevated privilege role (security_admin is assigned to the base admin) can elevate.']
+      const available = roleNames(error.available)
+      const unknown = !Array.isArray(error.available) || (available.length === 0 && error.available.length > 0)
+      const empty = unknown ? 'Available roles could not be confirmed.' : 'This user may not elevate to any role.'
+      return [available.length > 0 ? `This user may elevate to: ${available.join(', ')}.` : empty,
+        'Run nex elevation with the same --auth to check eligibility. Neither --scope nor --elevate grants a role. Ask an authorized administrator to review the request.']
     }
 
     default: {

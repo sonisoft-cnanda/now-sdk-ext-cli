@@ -18,6 +18,8 @@ static description = 'Reads a JSON file that holds an array of operations, or an
     // eslint-disable-next-line no-template-curly-in-string
     'and later operations can write ${key} in their data to stand for the sys_id it created: that is how a parent ' +
     'and its children are created from one file.\n\n' +
+    'This writes as the authenticated account, not as a user named in the data. Only run with explicit authorization. ' +
+    'For a user’s create decision without inserting, use nex access check USER TABLE --operation create.\n\n' +
     'By default the run stops at the first failure (--transaction). This is not a database transaction: records ' +
     'created before the failure stay. --no-transaction carries on past failures. Either way the failures are ' +
     'listed in errors[] and, when there is one, the command exits 1 with the result still printed.\n\n' +

@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, jest} from '@jest/globals'
 import {Command} from '@oclif/core'
-import {ChoiceWriter, ColumnWriter, FieldBehavior, FormLayoutWriter, ListLayoutWriter, MetadataFormWriter, MetadataScopeError, policyRefusal} from '@sonisoft/now-sdk-ext-core'
+import {ChoiceWriter, ColumnWriter, FieldBehavior, FormLayoutWriter, ListLayoutWriter, MetadataFormWriter, MetadataScopeError, policyRefusal, RoleElevationError} from '@sonisoft/now-sdk-ext-core'
 import {mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -136,7 +136,8 @@ describe('metadata dictionary checks', () => {
     const check = jest.spyOn(FieldBehavior.prototype, 'checkFields').mockResolvedValue(unknown)
     await expect(command.run()).rejects.toThrow('None of the supplied fields')
     expect(check).toHaveBeenCalledWith(flags.table, {activ: 'private value'})
-    expect(warning).toHaveBeenCalledWith(expect.stringContaining('did you mean active'))
+    expect(warning.mock.calls).toEqual([['Warning: activ: sys_script_include has no such field; did you mean active?']])
+    expect(writer).not.toHaveBeenCalled()
     command.flags.fields = '{"conditions":"Active = true"}'
     check.mockResolvedValueOnce({table: flags.table, unknown: [], displayConditions: ['conditions']})
     await expect(command.run()).rejects.toThrow('encoded query')
@@ -145,8 +146,29 @@ describe('metadata dictionary checks', () => {
     await expect(command.run()).rejects.toThrow('writer reached')
     check.mockRejectedValueOnce(new Error('private value'))
     await expect(command.run()).rejects.toThrow('writer reached')
-    expect(warning).toHaveBeenCalledWith(expect.stringContaining('without validation'))
-    expect(JSON.stringify(warning.mock.calls)).not.toContain('private value')
+    expect(writer).toHaveBeenCalledTimes(2)
+    const options = {scope: {scope: flags.scope}, fields: {activ: 'private value', active: true}}
+    const args = action === 'insert' ? [flags.table, options] : [flags.table, ID, options]
+    expect(writer.mock.calls).toEqual([args, args])
+    expect(warning.mock.calls).toEqual([
+      ['Warning: activ: sys_script_include has no such field; did you mean active?'],
+      ['Warning: conditions: this is the text of a condition, not an encoded query'],
+      ['Warning: activ: sys_script_include has no such field; did you mean active?'],
+      ['Warning: could not verify metadata fields against the dictionary. Continuing without validation.'],
+    ])
+  })
+
+  it.each([[MetadataInsert, 'insert'], [MetadataUpdate, 'update']] as const)('never bypasses policy or elevation refusal during %s preflight', async (Class, action) => {
+    const warning = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const writer = jest.spyOn(MetadataFormWriter.prototype, action).mockRejectedValue(new Error('writer reached'))
+    const check = jest.spyOn(FieldBehavior.prototype, 'checkFields')
+    const command = Object.assign(Object.create(Class.prototype), {metadataAction: action, flags, instance: {}, jsonEnabled: () => true})
+    for (const refusal of [policyRefusal({allowed: false, verbs: ['write'], decidingLayer: 'flag'} as any), new RoleElevationError('not_elevatable')]) {
+      check.mockRejectedValueOnce(refusal)
+      await expect(command.run()).rejects.toBe(refusal)
+    }
+    expect(warning).not.toHaveBeenCalled()
+    expect(writer).not.toHaveBeenCalled()
   })
 })
 

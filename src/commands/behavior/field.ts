@@ -13,7 +13,9 @@ const effectLine = (effect: FieldEffect): string =>
 
 export default class BehaviorField extends RecordCommand<typeof BehaviorField> {
   static args = {field: Args.string({description: 'The field.', required: true})}
-  static description = `Give table.field or FIELD --table TABLE and a record sys_id. Checks dictionary overrides and evaluates data and UI policy conditions on the record. Client scripts that name the field are listed, not run.`
+  static description = `Give table.field or FIELD --table TABLE and a record sys_id. Checks dictionary overrides and evaluates data and UI policy conditions on the record. Client scripts that name the field are listed, not run.
+
+Unlike dictionary booleans, mandatory and readOnly have onForm (default view) and onServer (API) strings. Compare explicitly with "yes", "no" or "unknown": even "no" is truthy. A policy result does not establish ACL access or guarantee a successful save.`
   static examples = [
     '<%= config.bin %> <%= command.id %> incident.hold_reason --sys-id 0123456789abcdef0123456789abcdef',
     '<%= config.bin %> <%= command.id %> state --table incident --sys-id 0123456789abcdef0123456789abcdef --json',

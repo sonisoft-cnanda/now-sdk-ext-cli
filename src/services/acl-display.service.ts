@@ -9,7 +9,7 @@ import {
   redactMessage,
 } from '@sonisoft/now-sdk-ext-core'
 
-import {elevationRemedy, isRoleElevationError} from '../common/authenticated-command.js'
+import {elevationRemedy, isRoleElevationError, projectElevation} from '../common/authenticated-command.js'
 import {MetadataDisplayService, type MetadataFailure, MetadataInputError, projectMetadataError} from './metadata-display.service.js'
 
 // Values come from the instance: one line each, no control characters or markup.
@@ -19,7 +19,7 @@ const cleanMessage = (text: string): string => redactMessage(text).replaceAll(/<
 const ACL_REMEDIATION: Record<string, string> = {
   acl_not_found: 'Check the sys_id with nex acl list.',
   confirmation_required: 'Pass --confirm repeating the ACL\'s sys_id exactly.',
-  elevation_required: 'The session is not elevated to security_admin. nex acl elevates on its own; for other commands pass --elevate security_admin. Run nex elevation to check.',
+  elevation_required: 'Could not verify active security_admin in this session. ACL writes request it automatically. With the same --auth, check nex elevation, then nex elevation --elevate security_admin if authorized. Each run has a new session; --scope selects the application, not permissions. An impersonated read cannot prove ACL write access.',
   field_not_found: 'The table and the tables it extends have no such field (detail). Check the column name.',
   filter_required: 'Pass at least one of --table, --name or --scope/--scope-id.',
   invalid_input: 'A value failed validation (detail names it). Names, roles and tables are identifiers; a name cannot contain javascript:.',
@@ -63,7 +63,8 @@ function projectWriterError(error: unknown, context: {action: string; sysId?: un
 export function projectAclError(error: unknown, context: {action: string; sysId?: unknown}): MetadataFailure {
   // An elevation that failed at a session renewal, mid-change (the cause of a partial create or delete).
   if (isRoleElevationError(error)) {
-    return {action: context.action, code: error.code, message: cleanMessage(error.message), messages: [],
+    const {elevation, message} = projectElevation(error)
+    return {action: context.action, code: elevation.code, message, messages: [],
       remediation: elevationRemedy(error), table: 'sys_security_acl', type: error.name}
   }
 

@@ -185,6 +185,11 @@ export class NexCommandHelp extends CommandHelp {
       out.push({generate: (_, header) => [{body: guide.useInstead.map(entry => [`${bin} ${entry.command}`, entry.for] as [string, string]), header}], header: 'USE INSTEAD'})
     }
 
+    const routes = guide.workflows
+    if (routes) {
+      out.push({generate: () => routes.map(name => `${bin} skills ${name}`).join('\n'), header: 'WORKFLOWS'})
+    }
+
     return out
   }
 }

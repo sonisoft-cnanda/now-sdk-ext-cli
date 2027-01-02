@@ -71,6 +71,7 @@
         "effect": {"$ref": "#/$defs/effect"},
         "effectLine": {"description": "The line the text page starts with.", "type": "string"},
         "keywords": {"$ref": "#/$defs/strings"},
+        "workflows": {"description": "Related local guides. Open each with nex skills NAME.", "$ref": "#/$defs/strings"},
         "output": {"description": "The shape of the command's --json document.", "type": "string"},
         "seeAlso": {"$ref": "#/$defs/strings"},
         "useFor": {"$ref": "#/$defs/strings"},

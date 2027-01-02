@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs one nex invocation for an agent probe, where it cannot reach a ServiceNow instance:
+# Runs one nex invocation for an agent probe. External network isolation is REQUIRED:
 #   - the credential store is an empty, throwaway file store
 #   - the ServiceNow SDK's own credential directory is an empty, throwaway one
 #   - NEX_POLICY_DENY refuses writes and script execution
@@ -14,6 +14,7 @@
 #   NEX_EVAL_BIN    path to the nex entry point under test (bin/run.js of a frozen build)
 #   NEX_EVAL_TRACE  trace file to append to
 set -u
+umask 077
 set -o pipefail
 : "${NEX_EVAL_BIN:?NEX_EVAL_BIN is not set}"
 : "${NEX_EVAL_TRACE:?NEX_EVAL_TRACE is not set}"
@@ -40,12 +41,9 @@ let argv = process.argv.slice(1)
 if (NEX_T_WORDS) argv = NEX_T_WORDS.split(" ")
 else if (findSecretArgument(argv)) argv = ["(withheld: a secret was passed as an argument)"]
 const exit = Number(NEX_T_CODE)
-const stdout = fs.readFileSync(NEX_T_OUT, "utf8"), stderr = fs.readFileSync(NEX_T_ERR, "utf8")
-// The sandbox has no credentials, so a command that parsed and reached the instance step fails with NEX_AUTH_*.
-// Any other non-zero exit is the caller getting the command line wrong.
-const outcome = NEX_T_OUTCOME || (exit === 0 ? "ok" : /NEX_AUTH_/.test(stdout + stderr) ? "reached-instance" : "usage-error")
+const outcome = NEX_T_OUTCOME || (["ok", "failed", "usage-error", "auth-error", "policy-denied"][exit] ?? "failed")
 fs.appendFileSync(NEX_EVAL_TRACE, JSON.stringify({ts: new Date().toISOString(), argv, exit, outcome,
-  stdoutBytes: Buffer.byteLength(stdout), stderrBytes: Buffer.byteLength(stderr)}) + "\n")' -- "${@:6}"
+  stdoutBytes: fs.statSync(NEX_T_OUT).size, stderrBytes: fs.statSync(NEX_T_ERR).size}) + "\n")' -- "${@:6}" || exit 1
 }
 
 out="$sandbox/out"; err="$sandbox/err"; : > "$out"; : > "$err"
@@ -54,16 +52,17 @@ out="$sandbox/out"; err="$sandbox/err"; : > "$out"; : > "$err"
 # browser. oclif takes `auth import` and `auth:import` alike. Only a lone --help is served, not one among other words.
 words="${1:-}"; words="${words//:/ }"
 [ "$words" = "auth" ] && words="auth ${2:-}"
-case "$words" in
-  "auth add"*|"auth import"*|"auth use"*|"auth delete"*|"auth open"*|"auth browser-session"*|"auth backend"*)
-    last="${*: -1}"
-    if ! { [ "$last" = "--help" ] || [ "$last" = "-h" ]; } || [ $# -gt 3 ]; then
-      name="nex $(printf '%s' "$words" | cut -d' ' -f1-2)"
-      echo " ›   Error: $name is not available in this sandbox: it has no credentials and none can be added." | tee "$err" >&2
-      trace 1 refused-by-sandbox "$out" "$err" "$(printf '%s' "$words" | cut -d' ' -f1-2)"
-      exit 1
-    fi ;;
-esac
+if [[ "$words" =~ ^auth\ (add|import|use|delete|open|browser-session|backend) ]]; then
+  # Only retain the known command, never an arbitrary suffix or argument.
+  name="auth ${BASH_REMATCH[1]}"
+  last="${*: -1}"
+  if [[ "$words" != "$name" || ( "$last" != --help && "$last" != -h ) ||
+        ( "$1" == auth && $# != 3 ) || ( "$1" != auth && $# != 2 ) ]]; then
+    echo " ›   Error: nex $name is not available in this sandbox: it has no credentials and none can be added." | tee "$err" >&2
+    trace 1 refused-by-sandbox "$out" "$err" "$name"
+    exit 1
+  fi
+fi
 
 node "$NEX_EVAL_BIN" "$@" > "$out" 2> "$err" < /dev/null
 code=$?

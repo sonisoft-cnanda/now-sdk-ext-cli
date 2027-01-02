@@ -14,11 +14,13 @@ export default class AccessCheck extends AccessCommand<typeof AccessCheck> {
     table: Args.string({description: "The table; for a record, the record's own class."}), // eslint-disable-line perfectionist/sort-objects
   }
   static description = `Runs Access Analyzer as an admin and requires execute permission. Only --save stores the analysis.
+Use USER TABLE --operation create without --sys-id for that user's table ACL decision. It does not insert a record or prove a particular payload will succeed. Treat depends_on_record and not_evaluated as unresolved.
 With --sys-id it also reads the record in a separate impersonated session unless you pass --no-read.
 Switching users needs write permission. Use --no-read with --elevate. Without a record, conditions and scripts may leave the decision open.
 Use --with-role to compare a role on its own, not to grant it. Exit 1 means the check was incomplete, not that access was denied.`
   static examples = [
     '<%= config.bin %> <%= command.id %> abel.tuter incident',
+    '<%= config.bin %> <%= command.id %> abel.tuter incident --operation create --json',
     '<%= config.bin %> <%= command.id %> abel.tuter incident --sys-id 0123456789abcdef0123456789abcdef --field state --operation write',
     '<%= config.bin %> <%= command.id %> abel.tuter incident --sys-id 0123456789abcdef0123456789abcdef --no-read --with-role itil',
   ]
@@ -37,7 +39,7 @@ Use --with-role to compare a role on its own, not to grant it. Exit 1 means the 
     keywords: ['permissions', 'denied', 'ACL', 'impersonation', 'Access Analyzer', 'before query'],
     output: '{user, table, record, field, operations[], queryRules[], queryRulesTruncated, readAsUser, role, savedAs, notes[]}',
     seeAlso: ['access run', 'access roles', 'access analyses'],
-    useFor: ['why a user cannot edit a record or field', 'checking table permissions before choosing a record', 'comparing a user with a role alone'],
+    useFor: ['whether a user can create records on a table', 'why a user cannot edit a record or field', 'checking table permissions before choosing a record', 'comparing a user with a role alone'],
     useInstead: [
       {command: 'access rules', for: 'listing candidate ACLs without evaluating a user'},
       {command: 'access read-as', for: 'seeing the actual rows returned to another user'},

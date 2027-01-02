@@ -38,8 +38,7 @@ export const INTRO = 'work with a ServiceNow instance: inspect tables, change re
 
 export const NOTES = [
   'Commands that talk to an instance take --auth <alias>; the default alias is used when it is left out.',
-  'Add --read-only to any of them to guarantee that it cannot change the instance.',
-  '--json prints one JSON document on stdout.',
+  '--read-only prevents instance changes. --json prints one JSON document on stdout.',
   'Exit codes: 0 done, 1 failed, 2 fix the command line, 3 no usable credential, 4 refused by policy.',
 ]
 
@@ -50,7 +49,8 @@ export const TASK_MAP: MapSection[] = [
       {ids: ['auth:list'], label: 'auth list', text: 'Which instances can I reach, and which alias is the default?'},
       {ids: ['health:check'], label: 'health check', text: 'Is the instance up? Version, cluster nodes, stuck jobs.'},
       {ids: ['policy:status'], label: 'policy status', text: 'What may this invocation change on the instance, and why?'},
-      {ids: ['commands'], label: 'commands', text: 'Every command on one line with what it may change. --search columns finds one by task.'},
+      {ids: ['commands'], label: 'commands', text: 'Every command on one line with its effect. Try --search columns.'},
+      {ids: ['skills'], label: 'skills', text: 'Field rules? nex skills diagnose-field. Proposed data? nex skills preflight-payload.'},
     ],
     title: 'START HERE',
   },
@@ -74,13 +74,13 @@ export const TASK_MAP: MapSection[] = [
       {ids: ['aggregate:*'], label: 'aggregate count|query|group', text: 'COUNT, AVG, MIN, MAX, SUM on the server, or by group. Count with this, not with query.'},
       {ids: ['task:find'], label: 'task find', text: 'One task (incident, change, problem …) by its number, such as INC0010001.'},
       {ids: ['query:syslog'], label: 'query syslog', text: 'System log entries, once. (nex log tails live and does not return.)'},
-      {ids: ['search'], label: 'search', text: 'Find text inside scripts (script includes, business rules …), not inside records.'},
-      {ids: ['search:groups', 'search:tables'], label: 'search groups|tables', text: 'The code search groups, and the tables each one covers.'},
+      {ids: ['search', 'search:groups', 'search:tables'], label: 'search, search groups|tables', text: 'Find text in scripts; list code search groups and tables.'},
       {ids: ['record:history', 'record:journal', 'record:versions'], label: 'record history|journal|versions', text: 'Who changed what on a record; comments and work notes; versions of a customization.'},
       {ids: ['record:references'], label: 'record references', text: 'What refers to a record. Look before you delete it.'},
       {ids: ['record:deleted'], label: 'record deleted', text: 'Deleted records: who, when, and whether each can be restored.'},
       {ids: ['attachment:list', 'attachment:get'], label: 'attachment list|get', text: "Attachments on a record; one attachment's details."},
       {ids: ['xml:export'], label: 'xml export', text: 'One record as XML.'},
+      {ids: ['import-set:*'], label: 'import-set maps|runs|show|check', text: 'Date formats, run errors, row status, CSV headers.'},
     ],
     tag: 'read-only',
     title: 'READ RECORDS',

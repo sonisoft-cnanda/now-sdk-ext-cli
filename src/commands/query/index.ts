@@ -12,7 +12,7 @@ import { fieldList, schemaReader, validateFields } from '../../common/query-fiel
 import { referenceText } from '../../common/reference-value.js'
 import { tableArg } from '../../common/table-arg.js'
 import { tableRecords } from '../../common/table-result.js'
-import { QueryDisplayService } from '../../services/query-display.service.js'
+import { QueryDisplayService, type Traversal } from '../../services/query-display.service.js'
 
 /**
  * What --sys-id accepts. A sys_id is 32 hexadecimal characters on nearly every record, but a few platform records
@@ -35,9 +35,13 @@ static description = 'Returns one page of records from one table: --limit record
     'matches in all, and when more exist than this page holds, the text ends with how many more and the exact ' +
     'command for the next page, --offset filled in; --json carries more, total and next {command, offset}. Read ' +
     'until more is false. Without a total, more is null (unknown) and --all fails. ' +
-    'A page shorter than --limit is not the end: the instance leaves out records this user ' +
+    'A single page reports coverage.state=partial in JSON if fewer rows arrive than expected in that window. ' +
+    'Even more=false does not prove all rows were returned. A page shorter than --limit is not the end: the instance leaves out records this user ' +
     'may not read after counting them, so go by more, not by the number of rows. A single page takes any --limit; with --all or --output it is at most 10000.\n\n' +
-    '--all reads every page, 1000 records at a time unless --limit says otherwise, until nothing more matches. ' +
+    '--all reads pages of 1000 records unless --limit says otherwise. Without --output, traversal (when available) ' +
+    'reports windows with fewer rows than expected. Windows can overlap: gaps do not count distinct missing rows. ' +
+    'differenceFromInitial is rows returned minus the initial count remaining after --offset, or null if stopped or unknown. ' +
+    'A zero difference can hide gaps; neither measure proves completeness or explains a shortfall.\n\n' +
     '--output writes the records to a file instead of the output, a page at a time: JSON Lines (.jsonl, the ' +
     'default), a JSON array (.json) or CSV (.csv). The output then says how many were written of how many match, ' +
     'shows the first three, and names the next page, which --append adds to the same file. An existing file is ' +
@@ -160,7 +164,7 @@ static flags = {
 static guide: CommandGuide = {
     effect: 'read',
     keywords: ['records', 'rows', 'table api', 'select', 'list', 'get', 'find', 'sys_id', 'one record', 'page', 'paging', 'offset', 'next page', 'all records', 'export', 'file', 'csv', 'jsonl', 'save'],
-    output: '{table, count, records[], offset, limit, total, more, next{command, offset}}: more is null without a total; next gives a page to try. With --output: {file, format, written, total, pages, more, next{command}, preview[3]}. With --sys-id, records holds the one record',
+    output: '{table, count, records[], offset, limit, total, more, next{command, offset}, coverage?{state, expectedInWindow, returned, unreturned}}: more is null without a total; next gives a page to try. With --all alone: traversal?{windowsRead, windowsWithGaps, gapObserved, initialTotal, returned, differenceFromInitial}. With --output: {file, format, written, total, pages, more, next{command}, preview[3]}. With --sys-id, records holds the one record',
     seeAlso: ['aggregate count', 'task find', 'query syslog'],
     useFor: [
       'reading data records from any table by name: incidents, users, CIs',
@@ -374,6 +378,7 @@ static summary = 'Read records from any table, filtered by an encoded query. The
     try {
       result = await new RecordPages(this.instance).read({
         all, displayValue: Boolean(flags['display-value']), fields, offset: start, pageSize, query: (flags.query as string) || '', table: flags.table as string,
+        ...(all && !file ? {includeTraversal: true} : {}),
         onPage(records) {
           if (file) file.write(records, fields)
           else kept.push(...records)
@@ -397,7 +402,9 @@ static summary = 'Read records from any table, filtered by an encoded query. The
     const display = new QueryDisplayService()
     if (!file) {
       const page = {count: kept.length, limit: pageSize, more, offset: start, ...(total === undefined ? {} : {total})}
-      return display.formatTableResults(kept, flags.table as string, flags.json ?? false, {all, fields: flags.fields as string | undefined, limit: pageSize, next, page, total})
+      // Older Core builds ignore includeTraversal. Aggregate counts cannot reconstruct individual windows.
+      const {traversal} = result as typeof result & {traversal?: Traversal}
+      return display.formatTableResults(kept, flags.table as string, flags.json ?? false, {all, fields: flags.fields as string | undefined, limit: pageSize, next, page, total, traversal})
     }
 
     return display.formatWrittenRecords({

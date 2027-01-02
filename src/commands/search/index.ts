@@ -80,7 +80,7 @@ static guide: CommandGuide = {
     seeAlso: ['search groups', 'search tables', 'search add-table', 'behavior'],
     useFor: [
       'which scripts mention a function, a table or a field name',
-      'where a script include or an API is called from',
+      'finding scripts calling a script include or an API',
       'searching the code of one application for a term',
     ],
     useInstead: [

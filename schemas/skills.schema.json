@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "nex skills --json",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "kind", "cliVersion", "skills"],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "kind": {"const": "skills"},
+        "cliVersion": {"type": "string"},
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "description"],
+            "properties": {
+              "name": {"$ref": "#/$defs/name"},
+              "description": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "kind", "cliVersion", "skill"],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "kind": {"const": "skill"},
+        "cliVersion": {"type": "string"},
+        "skill": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "description", "keywords", "steps", "stopWhen"],
+          "properties": {
+            "name": {"$ref": "#/$defs/name"},
+            "description": {"type": "string"},
+            "keywords": {"type": "array", "items": {"type": "string"}},
+            "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}},
+            "stopWhen": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"},
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["when", "command", "check", "example"],
+      "properties": {
+        "when": {"type": "string"},
+        "command": {"type": "string"},
+        "check": {"type": "string"},
+        "example": {"type": "string"}
+      }
+    }
+  }
+}

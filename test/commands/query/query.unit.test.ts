@@ -30,6 +30,7 @@ jest.unstable_mockModule('@sonisoft/now-sdk-ext-core', () => ({
   describeRecordFileFormat: realCore.describeRecordFileFormat,
   inStableOrder: realCore.inStableOrder,
   pageOf: realCore.pageOf,
+  recordWindowCoverage: realCore.recordWindowCoverage,
   RECORD_FILE_FORMATS: realCore.RECORD_FILE_FORMATS,
   RecordFile: realCore.RecordFile,
   RecordFileError: realCore.RecordFileError,
@@ -668,13 +669,27 @@ describe('a response without a list of records is a failure, not "no records" (N
       expect(document.next.offset).toBe(20)
     })
 
-    it('says how many records of the page the user may not read, and goes on after an empty page', async () => {
+    it('separates missing rows from later pages without inferring a cause', async () => {
+      page(2, '3')
+      const last = JSON.parse((await run(Query, ['incident', '--json'])).text)
+      expect(last).toMatchObject({ count: 2, more: false, total: 3 })
+      expect(last.coverage).toEqual({ state: 'partial', expectedInWindow: 3, returned: 2, unreturned: 1 })
+      expect(last.next).toBeUndefined()
+      page(0, '54')
+      const middle = JSON.parse((await run(Query, ['incident', '--json', '--offset', '20'])).text)
+      expect(middle).toMatchObject({ coverage: { unreturned: 20 }, more: true, next: { offset: 40 } })
+      page(3, '3')
+      expect(JSON.parse((await run(Query, ['incident', '--json'])).text)).not.toHaveProperty('coverage')
+    })
+
+    it('reports the gap and goes on after an empty page', async () => {
       page(15, '40')
       const { text } = await run(Query, ['incident'])
       expect(text).toContain('Query Results: incident (records 1-20 of 40)')
-      expect(text).toContain('5 records in this range are not shown: this user may not read them.')
+      expect(text).toContain('Partial page: 15 of 20 expected records returned in this window.')
       page(0, '54')
       const empty = await run(Query, ['incident'])
+      expect(empty.text).toContain('Partial page: 0 of 20 expected')
       expect(empty.text).toContain('the query matches 54 in all')
       expect(empty.text).toContain('--offset 20')
     })
@@ -769,6 +784,78 @@ describe('--all and --output: every page, to a file a page at a time', () => {
     const document = JSON.parse(text)
     expect(document).toMatchObject({ count: 45, more: false, total: 45 })
     expect(document.records).toHaveLength(45)
+    expect(document.traversal).toEqual({windowsRead: 3, windowsWithGaps: 0, gapObserved: false, initialTotal: 45, returned: 45, differenceFromInitial: 0})
+    expect(document).not.toHaveProperty('coverage')
+  })
+
+  it('keeps window observations separate from a net shortfall after --offset', async () => {
+    const rows = [...all]
+    serve(rows, 0, () => { if (rows.length === 45) rows.pop() })
+    const argv = ['incident', '--all', '--limit', '20', '--offset', '1']
+    const document = JSON.parse((await run(Query, [...argv, '--json'])).text)
+    expect(document).toMatchObject({count: 43, total: 45, unreturned: 1, more: false, offset: 1})
+    expect(document.traversal).toEqual({windowsRead: 3, windowsWithGaps: 0, gapObserved: false, initialTotal: 45, returned: 43, differenceFromInitial: -1})
+  })
+
+  it('does not sum overlapping short windows into a missing-record count', async () => {
+    get.mockResolvedValueOnce({bodyObject: {result: all.slice(0, 1)}, headers: {'x-total-count': '3'}, status: 200} as never)
+      .mockResolvedValueOnce({bodyObject: {result: all.slice(1, 2)}, headers: {'x-total-count': '2'}, status: 200} as never)
+    const {text} = await run(Query, ['incident', '--all', '--limit', '2', '--json'])
+    expect(JSON.parse(text)).toMatchObject({count: 2, unreturned: 1, traversal: {windowsWithGaps: 2, windowsRead: 2, gapObserved: true, differenceFromInitial: -1}})
+  })
+
+  it('preserves stopped and unknown evidence without turning null into zero', async () => {
+    const traversal = {windowsRead: 2, windowsWithGaps: 0, gapObserved: null, initialTotal: 45, returned: 45, differenceFromInitial: null}
+    const original = realCore.RecordPages.prototype.read
+    const read = jest.spyOn(realCore.RecordPages.prototype, 'read').mockImplementation(async function (this: InstanceType<typeof realCore.RecordPages>, options) {
+      return {...await original.call(this, options), more: true, traversal}
+    })
+    try {
+      const argv = ['incident', '--all']
+      const document = JSON.parse((await run(Query, [...argv, '--json'])).text)
+      expect(document).toMatchObject({more: true, stopped: 'table_grew', traversal})
+      expect(document).not.toHaveProperty('unreturned')
+      const {text} = await run(Query, argv)
+      expect(text).toContain('gap status unknown')
+      expect(text).toContain('difference from initial count after offset: unknown')
+      expect(text).toContain('reading stopped')
+    } finally {
+      read.mockRestore()
+    }
+  })
+
+  it('reports a short window even when no rows were returned', async () => {
+    serve([], 2)
+    const {text} = await run(Query, ['incident', '--all'])
+    expect(text).toContain('Traversal: gaps in 1 of 1 window')
+    expect(text).toContain('difference from initial count after offset: -2')
+    expect(JSON.parse((await run(Query, ['incident', '--all', '--json'])).text)).toMatchObject({
+      count: 0, unreturned: 2, traversal: {windowsWithGaps: 1, gapObserved: true, returned: 0, differenceFromInitial: -2},
+    })
+  })
+
+  it('requests traversal only on screen and never invents it for older core', async () => {
+    const original = realCore.RecordPages.prototype.read
+    const read = jest.spyOn(realCore.RecordPages.prototype, 'read').mockImplementation(function (this: InstanceType<typeof realCore.RecordPages>, options) {
+      const legacy = {...options}
+      Reflect.deleteProperty(legacy, 'includeTraversal')
+      return original.call(this, legacy)
+    })
+    try {
+      serve(all, 1)
+      const argv = ['incident', '--all']
+      const document = JSON.parse((await run(Query, [...argv, '--json'])).text)
+      expect(read.mock.calls[0][0]).toHaveProperty('includeTraversal', true)
+      expect(document).toMatchObject({unreturned: 1, more: false})
+      expect(document).not.toHaveProperty('traversal')
+      expect((await run(Query, argv)).text).not.toContain('Traversal:')
+      const file = await run(Query, [...argv, '--json', '--output', path.join(dir, 'export.jsonl')])
+      expect(read.mock.calls[2][0]).not.toHaveProperty('includeTraversal')
+      expect(JSON.parse(file.text)).not.toHaveProperty('traversal')
+      expect(JSON.parse((await run(Query, ['incident', '--json'])).text)).not.toHaveProperty('traversal')
+    } finally {
+      read.mockRestore()
+    }
   })
 
   it('--all pages 1000 at a time when --limit is not given', async () => {
